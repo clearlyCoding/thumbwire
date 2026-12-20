@@ -87,7 +87,7 @@ screen.
    *Allow USB debugging?*, tick *Always allow* and tap *Allow*. The app then shows *Ready for
    Claude*.
 
-### 4. Give it a fixed address on Cloudflare
+### 4. Give it a fixed address on Cloudflare <--- USE THE CLAUDE EXTENSION FOR CHROME, COPY AND PASTE THS SECTION INTO IT
 
 At [dash.cloudflare.com](https://dash.cloudflare.com):
 
