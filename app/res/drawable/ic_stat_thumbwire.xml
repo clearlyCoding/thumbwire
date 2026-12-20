@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Thumbwire mark: a fingerprint whose outer ridge runs off as a cable. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <group android:scaleX="0.123" android:scaleY="0.123" android:translateX="-2.76" android:translateY="-3.31">
+        <path android:pathData="M152.1 150.7A50 61 0 1 0 87.9 150.7C80 175 100 186 96 206" android:strokeColor="#FFFFFF" android:strokeWidth="16"
+            android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000" />
+        <path android:pathData="M131 130A22 30 0 1 0 109 130" android:strokeColor="#FFFFFF" android:strokeWidth="16"
+            android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000" />
+    </group>
+</vector>

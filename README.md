@@ -1,1 +1,246 @@
-# thumbwire
+# Thumbwire
+
+Created by [@clearlyCoding](https://github.com/clearlyCoding).
+
+*An independent open-source project. Not made by, affiliated with or endorsed by Anthropic or
+Google. Claude is a trademark of Anthropic, PBC. Android is a trademark of Google LLC.*
+
+Thumbwire lets Claude operate your Android phone, by text or by voice in the Claude app. Claude
+can read the screen, tap and type, open apps, read and answer notifications, change settings,
+control media, look up contacts, messages and the calendar, and carry out multi-step tasks
+across apps.
+
+It is one Android app, with no computer, cable or root. It connects to the phone's own Wireless
+debugging (adb), runs an MCP server on the phone, and reaches Claude through a Cloudflare Tunnel
+on your own domain.
+
+```
+Claude (app or claude.ai)
+  │  HTTPS, through Anthropic's servers
+  ▼
+Cloudflare, on your domain
+  │  Cloudflare Tunnel
+  ▼
+Thumbwire app: MCP server on 127.0.0.1:8765
+  ├─ adb over TLS ──> the phone's own adbd
+  └─ 127.0.0.1:8766 ──> Thumbwire helper (accessibility, notifications)
+```
+
+[What Claude can do](#what-claude-can-do) · [Requirements](#requirements) ·
+[Quick start](#quick-start) · [Everyday use](#everyday-use) · [Permissions](#permissions) ·
+[Security](#security) · [Troubleshooting](#troubleshooting) · [Limitations](#limitations) ·
+[Build from source](#build-from-source)
+
+## What Claude can do
+
+Thumbwire gives Claude 19 tools:
+
+| Area | Tools |
+|---|---|
+| See | `phone_status`: battery, Wi-Fi, volumes, lock state, foreground app, new notifications. `screen`: the on-screen elements as a numbered list, or a screenshot. |
+| Act | `tap` (also long-press and double-tap), `type_text` (replaces a field's text or adds to it; any language, emoji included), `scroll`, `swipe` (multi-finger too), `press_key`, `unlock` (with a PIN you give), `wait` |
+| Apps | `open_app` (by name), `list_apps`, `open_intent`: deep links such as message drafts, navigation, alarms, timers, calendar events and any Settings page |
+| Notifications | `notifications`: list, new since the last check, history, open, dismiss, snooze, press their buttons, reply inline |
+| Settings | `device_setting`: Wi-Fi, Bluetooth, mobile data, airplane mode, location, NFC, Do Not Disturb, ringer, five volumes, brightness, dark mode, rotation, screen timeout, battery saver, flashlight, font size, keyboard |
+| Data | `phone_data` (contacts, SMS, call log, calendar; read-only), `files` (shared storage), `clipboard`, `media` (play, pause, skip, search and play) |
+| Anything else | `shell`: an adb shell with safety rails |
+
+## Requirements
+
+- Android 11 or newer.
+- Wi-Fi when you switch Wireless debugging on. Any network works, even one without internet.
+- A Claude plan that supports custom connectors.
+- A free Cloudflare account and a domain on Cloudflare (from about $10 a year). Claude can't use
+  Cloudflare's free temporary `trycloudflare.com` links, because Cloudflare blocks Claude's
+  requests to them.
+
+## Quick start
+
+About 15 minutes, once. Steps 1 to 3 happen on the phone. Step 4 is easiest on a computer.
+
+### 1. Install the app
+
+On the phone, download `Thumbwire.apk` from the
+[latest release](https://github.com/clearlyCoding/thumbwire/releases/latest) and open
+it. When Android asks, allow your browser or Files app to install unknown apps. If Play Protect
+calls the app unrecognised, tap *More details › Install anyway*.
+
+### 2. Turn on Wireless debugging
+
+Open Thumbwire and allow notifications. Each step in the app has a button that opens the right
+screen.
+
+1. **Developer options:** tap *Open About phone*, tap *Build number* seven times, and enter your
+   PIN. On Samsung it's under *Software information › Build number*; on Xiaomi, tap *OS version*.
+   If they're already on, go straight to the next step.
+2. **Wireless debugging:** tap *Open Developer options* and switch *Wireless debugging* on. If
+   Android asks *Allow wireless debugging?*, tap *OK*. Then tick *Always allow on this network*
+   and tap *Allow*.
+
+### 3. Pair
+
+1. In Thumbwire, tap *Pair*. In *Wireless debugging*, tap *Pair device with pairing code* and
+   keep that box open.
+2. A Thumbwire notification pops up over it. Tap *Enter pairing code* and type the six digits. If
+   you miss it, it's at the top of the notification shade.
+3. Thumbwire then installs its helper app and prepares the connection by itself. If the phone asks
+   *Allow USB debugging?*, tick *Always allow* and tap *Allow*. The app then shows *Ready for
+   Claude*.
+
+### 4. Give it a fixed address on Cloudflare
+
+At [dash.cloudflare.com](https://dash.cloudflare.com):
+
+1. Buy a domain under *Domain Registration › Register Domains*, or add one you already own.
+2. Open the domain and go to *Security › Settings*. Under *AI Crawler and Agent access policies*
+   (formerly *Block AI bots*), allow agents. Leave *Bot Fight Mode* off.
+3. Go to *Networking › Tunnels › Create Tunnel*, name the tunnel (for example `phone`) and copy
+   the install command it shows. The command contains the tunnel token, which starts with `eyJ`.
+4. Open the tunnel's own page. The creation wizard keeps *Continue* greyed out until a connector
+   is running, so add the route there instead: *Routes › Add route › Published application*.
+   Enter subdomain `phone`, your domain, type *HTTP* and URL `127.0.0.1:8765`. Cloudflare creates
+   the DNS record for you.
+5. In Thumbwire, open *Options › Fixed address*. Paste the install command, type
+   `phone.yourdomain.com` and tap *Save fixed address*. Within a minute the app shows *Ready for
+   Claude*, and the tunnel turns *Healthy* in Cloudflare.
+
+### 5. Connect Claude
+
+1. In Thumbwire, tap *Copy link*. The link looks like `https://phone.yourdomain.com/<secret>/mcp`.
+2. On claude.ai, open the connector settings (*Customize › Connectors*; on older layouts,
+   *Settings › Connectors*) and choose *Add custom connector*. Name it `Thumbwire`, paste the link
+   and add it without sign-in, leaving the OAuth fields empty.
+3. In a chat, turn on *Thumbwire* in the tools menu and ask *"What's on my screen?"*
+4. For voice mode, open the Thumbwire connector in the same settings and set its tools to *Always
+   allow*.
+   Otherwise voice stops for a tap on every action.
+
+### 6. Add the skill (optional)
+
+The skill helps Claude turn loose spoken requests into careful phone actions. Download
+`thumbwire-skill.zip` from the release. On claude.ai, go to *Plugins › Add › Upload
+plugin* (on the older layout, *Customize › Skills › + › Upload a skill*). Uploading skills needs
+*Settings › Capabilities › Create and edit files* switched on. For Claude Code, copy
+`skill/thumbwire` to `~/.claude/skills/`.
+
+## Everyday use
+
+- **After a restart**, Android switches Wireless debugging off. With *Start when the phone
+  starts* on (the default), Thumbwire switches it back on while the phone is on a Wi-Fi network you
+  marked *Always allow*. Anywhere else, switch it on yourself. The *Wireless debugging* quick
+  tile makes that one tap: add it under *Developer options › Quick settings developer tiles*.
+- **Away from Wi-Fi**, Thumbwire keeps working on mobile data until the next restart, through a
+  local adb port it opens after connecting.
+- **To stop everything**, tap *Stop* in the app, or switch *Developer options* off.
+- **What Claude did** is listed in the app under *What Claude did recently*.
+- **If something is wrong**, the app's top card says what and offers the fix.
+  *Options › Copy logs* copies a report you can share; your link's secret is removed from it.
+
+## Permissions
+
+The app asks Android for:
+
+| Permission | Used for |
+|---|---|
+| `INTERNET`, `ACCESS_NETWORK_STATE` | the local MCP server and the Cloudflare tunnel |
+| `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE` | finding Wireless debugging's port over mDNS, checking Wi-Fi |
+| `POST_NOTIFICATIONS` | the pairing-code box, status and alerts |
+| `FOREGROUND_SERVICE`, `WAKE_LOCK` | staying active and answering while the screen is off |
+| `RECEIVE_BOOT_COMPLETED` | starting after a restart |
+| `QUERY_ALL_PACKAGES` | opening apps by name |
+| `WRITE_SECURE_SETTINGS` | switching Wireless debugging back on after a restart (Thumbwire grants this to itself over adb) |
+
+During setup, Thumbwire makes these changes over adb:
+
+- It installs the **Thumbwire helper** and turns on the helper's accessibility service (reading
+  the screen, typing, gestures) and notification access (reading and acting on notifications).
+  Because the helper is installed over adb, Android doesn't block it as a restricted setting.
+- It turns **USB debugging** on, so adb keeps running when Wi-Fi drops, and opens a local adb
+  port (5555) that lasts until the next restart.
+- It exempts Thumbwire and the helper from battery optimisation, and lifts the Android 12+ limit
+  on background processes.
+- It stops Android from revoking its adb key after 7 days unused (`adb_allowed_connection_time`).
+
+Everything Claude does runs as Android's `shell` user, like a computer connected over adb. It
+can't read other apps' private data, can't get root, and can't get past the lock screen without
+a PIN you give it.
+
+## Security
+
+- **The link is the key.** Anyone who has it can control the phone. Keep it private.
+  *Options › New link* replaces it; then update the connector in Claude.
+- **The tunnel token is secret too.** Whoever has it can attach their own connector to your
+  tunnel. If it leaks, issue a new token in Cloudflare and paste it into the app.
+- Thumbwire's server and the helper listen only on `127.0.0.1`. From outside, the phone is
+  reachable only through your tunnel and its secret link. Adb port 5555 is reachable from the
+  local network, but it accepts only keys you approved.
+- **Safety rails.** Claude can't make changes that would cut it off from the phone unless you
+  explicitly insist. These include turning off Wi-Fi, turning on airplane mode, turning off
+  debugging or Developer options, restarting the phone, or stopping Thumbwire. The same applies to
+  destructive commands: deleting files recursively, uninstalling or wiping apps, changing the
+  lock screen, factory reset, and deleting contacts, messages or accounts.
+- Every action is listed in the app. Typed text is logged only as a character count.
+- Some banking and payment apps refuse to run while Developer options or an accessibility service
+  is on.
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| Claude says "Couldn't sign in", "Couldn't reach" or "Couldn't connect", and the link ends in `trycloudflare.com` | Cloudflare blocks Claude on these links. Set up a fixed address (step 4). |
+| The same, with your own domain | Check that agents are allowed (step 4.2) and that the tunnel is *Healthy*. `https://phone.yourdomain.com/healthz` should show `ok`. |
+| The app says Wireless debugging is off | Switch it on with the quick tile or in *Developer options*. Thumbwire reconnects by itself. |
+| The app says the phone rejected its key, or it isn't paired | Tap *Pair again* in the app. |
+| Taps or typing are refused (`INJECT_EVENTS`) | On Xiaomi, Redmi and POCO, turn on *Developer options › USB debugging (Security settings)*. On OPPO, realme and OnePlus, turn on *Developer options › Disable permission monitoring*. |
+| The helper app won't install (Xiaomi) | Turn on *Developer options › Install via USB*, then tap *Options › Repair helper app*. |
+| Voice mode stops when Claude opens another app | The Claude app ends its voice session when another app fills the screen. Continue by text, or ask by voice for actions that don't need another app on screen. |
+| Anything else | Tap *Options › Copy logs* and include the report when you ask for help. |
+
+## Limitations
+
+- Android 11 or newer only, because that's when Wireless debugging arrived.
+- Screens that block capture (banking apps, password fields, DRM video) show as black in
+  screenshots.
+- Reading the call log needs Android 12 or newer.
+- Not possible on iPhone: iOS doesn't allow this kind of control.
+
+## Build from source
+
+Requirements: the Android SDK (build-tools 35.0.1 and platform 35), JDK 17 or newer, and `zip`.
+For the tunnel you also need Go and Android NDK r28 or newer.
+
+```sh
+export ANDROID_HOME=~/Android/Sdk
+companion/build.sh                                     # the helper app; build it first
+ANDROID_NDK=$ANDROID_HOME/ndk/<version> app/deps/build-cloudflared.sh   # cloudflared for Android
+CLOUDFLARED_DIR=$PWD/cloudflared-android app/build.sh  # the app, as app/build/thumbwire.apk
+```
+
+- The app is plain Java, built by `app/build.sh` with aapt2, javac, d8 and apksigner. It doesn't
+  use Gradle.
+- It speaks the adb protocol itself. Pairing uses TLS 1.3 keying-material export, SPAKE2 and
+  AES-GCM. The connection uses TLS 1.3 with a client certificate and shell v2.
+- On Android 11, pairing needs Conscrypt. `app/deps/fetch-conscrypt.sh` downloads it from Maven
+  Central and checks its SHA-256.
+- Internal identifiers keep the project's working name, Phone Bridge: the package names
+  `dev.phonebridge.app` and `dev.phonebridge.companion`, and the name in the signing
+  certificate.
+
+**Signing.** Official releases are signed with the maintainer's private key, which isn't in this
+repository. To check that an APK is official, run `apksigner verify --print-certs Thumbwire.apk`.
+It must show the SHA-256 digest
+`2e8bf9eae6ea0c882c5b54328ebbf0a2cd786f06b20a5a3d4c2e86ec672e1d1d`.
+Your own builds are signed with a development key created in `~/.thumbwire/dev.keystore`. They can't
+update an official install, so uninstall that first. To sign with your own key, set
+`KEYSTORE=… KEYSTORE_PASS=…` when you run `app/build.sh`.
+
+**Tested.** On a phone running Android 17: setup, pairing with adb's key check enforced, the
+Cloudflare tunnel, and the Claude connector by text and by voice. On emulators running Android
+11, 13 and 17: setup, pairing through the notification, the helper app and the tools. Two things
+aren't yet tested on a real phone: staying connected after leaving Wi-Fi, and switching Wireless
+debugging back on after a restart.
+
+## Licence
+
+MIT, see `LICENSE`. The bundled third-party software (cloudflared and Conscrypt) and its
+licences are listed in `THIRD_PARTY_NOTICES.txt`, and in the app under *Open-source licences*.

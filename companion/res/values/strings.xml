@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Thumbwire helper</string>
+    <string name="a11y_description">Lets Thumbwire read the screen and act on it when you ask Claude to do something on your phone. It only answers requests from this phone itself that carry Thumbwire\'s secret key. Turn it off here, or remove this helper from the Thumbwire app.</string>
+</resources>

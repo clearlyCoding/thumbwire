@@ -1,0 +1,993 @@
+package dev.phonebridge.app.bridge;
+
+import android.content.Context;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import dev.phonebridge.app.ClipReader;
+import dev.phonebridge.app.adb.AdbConnection;
+import dev.phonebridge.app.adb.AdbManager;
+
+/** The MCP tools. Specs (names, descriptions, schemas) come from assets/tools.json, shared with the Python bridge. */
+public final class Tools {
+    final Context ctx;
+    final Device dev;
+    final Notifs notifs;
+    final Audit audit;
+    public final JSONArray specs;
+    public final String instructions;
+    private final Map<String, JSONObject> byName = new LinkedHashMap<>();
+    private long lastNew;
+
+    public Tools(Context ctx, Device dev, Notifs notifs, Audit audit) throws Exception {
+        this.ctx = ctx;
+        this.dev = dev;
+        this.notifs = notifs;
+        this.audit = audit;
+        try (InputStream in = ctx.getAssets().open("tools.json")) {
+            ByteArrayOutputStream o = new ByteArrayOutputStream();
+            byte[] b = new byte[8192];
+            int n;
+            while ((n = in.read(b)) > 0) o.write(b, 0, n);
+            JSONObject d = new JSONObject(o.toString("UTF-8"));
+            specs = d.getJSONArray("tools");
+            instructions = d.getString("instructions");
+        }
+        for (int i = 0; i < specs.length(); i++) byName.put(specs.getJSONObject(i).getString("name"), specs.getJSONObject(i));
+    }
+
+    public boolean has(String name) { return byName.containsKey(name); }
+
+    // ------------------------------------------------------------------ results
+
+    static JSONObject text(String s) throws JSONException {
+        if (s.length() > 24000) s = s.substring(0, 24000) + "\n…(truncated)";
+        return new JSONObject().put("type", "text").put("text", s);
+    }
+
+    static JSONObject ok(Object... parts) throws JSONException {
+        JSONArray c = new JSONArray();
+        for (Object p : parts) {
+            if (p == null) continue;
+            if (p instanceof JSONObject) c.put(p);
+            else c.put(text(String.valueOf(p)));
+        }
+        return new JSONObject().put("content", c);
+    }
+
+    static JSONObject fail(String msg) throws JSONException {
+        return new JSONObject().put("content", new JSONArray().put(text(msg))).put("isError", true);
+    }
+
+    static JSONObject image(Device.Shot s) throws JSONException {
+        return new JSONObject().put("type", "image").put("data", Device.b64(s.data)).put("mimeType", s.mime);
+    }
+
+    static class Bad extends Exception { Bad(String m) { super(m); } }
+
+    // ------------------------------------------------------------------ dispatch
+
+    public JSONObject call(String name, JSONObject args) {
+        long started = System.currentTimeMillis();
+        String status = "ok";
+        try {
+            JSONObject spec = byName.get(name);
+            if (spec == null) return fail("Unknown tool " + name + ".");
+            JSONObject schema = spec.getJSONObject("inputSchema");
+            JSONObject props = schema.optJSONObject("properties");
+            Set<String> allowed = new HashSet<>();
+            if (props != null) { Iterator<String> it = props.keys(); while (it.hasNext()) allowed.add(it.next()); }
+            List<String> unknown = new ArrayList<>(), missing = new ArrayList<>();
+            Iterator<String> it = args.keys();
+            while (it.hasNext()) { String k = it.next(); if (!allowed.contains(k)) unknown.add(k); }
+            JSONArray req = schema.optJSONArray("required");
+            for (int i = 0; req != null && i < req.length(); i++) if (args.isNull(req.getString(i))) missing.add(req.getString(i));
+            if (!unknown.isEmpty() || !missing.isEmpty()) {
+                status = "bad-args";
+                return fail("Invalid arguments for " + name + ":" + (unknown.isEmpty() ? "" : " unknown " + unknown + ";")
+                        + (missing.isEmpty() ? "" : " missing required " + missing + ";") + " allowed: " + allowed + ".");
+            }
+            JSONObject r = dispatch(name, args);
+            if (r.optBoolean("isError")) status = "error";
+            return r;
+        } catch (Device.Locked e) {
+            status = "locked";
+            return safeFail(e.getMessage());
+        } catch (Bad | IllegalArgumentException e) {
+            status = "error";
+            return safeFail(e.getMessage());
+        } catch (IOException e) {
+            status = "error";
+            String h = dev.adb.hint();
+            String m = e.getMessage() == null ? e.toString() : e.getMessage();
+            if (dev.adb.state() != AdbManager.State.CONNECTED)
+                return safeFail("The phone is not reachable right now: " + m + (h != null && !m.contains(h) ? "\n" + h : ""));
+            return safeFail(name + " failed: " + m);
+        } catch (Exception e) {
+            status = "crash";
+            android.util.Log.e("Thumbwire", "tool " + name, e);
+            return safeFail(name + " hit an internal error: " + e);
+        } finally {
+            if (audit != null) audit.log(name, args, status, System.currentTimeMillis() - started);
+        }
+    }
+
+    private static JSONObject safeFail(String m) {
+        try {
+            return fail(m);
+        } catch (JSONException e) {
+            return new JSONObject();
+        }
+    }
+
+    private JSONObject dispatch(String name, JSONObject a) throws Exception {
+        switch (name) {
+            case "phone_status": return status();
+            case "screen": return screen(a);
+            case "tap": return tap(a);
+            case "type_text": return typeText(a);
+            case "scroll": return scroll(a);
+            case "swipe": return swipe(a);
+            case "press_key": return pressKey(a);
+            case "unlock": return ok(dev.unlock(a.optString("pin", null)));
+            case "open_app": return openApp(a);
+            case "list_apps": return listApps(a);
+            case "open_intent": return openIntent(a);
+            case "notifications": return notifications(a);
+            case "device_setting": return Settings2.run(this, a);
+            case "media": return media(a);
+            case "files": return files(a);
+            case "phone_data": return phoneData(a);
+            case "clipboard": return clipboard(a);
+            case "wait": return waitFor(a);
+            case "shell": return shell(a);
+            default: return fail("Unknown tool " + name);
+        }
+    }
+
+    static String str(JSONObject a, String k) { return a.isNull(k) ? null : a.optString(k, null); }
+    static boolean bool(JSONObject a, String k, boolean d) { return a.isNull(k) ? d : a.optBoolean(k, d); }
+
+    // ------------------------------------------------------------------ observe
+
+    String observe(int settleMs, String prefix, String before) {
+        Device.sleep(Math.max(0, settleMs));
+        if (before == null && dev.last != null) before = dev.last.signature();
+        try {
+            UiTree.Screen scr = dev.dumpUi(false);
+            // Re-read while the action is not visible yet (unchanged) or the next screen is still
+            // being drawn (no elements: activity transitions briefly have no accessible window).
+            for (int i = 0; i < 4 && (scr.elements.isEmpty() || (before != null && scr.signature().equals(before))); i++) {
+                Device.sleep(i < 2 ? 700 : 1200);
+                scr = dev.dumpUi(false);
+            }
+            String note = before != null && scr.signature().equals(before) ? "(The screen looks unchanged after the action.)\n" : "";
+            return (prefix.isEmpty() ? "" : prefix + "\n") + note + "Screen now:\n" + scr.format(150, null);
+        } catch (Exception e) {
+            return (prefix.isEmpty() ? "" : prefix + "\n") + "(Could not read the screen after the action: " + e.getMessage()
+                    + ". Call screen with mode=screenshot.)";
+        }
+    }
+
+    // ------------------------------------------------------------------ status
+
+    JSONObject status() throws Exception {
+        LinkedHashMap<String, String> q = new LinkedHashMap<>();
+        q.put("power", "dumpsys power | grep -E 'mWakefulness='");
+        q.put("kg", "dumpsys activity activities | grep -E 'mKeyguardShowing|KeyguardShowing'; dumpsys window policy | grep -E ' showing=|mIsShowing='");
+        q.put("trust", "dumpsys trust | grep -E 'deviceLocked'");
+        q.put("focus", "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'");
+        q.put("battery", "dumpsys battery");
+        q.put("ime", "dumpsys input_method | grep -E 'mInputShown|mIsInputViewShown|mWindowVisible'");
+        q.put("wifi", "cmd wifi status 2>/dev/null | head -4");
+        q.put("audio", "dumpsys audio | grep -E -A7 '^- STREAM_(MUSIC|RING|ALARM|NOTIFICATION):'; dumpsys audio | grep -E 'mode \\(external\\)'");
+        q.put("zen", "settings get global zen_mode");
+        q.put("media", "dumpsys media_session | grep -E 'package=|active=|state=PlaybackState|metadata:'");
+        q.put("airplane", "settings get global airplane_mode_on");
+        q.put("bt", "settings get global bluetooth_on");
+        q.put("time", "date '+%Y-%m-%d %H:%M:%S %Z (%A)'");
+        q.put("storage", "df -h /data | tail -1");
+        Map<String, String> r = dev.batch(q, 40000);
+        String wake = Parse.wakefulness(r.getOrDefault("power", ""));
+        boolean kg = Parse.keyguardShowing(r.getOrDefault("kg", ""));
+        boolean locked = kg && Parse.deviceLocked(r.getOrDefault("trust", ""));
+        Map<String, String> focus = Parse.focus(r.getOrDefault("focus", ""));
+        String fg = focus.get("package");
+        StringBuilder s = new StringBuilder();
+        s.append(android.os.Build.MANUFACTURER).append(' ').append(android.os.Build.MODEL).append(", Android ")
+                .append(android.os.Build.VERSION.RELEASE).append(" (SDK ").append(android.os.Build.VERSION.SDK_INT).append(") — ")
+                .append(r.getOrDefault("time", "").trim()).append('\n');
+        s.append("Screen: ").append("Awake".equals(wake) ? "on" : String.valueOf(wake).toLowerCase(Locale.ROOT))
+                .append(locked ? ", LOCKED" : (kg ? ", lock screen (no PIN)" : ""))
+                .append("; foreground: ").append(fg != null ? dev.label(fg) : focus.getOrDefault("system_window", "?"))
+                .append(" (").append(fg == null ? "-" : fg).append("); keyboard ")
+                .append(Parse.imeShown(r.getOrDefault("ime", "")) ? "shown" : "hidden").append('\n');
+        Map<String, String> b = Parse.battery(r.getOrDefault("battery", ""));
+        s.append("Battery ").append(b.get("level")).append("% ").append(b.getOrDefault("status", ""))
+                .append(b.containsKey("plugged") ? ", plugged " + b.get("plugged") : "")
+                .append(b.containsKey("temperature_c") ? ", " + b.get("temperature_c") + "°C" : "").append('\n');
+        Map<String, String> w = Parse.wifi(r.getOrDefault("wifi", ""));
+        s.append("Wi-Fi: ").append("true".equals(w.get("enabled")) ? "on" : "off")
+                .append(w.containsKey("ssid") ? ", connected to " + w.get("ssid") : "")
+                .append("; airplane mode ").append(r.getOrDefault("airplane", "").trim().equals("1") ? "on" : "off")
+                .append("; Bluetooth ").append(r.getOrDefault("bt", "").trim().equals("1") ? "on" : "off").append('\n');
+        StringBuilder vol = new StringBuilder();
+        for (Map.Entry<String, int[]> e : Parse.volumes(r.getOrDefault("audio", "")).entrySet()) {
+            if (vol.length() > 0) vol.append(", ");
+            vol.append(e.getKey()).append(' ').append(e.getValue()[0]).append('/').append(e.getValue()[1]);
+        }
+        String zen = r.getOrDefault("zen", "").trim();
+        int zi = zen.matches("\\d") ? Integer.parseInt(zen) : -1;
+        s.append("Volume: ").append(vol).append("; ringer ").append(Parse.ringer(r.getOrDefault("audio", "")))
+                .append("; Do Not Disturb ").append(zi >= 0 && zi < 4 ? Parse.ZEN[zi] : zen).append('\n');
+        List<String> media = new ArrayList<>();
+        for (Map<String, String> m : Parse.mediaSessions(r.getOrDefault("media", "")))
+            if ("true".equals(m.get("active")) || "playing".equals(m.get("state")))
+                media.add(dev.label(m.get("package")) + " " + m.getOrDefault("state", "") + " " + m.getOrDefault("description", ""));
+        if (!media.isEmpty()) s.append("Media: ").append(String.join("; ", media)).append('\n');
+        try {
+            notifs.poll();
+            int count = 0;
+            for (Map<String, Object> n : notifs.current.values()) if (!Notifs.noise(n) && !Boolean.TRUE.equals(n.get("ongoing"))) count++;
+            s.append("Notifications: ").append(count).append(" in the shade (use the notifications tool to read them)\n");
+        } catch (Exception ignored) {
+        }
+        s.append("Storage /data: ").append(r.getOrDefault("storage", "").trim()).append('\n');
+        s.append("Bridge: ").append(dev.adb.message()).append("; companion app ").append(dev.useCompanion() ? "active" : "not active");
+        return ok(s.toString());
+    }
+
+    // ------------------------------------------------------------------ screen
+
+    JSONObject screen(JSONObject a) throws Exception {
+        String mode = a.optString("mode", "elements");
+        String query = str(a, "query");
+        boolean incSys = bool(a, "include_system", false);
+        List<Object> parts = new ArrayList<>();
+        UiTree.Screen scr = null;
+        if (!mode.equals("screenshot")) {
+            try {
+                scr = dev.dumpUi(incSys);
+                parts.add(scr.format(180, query));
+            } catch (IOException e) {
+                Map<String, Object> st = dev.screenState();
+                if (!(Boolean) st.get("awake"))
+                    return ok("The screen is off (" + st.get("wakefulness") + "). Press the 'wake' key first (press_key key=wake).");
+                parts.add("Element list unavailable (" + e.getMessage() + "). Showing a screenshot instead.");
+                mode = "screenshot";
+            }
+            if (scr != null && scr.elements.isEmpty() && mode.equals("elements")) {
+                Map<String, Object> st = dev.screenState();
+                if (!(Boolean) st.get("awake")) return ok("The screen is off (" + st.get("wakefulness") + "). Use press_key key=wake first.");
+            }
+        }
+        if (!mode.equals("elements")) {
+            List<UiTree.Element> marks = null;
+            if (bool(a, "marks", true)) {
+                if (scr == null) {
+                    try { scr = dev.dumpUi(incSys); } catch (Exception ignored) {}
+                }
+                if (scr != null) {
+                    marks = new ArrayList<>();
+                    for (UiTree.Element e : scr.elements) if (e.interactive) marks.add(e);
+                }
+            }
+            Device.Shot shot = dev.screenshot(a.optInt("max_dim", 1280), 70, marks, bool(a, "grid", false));
+            parts.add(shot.note());
+            parts.add(image(shot));
+        }
+        return ok(parts.toArray());
+    }
+
+    UiTree.Element resolve(int id) throws Exception {
+        UiTree.Screen scr = dev.last != null ? dev.last : dev.dumpUi(false);
+        UiTree.Element e = scr.byId(id);
+        if (e == null) throw new Bad("There is no element [" + id + "] on the last screen read. Call screen again.");
+        if (System.currentTimeMillis() - scr.takenAt > 1500) {
+            String fg = dev.foreground().get("package");
+            if (fg != null && !scr.focusPkg.isEmpty() && !fg.equals(scr.focusPkg))
+                throw new Bad("The screen changed since it was read (now " + fg + "). Call screen again and use the new ids.");
+        }
+        return e;
+    }
+
+    UiTree.Element refind(UiTree.Element el) throws Exception {
+        UiTree.Screen scr = dev.dumpUi(false);
+        String label = !el.text.isEmpty() ? el.text : el.desc;
+        if (!label.isEmpty()) for (Object[] m : scr.find(label, true)) if (((UiTree.Element) m[1]).kind.equals(el.kind)) return (UiTree.Element) m[1];
+        for (UiTree.Element c : scr.elements) if (!c.rid.isEmpty() && c.rid.equals(el.rid) && c.kind.equals(el.kind)) return c;
+        return null;
+    }
+
+    UiTree.Element uncover(UiTree.Element el) throws Exception {
+        if (el.hiddenBy.equals("keyboard")) {
+            dev.key("back", 1, false);
+            Device.sleep(500);
+            UiTree.Element again = refind(el);
+            if (again == null) throw new Bad("The keyboard was covering that element; after closing it the element is gone. Call screen again.");
+            return again;
+        }
+        if (!el.hiddenBy.isEmpty()) throw new Bad("Element [" + el.id + "] is covered by '" + el.hiddenBy + "'. Deal with that first (read the screen).");
+        return el;
+    }
+
+    Object[] pick(String text, Integer index, boolean exact) throws Exception {
+        UiTree.Screen scr = dev.dumpUi(false);
+        List<Object[]> m = scr.find(text, exact);
+        if (m.isEmpty()) throw new Bad("Nothing on screen matches \"" + text + "\".\n" + scr.format(60, null));
+        if (index != null) {
+            if (index < 0 || index >= m.size()) throw new Bad("index " + index + " out of range: " + m.size() + " matches");
+            return m.get(index);
+        }
+        Object[] best = m.get(0);
+        List<String> ties = new ArrayList<>();
+        for (int i = 1; i < m.size(); i++)
+            if (((Integer) m.get(i)[0]).equals(best[0]) && ((UiTree.Element) m.get(i)[1]).id != ((UiTree.Element) best[1]).id)
+                ties.add(((UiTree.Element) m.get(i)[1]).line());
+        if (!ties.isEmpty())
+            throw new Bad("\"" + text + "\" matches several elements equally well. Tap by element id instead:\n"
+                    + ((UiTree.Element) best[1]).line() + "\n" + String.join("\n", ties.subList(0, Math.min(8, ties.size()))));
+        return best;
+    }
+
+    // ------------------------------------------------------------------ touch
+
+    JSONObject tap(JSONObject a) throws Exception {
+        boolean obs = bool(a, "observe", true);
+        dev.ensureReady(false);
+        int px, py;
+        String what;
+        if (!a.isNull("element")) {
+            UiTree.Element e = uncover(resolve(a.getInt("element")));
+            px = e.cx(); py = e.cy(); what = e.line();
+        } else if (str(a, "text") != null) {
+            Object[] p = pick(a.getString("text"), a.isNull("index") ? null : a.getInt("index"), bool(a, "exact", false));
+            UiTree.Element e = (UiTree.Element) p[1];
+            px = (Integer) p[2]; py = (Integer) p[3];
+            if (!e.hiddenBy.isEmpty()) { e = uncover(e); px = e.cx(); py = e.cy(); }
+            what = e.line();
+        } else if (!a.isNull("x") && !a.isNull("y")) {
+            int[] p = dev.toDevice(a.getDouble("x"), a.getDouble("y"), a.optString("coords", "device"));
+            int[] d = dev.displaySize();
+            if (p[0] < 0 || p[1] < 0 || p[0] >= d[0] || p[1] >= d[1]) return fail("(" + p[0] + "," + p[1] + ") is outside the screen (" + d[0] + "x" + d[1] + ").");
+            px = p[0]; py = p[1]; what = "(" + px + "," + py + ")";
+        } else {
+            return fail("Say what to tap: element, text, or x and y.");
+        }
+        String verb;
+        if (bool(a, "long_press", false)) { dev.longPress(px, py, a.optInt("duration_ms", 800)); verb = "Long-pressed"; }
+        else if (bool(a, "double", false)) { dev.doubleTap(px, py); verb = "Double-tapped"; }
+        else { dev.tap(px, py); verb = "Tapped"; }
+        String msg = verb + " " + what + " at (" + px + "," + py + ").";
+        return ok(obs ? observe(600, msg, null) : msg);
+    }
+
+    JSONObject typeText(JSONObject a) throws Exception {
+        boolean obs = bool(a, "observe", true);
+        String text = a.getString("text");
+        dev.ensureReady(false);
+        UiTree.Element target = null;
+        if (!a.isNull("element")) target = uncover(resolve(a.getInt("element")));
+        else if (str(a, "field") != null) {
+            UiTree.Screen scr = dev.dumpUi(false);
+            List<Object[]> c = scr.find(a.getString("field"), false);
+            for (Object[] m : c) if (((UiTree.Element) m[1]).flags.contains("edit")) { target = (UiTree.Element) m[1]; break; }
+            if (target == null && !c.isEmpty()) target = (UiTree.Element) c.get(0)[1];
+            if (target == null) return fail("No text field matching \"" + a.getString("field") + "\".\n" + scr.format(50, null));
+        } else {
+            UiTree.Screen scr = dev.dumpUi(false);
+            for (UiTree.Element e : scr.elements) if (e.flags.contains("edit") && e.flags.contains("focused")) { target = e; break; }
+            if (target == null) {
+                List<UiTree.Element> fields = new ArrayList<>();
+                for (UiTree.Element e : scr.elements) if (e.flags.contains("edit") && e.hiddenBy.isEmpty()) fields.add(e);
+                if (fields.size() == 1) target = fields.get(0);
+                else if (!dev.keyboardShown()) {
+                    StringBuilder l = new StringBuilder();
+                    for (UiTree.Element e : fields.subList(0, Math.min(10, fields.size()))) l.append(e.line()).append('\n');
+                    return fail("No text field is focused. Pass element=<id> of the field to type into:\n" + (l.length() == 0 ? "(no text fields visible)" : l));
+                }
+            }
+        }
+        int curLen = 0;
+        if (target != null) {
+            if (!target.hiddenBy.isEmpty()) target = uncover(target);
+            curLen = target.text.length();
+            if (!target.flags.contains("focused")) {
+                dev.tap(target.cx(), target.cy());
+                Device.sleep(500);
+            }
+        }
+        // Replace by default: whatever the field shows (a placeholder such as "Message", or old
+        // text) is not kept. append=true adds after the existing text. clear=false is the old
+        // spelling of append=true.
+        boolean append = a.has("append") ? bool(a, "append", false) : (a.has("clear") && !bool(a, "clear", true));
+        boolean submit = bool(a, "submit", false);
+        String method = dev.typeText(text, submit, !append, curLen);
+        String shown = text.length() <= 60 ? text : text.substring(0, 57) + "…";
+        String msg = (text.isEmpty() ? "Cleared the field" : "Typed \"" + shown + "\" (" + text.length() + " chars, "
+                + (append ? "after the existing text" : "replacing the field's content") + ")") + " via " + method
+                + (submit ? ", then pressed Enter" : "") + ".";
+        return ok(obs ? observe(600, msg, null) : msg);
+    }
+
+    JSONObject scroll(JSONObject a) throws Exception {
+        boolean obs = bool(a, "observe", true);
+        String dir = a.getString("direction");
+        dev.ensureReady(false);
+        int[] region = null;
+        if (!a.isNull("element")) region = resolve(a.getInt("element")).b;
+        UiTree.Screen scr = dev.dumpUi(false);
+        if (region == null) {
+            UiTree.Element best = null;
+            for (UiTree.Element e : scr.elements)
+                if (e.flags.contains("scroll") && e.hiddenBy.isEmpty() && (best == null || UiTree.area(e.b) > UiTree.area(best.b))) best = e;
+            if (best != null) region = best.b;
+        }
+        int[] d = dev.displaySize();
+        if (region == null || UiTree.area(region) < 20000) region = new int[]{0, (int) (d[1] * 0.12), d[0], (int) (d[1] * 0.88)};
+        if (scr.keyboard != null && (dir.equals("down") || dir.equals("up"))) region = new int[]{region[0], region[1], region[2], Math.min(region[3], scr.keyboard[1])};
+        String amount = a.optString("amount", "page");
+        double frac = amount.equals("small") ? 0.25 : amount.equals("half") ? 0.45 : 0.7;
+        int dur = amount.equals("fling") ? 120 : 450;
+        final int[] rg = region;
+        int cx = (rg[0] + rg[2]) / 2, cy = (rg[1] + rg[3]) / 2, hh = rg[3] - rg[1], ww = rg[2] - rg[0];
+        Runnable[] one = new Runnable[1];
+        IOException[] err = new IOException[1];
+        one[0] = () -> {
+            try {
+                switch (dir) {
+                    case "down": dev.swipe(cx, (int) (cy + hh * frac / 2), cx, (int) (cy - hh * frac / 2), dur); break;
+                    case "up": dev.swipe(cx, (int) (cy - hh * frac / 2), cx, (int) (cy + hh * frac / 2), dur); break;
+                    case "right": dev.swipe((int) (cx + ww * frac / 2), cy, (int) (cx - ww * frac / 2), cy, dur); break;
+                    default: dev.swipe((int) (cx - ww * frac / 2), cy, (int) (cx + ww * frac / 2), cy, dur); break;
+                }
+            } catch (IOException e) {
+                err[0] = e;
+            }
+        };
+        String until = str(a, "until_text");
+        if (until != null) {
+            int limit = Math.max(1, Math.min(a.optInt("max_scrolls", 10), 30));
+            UiTree.Screen before = scr;
+            for (int i = 0; i <= limit; i++) {
+                for (Object[] m : before.find(until, false)) {
+                    UiTree.Element e = (UiTree.Element) m[1];
+                    if (e.hiddenBy.isEmpty()) return ok("Found \"" + until + "\" after " + i + " scroll(s): " + e.line(), "Screen now:\n" + before.format(150, null));
+                }
+                if (i == limit) break;
+                one[0].run();
+                if (err[0] != null) throw err[0];
+                Device.sleep(600);
+                UiTree.Screen after = dev.dumpUi(false);
+                if (after.signature().equals(before.signature()))
+                    return ok("\"" + until + "\" not found: end of the list reached after " + (i + 1) + " scroll(s).", "Screen now:\n" + after.format(150, null));
+                before = after;
+            }
+            return ok("\"" + until + "\" not found after " + limit + " scrolls.", "Screen now:\n" + before.format(150, null));
+        }
+        String sig = scr.signature();
+        one[0].run();
+        if (err[0] != null) throw err[0];
+        if (!obs) return ok("Scrolled " + dir + ".");
+        Device.sleep(600);
+        UiTree.Screen after = dev.dumpUi(false);
+        return ok("Scrolled " + dir + ": " + (after.signature().equals(sig) ? "end reached (nothing moved)" : "moved") + ".", "Screen now:\n" + after.format(150, null));
+    }
+
+    JSONObject swipe(JSONObject a) throws Exception {
+        boolean obs = bool(a, "observe", true);
+        dev.ensureReady(false);
+        String coords = a.optString("coords", "device");
+        String msg;
+        if (a.optJSONArray("strokes") != null) {
+            JSONArray in = a.getJSONArray("strokes"), conv = new JSONArray();
+            for (int i = 0; i < in.length(); i++) {
+                JSONObject s = in.getJSONObject(i);
+                JSONArray pts = s.getJSONArray("points"), out = new JSONArray();
+                for (int j = 0; j < pts.length(); j++) {
+                    int[] p = dev.toDevice(pts.getJSONArray(j).getDouble(0), pts.getJSONArray(j).getDouble(1), coords);
+                    out.put(new JSONArray().put(p[0]).put(p[1]));
+                }
+                conv.put(new JSONObject().put("points", out).put("start", s.optInt("start", 0)).put("duration", s.optInt("duration", 300)));
+            }
+            dev.gesture(conv);
+            msg = "Performed a " + conv.length() + "-finger gesture.";
+        } else {
+            if (a.isNull("x1") || a.isNull("y1") || a.isNull("x2") || a.isNull("y2")) return fail("Give x1, y1, x2, y2 (or strokes).");
+            int[] p1 = dev.toDevice(a.getDouble("x1"), a.getDouble("y1"), coords), p2 = dev.toDevice(a.getDouble("x2"), a.getDouble("y2"), coords);
+            int ms = a.optInt("duration_ms", 300);
+            dev.swipe(p1[0], p1[1], p2[0], p2[1], ms);
+            msg = "Swiped (" + p1[0] + "," + p1[1] + ") -> (" + p2[0] + "," + p2[1] + ") in " + ms + "ms.";
+        }
+        return ok(obs ? observe(600, msg, null) : msg);
+    }
+
+    static final Set<String> NAV = new HashSet<>(java.util.Arrays.asList("back", "home", "recents", "app_switch", "enter", "notifications",
+            "quick_settings", "collapse", "search", "menu", "tab", "escape", "power_menu"));
+    static final Set<String> NO_WAKE = new HashSet<>(java.util.Arrays.asList("wake", "sleep", "lock", "power", "volume_up", "volume_down",
+            "mute", "play_pause", "next", "previous", "play", "pause", "stop"));
+
+    JSONObject pressKey(JSONObject a) throws Exception {
+        String key = a.getString("key");
+        String k = key.trim().toLowerCase(Locale.ROOT);
+        if (!NO_WAKE.contains(k)) dev.ensureReady(k.equals("notifications") || k.equals("quick_settings") || k.equals("collapse") || k.equals("power_menu"));
+        int times = a.optInt("times", 1);
+        String out = dev.key(key, times, bool(a, "long_press", false)).trim();
+        String msg = "Pressed " + key + (times > 1 ? " x" + times : "") + "." + (out.isEmpty() ? "" : " " + out);
+        return ok(bool(a, "observe", NAV.contains(k)) ? observe(600, msg, null) : msg);
+    }
+
+    // ------------------------------------------------------------------ apps & intents
+
+    JSONObject openApp(JSONObject a) throws Exception {
+        String name = a.getString("app").trim();
+        String pkg = null;
+        if (name.matches("[A-Za-z][\\w]*(\\.[\\w]+)+")) {
+            try { ctx.getPackageManager().getPackageInfo(name, 0); pkg = name; } catch (Exception ignored) {}
+        }
+        if (pkg == null) {
+            List<String[]> m = dev.matchApp(name);
+            if (m.isEmpty()) return fail("No installed app matches \"" + name + "\". It may not be installed: offer to search the Play Store "
+                    + "(open_intent url=\"market://search?q=" + name + "\").");
+            int top = Integer.parseInt(m.get(0)[2]);
+            int second = m.size() > 1 ? Integer.parseInt(m.get(1)[2]) : -1000;
+            if (top >= 550 && (top - second >= 100 || top >= 900)) pkg = m.get(0)[0];
+            else {
+                StringBuilder l = new StringBuilder();
+                for (String[] x : m) l.append("- ").append(x[1]).append(" (").append(x[0]).append(")\n");
+                return fail("\"" + name + "\" could be several apps. Call again with the package name:\n" + l);
+            }
+        }
+        dev.ensureReady(false);
+        Map<String, Object> r = dev.launch(pkg);
+        String msg = Boolean.TRUE.equals(r.get("opened")) ? "Opened " + dev.label(pkg) + " (" + pkg + ")."
+                : "Asked Android to open " + pkg + "; the foreground app is now " + r.get("foreground") + " (it may still be loading).";
+        return ok(bool(a, "observe", true) ? observe(900, msg, null) : msg);
+    }
+
+    JSONObject listApps(JSONObject a) throws Exception {
+        String q = str(a, "query");
+        Map<String, String> apps = dev.launchableApps();
+        List<String[]> items = new ArrayList<>();
+        if (q != null) items.addAll(dev.matchApp(q));
+        else for (Map.Entry<String, String> e : apps.entrySet()) items.add(new String[]{e.getKey(), e.getValue()});
+        if (q == null) items.sort((x, y) -> x[1].compareToIgnoreCase(y[1]));
+        if (items.isEmpty()) return ok(q != null ? "No apps match \"" + q + "\"." : "No launchable apps found.");
+        StringBuilder s = new StringBuilder(items.size() + " app(s).\n");
+        for (String[] i : items) s.append(i[1]).append(" — ").append(i[0]).append(dev.isSystem(i[0]) ? " (system)" : "").append('\n');
+        return ok(s.toString());
+    }
+
+    JSONObject openIntent(JSONObject a) throws Exception {
+        String url = str(a, "url"), action = str(a, "action"), data = str(a, "data"), kind = a.optString("kind", "start");
+        if (url != null) { data = url; if (action == null) action = "android.intent.action.VIEW"; }
+        if (action == null && data == null && str(a, "component") == null) return fail("Give url, action, data or component.");
+        JSONArray flags = a.optJSONArray("flags") != null ? new JSONArray(a.getJSONArray("flags").toString()) : new JSONArray();
+        if (kind.equals("start")) {
+            dev.ensureReady(false);
+            boolean hex = false;
+            for (int i = 0; i < flags.length(); i++) if (flags.getString(i).startsWith("0x")) hex = true;
+            if (!hex) flags.put("0x10000000");
+        }
+        JSONObject extras = a.optJSONObject("extras");
+        String cmd = Sh.am(kind, action, data, str(a, "mime_type"), str(a, "category"), str(a, "package"), str(a, "component"), extras, flags);
+        String out = dev.sh(cmd, 25000).text().trim();
+        Matcher denied = Pattern.compile("Permission Denial[^\\n]*requires ([\\w.]+)").matcher(out);
+        boolean isDenied = denied.find();
+        if (isDenied && kind.equals("start") && dev.useCompanion()) {
+            try {
+                JSONObject spec = new JSONObject().put("action", action).put("data", data).put("mime_type", str(a, "mime_type"))
+                        .put("category", str(a, "category")).put("package", str(a, "package")).put("component", str(a, "component"))
+                        .put("extras", extras == null ? new JSONObject() : extras);
+                if (dev.companion.req("POST", "/start", spec, 15000).optBoolean("ok")) {
+                    String m = "Started through the companion app (the adb shell lacks " + denied.group(1) + ").";
+                    return ok(bool(a, "observe", true) ? observe(1000, m, null) : m);
+                }
+            } catch (Exception e) {
+                out += "\n(companion fallback failed: " + e.getMessage() + ")";
+            }
+        }
+        if (Pattern.compile("Error[^\\n]*|unable to resolve[^\\n]*|Exception[^\\n]*|does not exist[^\\n]*", Pattern.CASE_INSENSITIVE).matcher(out).find()) {
+            if (isDenied) return fail("Android refused: the adb shell lacks " + denied.group(1) + " on this phone. Open the app and use its screen instead.");
+            return fail("Android refused the intent: " + (out.length() > 600 ? out.substring(0, 600) : out) + "\nNo app handles it, or the component/extra is wrong.");
+        }
+        String msg = out.isEmpty() ? "Intent sent." : out;
+        return ok(bool(a, "observe", kind.equals("start")) ? observe(1000, msg, null) : msg);
+    }
+
+    // ------------------------------------------------------------------ notifications
+
+    @SuppressWarnings("unchecked")
+    boolean matches(Map<String, Object> n, String app, String query) {
+        if (app != null) {
+            String al = app.toLowerCase(Locale.ROOT), pkg = String.valueOf(n.get("pkg")).toLowerCase(Locale.ROOT);
+            if (!pkg.contains(al) && !String.valueOf(dev.label((String) n.get("pkg"))).toLowerCase(Locale.ROOT).contains(al)) return false;
+        }
+        if (query != null) {
+            StringBuilder blob = new StringBuilder();
+            for (String k : new String[]{"title", "text", "big_text", "conversation", "sub_text"}) blob.append(n.get(k)).append(' ');
+            for (String[] m : (List<String[]>) n.get("messages")) blob.append(m[0]).append(' ').append(m[1]).append(' ');
+            for (String l : (List<String>) n.get("lines")) blob.append(l).append(' ');
+            if (!blob.toString().toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT))) return false;
+        }
+        return true;
+    }
+
+    JSONObject notifications(JSONObject a) throws Exception {
+        String action = a.optString("action", "list"), app = str(a, "app"), query = str(a, "query"), key = str(a, "key");
+        if (action.equals("open_shade")) {
+            dev.ensureReady(true);
+            dev.key("notifications", 1, false);
+            return ok(observe(600, "Opened the notification shade.", null));
+        }
+        if (action.equals("open") || action.equals("dismiss") || action.equals("reply") || action.equals("press")) {
+            if (key == null) return fail("Give the notification key (from notifications action=list).");
+            if (!dev.useCompanion()) return fail("Acting on a notification directly needs the companion app. Instead: notifications action=open_shade, then tap it on screen.");
+            if (action.equals("reply") && str(a, "text") == null) return fail("Give the reply text.");
+            JSONObject r = dev.companion.req("POST", "/notification", new JSONObject().put("key", key).put("action", action)
+                    .put("index", a.isNull("index") ? JSONObject.NULL : a.getInt("index")).put("text", str(a, "text")), 15000);
+            return r.optBoolean("ok") ? ok(r.toString()) : fail("Could not " + action + " the notification: " + r.optString("error"));
+        }
+        if (action.equals("snooze")) {
+            if (key == null) return fail("Give the notification key.");
+            int min = a.optInt("minutes", 60);
+            return ok("Snoozed for " + min + " min. " + dev.sh("cmd notification snooze --for " + (min * 60000L) + " " + Sh.q(key), 15000).text().trim());
+        }
+        long now = System.currentTimeMillis();
+        notifs.poll();
+        if (action.equals("new") || action.equals("history")) {
+            long since;
+            if (action.equals("new")) {
+                since = !a.isNull("since_minutes") ? now - a.getInt("since_minutes") * 60000L : (lastNew > 0 ? lastNew : now - 3600000L);
+                lastNew = now;
+            } else {
+                since = now - a.optInt("since_minutes", 120) * 60000L;
+            }
+            List<String> lines = new ArrayList<>();
+            SimpleDateFormat hm = new SimpleDateFormat("HH:mm", Locale.US);
+            for (Notifs.Event e : notifs.since(since)) {
+                if (!matches(e.n, app, query) || (action.equals("new") && e.kind.equals("removed"))) continue;
+                lines.add(hm.format(new Date(e.t)) + " " + e.kind + ": " + Notifs.format(e.n, dev.label((String) e.n.get("pkg")), now));
+            }
+            if (lines.isEmpty()) return ok(action.equals("new") ? "Nothing new." : "No notifications in the last " + ((now - since) / 60000) + " minutes.");
+            int limit = Math.max(1, Math.min(a.optInt("limit", 30), 200));
+            return ok(String.join("\n", lines.subList(Math.max(0, lines.size() - limit), lines.size())));
+        }
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Map<String, Object> n : notifs.current.values()) {
+            if (Notifs.noise(n)) continue;
+            if (Boolean.TRUE.equals(n.get("group_summary")) && n.get("text") == null && ((List<?>) n.get("messages")).isEmpty()) continue;
+            if (Boolean.TRUE.equals(n.get("ongoing")) && !bool(a, "include_ongoing", false)) continue;
+            if (matches(n, app, query)) items.add(n);
+        }
+        items.sort((x, y) -> Long.compare(t(y), t(x)));
+        if (items.isEmpty()) return ok("No notifications" + (app != null || query != null ? " matching that." : " in the shade."));
+        int limit = Math.max(1, Math.min(a.optInt("limit", 30), 100));
+        StringBuilder s = new StringBuilder(Math.min(limit, items.size()) + " notification(s), newest first:");
+        for (Map<String, Object> n : items.subList(0, Math.min(limit, items.size())))
+            s.append('\n').append(Notifs.format(n, dev.label((String) n.get("pkg")), now));
+        lastNew = now;
+        return ok(s.toString());
+    }
+
+    static long t(Map<String, Object> n) {
+        for (String k : new String[]{"updated", "created", "when"}) if (n.get(k) instanceof Long) return (Long) n.get(k);
+        return 0;
+    }
+
+    // ------------------------------------------------------------------ media
+
+    JSONObject media(JSONObject a) throws Exception {
+        String action = a.getString("action");
+        if (action.equals("status")) {
+            List<String> out = new ArrayList<>();
+            for (Map<String, String> m : Parse.mediaSessions(dev.out("dumpsys media_session"))) {
+                String st = m.getOrDefault("state", "");
+                if ("true".equals(m.get("active")) || st.equals("playing") || st.equals("paused") || st.equals("buffering"))
+                    out.add(dev.label(m.get("package")) + ": " + st + " — " + m.getOrDefault("description", "unknown title"));
+            }
+            return ok(out.isEmpty() ? "Nothing is playing." : String.join("\n", out));
+        }
+        if (action.equals("play_search")) {
+            String q = str(a, "query");
+            if (q == null) return fail("Give query.");
+            String pkg = null;
+            if (str(a, "app") != null) {
+                List<String[]> m = dev.matchApp(a.getString("app"));
+                if (!m.isEmpty()) pkg = m.get(0)[0];
+            }
+            dev.ensureReady(false);
+            String cmd = Sh.am("start", "android.media.action.MEDIA_PLAY_FROM_SEARCH", null, null, null, pkg, null,
+                    new JSONObject().put("query", q).put("android.intent.extra.focus", "vnd.android.cursor.item/*"), new JSONArray().put("0x10000000"));
+            String out = dev.sh(cmd, 20000).text().trim();
+            return ok("Asked " + (pkg == null ? "the default player" : pkg) + " to play '" + q + "'. " + out, observe(2500, "", null));
+        }
+        String k;
+        switch (action) {
+            case "play": k = "play"; break;
+            case "pause": k = "pause"; break;
+            case "toggle": k = "play-pause"; break;
+            case "next": k = "next"; break;
+            case "previous": k = "previous"; break;
+            default: k = "stop";
+        }
+        AdbConnection.ShellResult r = dev.sh("cmd media_session dispatch " + k, 15000);
+        if (r.code != 0 || r.text().contains("Error")) {
+            String code = k.equals("play-pause") ? "KEYCODE_MEDIA_PLAY_PAUSE" : "KEYCODE_MEDIA_" + k.toUpperCase(Locale.ROOT);
+            dev.sh("input keyevent " + code, 10000);
+        }
+        Device.sleep(800);
+        return ok("Sent " + action + ".");
+    }
+
+    // ------------------------------------------------------------------ files
+
+    static final String[] IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".heic", ".heif"};
+
+    static String safePath(String p) {
+        p = p.trim();
+        if (p.startsWith("~")) p = "/sdcard" + p.substring(1);
+        if (!p.startsWith("/")) p = "/sdcard/" + p;
+        if (p.contains("\0")) throw new IllegalArgumentException("bad path");
+        return p;
+    }
+
+    JSONObject files(JSONObject a) throws Exception {
+        String action = a.getString("action");
+        int limit = Math.max(1, Math.min(a.optInt("limit", 40), 500));
+        if (action.equals("recent")) {
+            String[] dirs = str(a, "path") != null ? new String[]{a.getString("path")}
+                    : new String[]{"/sdcard/DCIM/Camera", "/sdcard/Pictures/Screenshots", "/sdcard/DCIM/Screenshots", "/sdcard/Download", "/sdcard/Pictures", "/sdcard/Movies"};
+            StringBuilder cmd = new StringBuilder();
+            for (String d : dirs) cmd.append("for f in $(ls -t ").append(Sh.q(safePath(d))).append(" 2>/dev/null | head -n ").append(limit)
+                    .append("); do p=").append(Sh.q(safePath(d))).append("/$f; [ -f \"$p\" ] && echo \"$(stat -c '%Y %s' \"$p\") $p\"; done; ");
+            List<String[]> rows = new ArrayList<>();
+            for (String line : dev.out(cmd.toString()).split("\n")) {
+                String[] p = line.trim().split(" ", 3);
+                if (p.length == 3 && p[0].matches("\\d+")) rows.add(p);
+            }
+            rows.sort((x, y) -> Long.compare(Long.parseLong(y[0]), Long.parseLong(x[0])));
+            if (rows.isEmpty()) return ok("No files found in the usual folders.");
+            SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US);
+            StringBuilder s = new StringBuilder("Newest first (date, path, size):\n");
+            for (String[] r : rows.subList(0, Math.min(limit, rows.size())))
+                s.append(f.format(new Date(Long.parseLong(r[0]) * 1000))).append("  ").append(r[2]).append("  ").append(r[1]).append("B\n");
+            return ok(s.toString());
+        }
+        if (str(a, "path") == null && !action.equals("find")) return fail("Give path.");
+        String p = str(a, "path") != null ? safePath(a.getString("path")) : "/sdcard";
+        switch (action) {
+            case "list": return ok(dev.sh("ls -lAp " + Sh.q(p) + " 2>&1 | head -n " + (limit + 1), 20000).text());
+            case "find": {
+                String pat = a.optString("pattern", "*");
+                String o = dev.sh("find " + Sh.q(p) + " -iname " + Sh.q(pat) + " 2>/dev/null | head -n " + limit, 60000).out.trim();
+                return ok(o.isEmpty() ? "No matches." : o);
+            }
+            case "info": return ok(dev.sh("stat " + Sh.q(p) + " 2>&1", 15000).text());
+            case "read": {
+                String sz = dev.out("stat -c %s " + Sh.q(p) + " 2>&1").trim();
+                if (!sz.matches("\\d+")) return fail("Can't read " + p + ": " + sz);
+                long size = Long.parseLong(sz);
+                String lower = p.toLowerCase(Locale.ROOT);
+                for (String ext : IMAGE_EXT) {
+                    if (lower.endsWith(ext)) {
+                        if (size > 40L * 1024 * 1024) return fail("Image is too large to view (over 40 MB).");
+                        byte[] img = dev.adb.exec("cat " + Sh.q(p), 120000);
+                        android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+                        o.inJustDecodeBounds = true;
+                        android.graphics.BitmapFactory.decodeByteArray(img, 0, img.length, o);
+                        int sample = 1;
+                        while (Math.max(o.outWidth, o.outHeight) / (sample * 2) >= 1280) sample *= 2;
+                        o = new android.graphics.BitmapFactory.Options();
+                        o.inSampleSize = sample;
+                        android.graphics.Bitmap bm = android.graphics.BitmapFactory.decodeByteArray(img, 0, img.length, o);
+                        if (bm == null) return fail("Can't decode this image here.");
+                        float sc = Math.min(1f, 1280f / Math.max(bm.getWidth(), bm.getHeight()));
+                        if (sc < 1f) bm = android.graphics.Bitmap.createScaledBitmap(bm, Math.round(bm.getWidth() * sc), Math.round(bm.getHeight() * sc), true);
+                        ByteArrayOutputStream jo = new ByteArrayOutputStream();
+                        bm.compress(android.graphics.Bitmap.CompressFormat.JPEG, 75, jo);
+                        return ok(p + " (" + size + " bytes, shown at " + bm.getWidth() + "x" + bm.getHeight() + ")",
+                                new JSONObject().put("type", "image").put("data", Device.b64(jo.toByteArray())).put("mimeType", "image/jpeg"));
+                    }
+                }
+                byte[] data = dev.adb.exec("head -c 200000 " + Sh.q(p), 60000);
+                for (int i = 0; i < Math.min(4096, data.length); i++) if (data[i] == 0) return ok(p + " is a binary file (" + size + " bytes); it can't be shown as text.");
+                return ok(new String(data, StandardCharsets.UTF_8) + (size > 200000 ? "\n…(first 200000 of " + size + " bytes)" : ""));
+            }
+            case "mkdir": return ok(dev.sh("mkdir -p " + Sh.q(p) + " && echo created " + Sh.q(p), 15000).text());
+            case "write": {
+                String text = str(a, "text");
+                if (text == null) return fail("Give text.");
+                boolean exists = dev.out("[ -e " + Sh.q(p) + " ] && echo yes").trim().equals("yes");
+                if (exists && !bool(a, "overwrite", false)) return fail(p + " already exists. Pass overwrite=true to replace it (check with the user).");
+                byte[] b = text.getBytes(StandardCharsets.UTF_8);
+                dev.adb.execWithInput("sh -c " + Sh.q("cat > " + Sh.q(p)), b, 60000);
+                return ok("Wrote " + b.length + " bytes to " + p + ".");
+            }
+            case "delete": {
+                if (!bool(a, "allow_risky", false)) return fail(Safety.refusal("destructive", "deletes " + p));
+                String norm = p.replaceAll("/+$", "");
+                if (norm.equals("/sdcard") || norm.equals("/storage/emulated/0") || norm.equals("/sdcard/DCIM") || norm.equals("/sdcard/Download") || norm.isEmpty())
+                    return fail("Refusing to delete a top-level folder.");
+                return ok(dev.sh("rm -r " + Sh.q(p) + " && echo deleted " + Sh.q(p), 30000).text());
+            }
+            default: return fail("unknown action " + action);
+        }
+    }
+
+    // ------------------------------------------------------------------ personal data
+
+    static String local(String ms) {
+        try {
+            return new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(new Date(Long.parseLong(ms)));
+        } catch (Exception e) {
+            return ms;
+        }
+    }
+
+    List<Map<String, String>> query(String uri, String[] cols, String where, String sort) throws Exception {
+        AdbConnection.ShellResult r = dev.sh(Sh.contentQuery(uri, cols, where, sort), 30000);
+        String t = r.text();
+        if (t.contains("Permission Denial") || t.contains("SecurityException"))
+            throw new Bad("Android did not allow reading this from adb on this phone (" + t.trim().split("\n")[0] + "). Open the app instead.");
+        return Sh.contentRows(r.out, cols);
+    }
+
+    JSONObject phoneData(JSONObject a) throws Exception {
+        String kind = a.getString("kind"), q = str(a, "query");
+        int limit = Math.max(1, Math.min(a.optInt("limit", 20), 200));
+        long now = System.currentTimeMillis();
+        switch (kind) {
+            case "contacts": {
+                String[] cols = {"contact_id", "display_name", "data1", "data2", "mimetype"};
+                String where = "(mimetype='vnd.android.cursor.item/phone_v2' OR mimetype='vnd.android.cursor.item/email_v2')";
+                if (q != null) {
+                    String digits = q.replaceAll("\\D", "");
+                    String cond = "display_name LIKE " + Sh.sqlLike(q);
+                    if (digits.length() >= 4) cond += " OR data1 LIKE " + Sh.sqlLike(digits.substring(Math.max(0, digits.length() - 7)));
+                    where += " AND (" + cond + ")";
+                }
+                Map<String, String[]> people = new LinkedHashMap<>();
+                Map<String, List<String>> vals = new LinkedHashMap<>();
+                for (Map<String, String> r : query("content://com.android.contacts/data", cols, where, "display_name ASC")) {
+                    String id = r.getOrDefault("contact_id", r.get("display_name"));
+                    people.putIfAbsent(id, new String[]{r.get("display_name")});
+                    vals.computeIfAbsent(id, x -> new ArrayList<>());
+                    String v = r.get("data1");
+                    if (v != null && !v.isEmpty() && !vals.get(id).contains(v)) vals.get(id).add(v);
+                }
+                if (people.isEmpty()) return ok(q != null ? "No contacts match." : "No contacts.");
+                StringBuilder s = new StringBuilder();
+                int n = 0;
+                for (Map.Entry<String, String[]> e : people.entrySet()) {
+                    if (n++ >= limit) break;
+                    s.append(e.getValue()[0]).append(": ").append(String.join(", ", vals.get(e.getKey()))).append('\n');
+                }
+                return ok(s.toString());
+            }
+            case "calls": {
+                long since = now - a.optInt("days", 30) * 86400000L;
+                String[] cols = {"number", "name", "type", "date", "duration"};
+                String where = "date > " + since;
+                if (q != null) where += " AND (name LIKE " + Sh.sqlLike(q) + " OR number LIKE " + Sh.sqlLike(q.replaceAll("[^0-9+]", "").isEmpty() ? q : q.replaceAll("[^0-9+]", "")) + ")";
+                List<Map<String, String>> rows = query("content://call_log/calls", cols, where, "date DESC");
+                if (rows.isEmpty()) return ok("No calls in that period.");
+                String[] kinds = {"?", "incoming", "outgoing", "MISSED", "voicemail", "rejected", "blocked", "answered elsewhere"};
+                StringBuilder s = new StringBuilder();
+                for (Map<String, String> r : rows.subList(0, Math.min(limit, rows.size()))) {
+                    int ty = r.getOrDefault("type", "0").matches("\\d") ? Integer.parseInt(r.get("type")) : 0;
+                    s.append(local(r.get("date"))).append(' ').append(ty < kinds.length ? kinds[ty] : r.get("type")).append(' ')
+                            .append(r.getOrDefault("name", "")).append(' ').append(r.get("number")).append(' ').append(r.get("duration")).append("s\n");
+                }
+                return ok(s.toString());
+            }
+            case "sms": {
+                long since = now - a.optInt("days", 30) * 86400000L;
+                String[] cols = {"address", "body", "date", "type", "read"};
+                String where = "date > " + since;
+                if (q != null) where += " AND (address LIKE " + Sh.sqlLike(q.replaceAll("[^0-9+]", "").isEmpty() ? q : q.replaceAll("[^0-9+]", "")) + " OR body LIKE " + Sh.sqlLike(q) + ")";
+                List<Map<String, String>> rows = query("content://sms", cols, where, "date DESC");
+                if (rows.isEmpty()) return ok("No SMS in that period" + (q != null ? " matching that." : "."));
+                StringBuilder s = new StringBuilder();
+                for (Map<String, String> r : rows.subList(0, Math.min(limit, rows.size()))) {
+                    String dir = "1".equals(r.get("type")) ? "from" : "2".equals(r.get("type")) ? "to" : "?";
+                    s.append(local(r.get("date"))).append(' ').append(dir).append(' ').append(r.get("address"))
+                            .append("0".equals(r.get("read")) ? " (unread)" : "").append(": ").append(r.getOrDefault("body", "").trim()).append('\n');
+                }
+                return ok(s.toString());
+            }
+            case "calendar": {
+                long end = now + a.optInt("days", 7) * 86400000L;
+                String[] cols = {"title", "begin", "end", "allDay", "eventLocation"};
+                List<Map<String, String>> rows = query("content://com.android.calendar/instances/when/" + (now - 3600000) + "/" + end, cols, null, "begin ASC");
+                StringBuilder s = new StringBuilder();
+                int n = 0;
+                for (Map<String, String> r : rows) {
+                    if (q != null && !(r.getOrDefault("title", "") + r.getOrDefault("eventLocation", "")).toLowerCase(Locale.ROOT).contains(q.toLowerCase(Locale.ROOT))) continue;
+                    if (n++ >= limit) break;
+                    String e = local(r.get("end"));
+                    s.append(local(r.get("begin"))).append('–').append(e.length() > 11 ? e.substring(11) : e).append(' ')
+                            .append("1".equals(r.get("allDay")) ? "(all day) " : "").append(r.get("title"))
+                            .append(r.get("eventLocation") != null && !r.get("eventLocation").isEmpty() ? " @ " + r.get("eventLocation") : "").append('\n');
+                }
+                return ok(s.length() == 0 ? "No events in that period." : s.toString());
+            }
+            default: return fail("unknown kind " + kind);
+        }
+    }
+
+    // ------------------------------------------------------------------ clipboard / wait / shell
+
+    JSONObject clipboard(JSONObject a) throws Exception {
+        if (a.getString("action").equals("set")) {
+            String t = str(a, "text");
+            if (t == null) return fail("Give text.");
+            // Any app may write the clipboard, even from the background.
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("Claude", t));
+            return ok("Clipboard set. Paste it with a long press on a field, or press_key paste.");
+        }
+        // Reading: Android 10+ allows it only to the app in front, so show an invisible activity for a moment.
+        long token = ClipReader.begin();
+        AdbConnection.ShellResult r = dev.sh("am start -n " + ctx.getPackageName() + "/.ClipActivity -f 0x10010000", 15000);
+        if (r.code != 0 || r.text().contains("Error")) return fail("Could not read the clipboard: " + r.text().trim());
+        try {
+            String text = ClipReader.await(token, 6000);
+            if (text.isEmpty()) return ok("The clipboard is empty (or holds something that is not text).");
+            return ok("Clipboard text:\n" + text);
+        } catch (Exception e) {
+            return fail("Could not read the clipboard: " + e.getMessage() + ". Unlock the phone and try again, or paste it into a field and read the screen.");
+        }
+    }
+
+    JSONObject waitFor(JSONObject a) throws Exception {
+        String ut = str(a, "until_text"), ug = str(a, "until_gone"), ua = str(a, "until_app");
+        if (ut == null && ug == null && ua == null) {
+            double s = Math.max(0, Math.min(a.optDouble("seconds", 2), 30));
+            Device.sleep((long) (s * 1000));
+            return ok(observe(0, "Waited " + s + "s.", null));
+        }
+        long deadline = System.currentTimeMillis() + (long) (Math.max(1, Math.min(a.optDouble("timeout_s", 15), 60)) * 1000);
+        UiTree.Screen scr = null;
+        while (true) {
+            try { scr = dev.dumpUi(false); } catch (Exception e) { scr = null; }
+            if (scr != null) {
+                if (ut != null && !scr.find(ut, false).isEmpty()) return ok("\"" + ut + "\" is on screen.", "Screen now:\n" + scr.format(180, null));
+                if (ug != null && scr.find(ug, false).isEmpty()) return ok("\"" + ug + "\" is gone.", "Screen now:\n" + scr.format(180, null));
+                if (ua != null && scr.focusPkg.toLowerCase(Locale.ROOT).contains(ua.toLowerCase(Locale.ROOT)))
+                    return ok(scr.focusPkg + " is in front.", "Screen now:\n" + scr.format(180, null));
+            }
+            if (System.currentTimeMillis() > deadline) return ok("Timed out waiting.", "Screen now:\n" + (scr != null ? scr.format(180, null) : "(unreadable)"));
+            Device.sleep(1500);
+        }
+    }
+
+    JSONObject shell(JSONObject a) throws Exception {
+        String cmd = a.getString("command");
+        String[] c = Safety.classify(cmd);
+        if (!c[0].equals("ok") && !bool(a, "allow_risky", false)) return fail(Safety.refusal(c[0], c[1]));
+        long t = (long) (Math.max(1, Math.min(a.optDouble("timeout_s", 30), 300)) * 1000);
+        AdbConnection.ShellResult r = dev.sh(cmd, t);
+        String out = r.out + (r.err.trim().isEmpty() ? "" : (r.out.isEmpty() ? "" : "\n") + "[stderr] " + r.err.trim());
+        return ok(out.trim().isEmpty() ? "exit " + r.code + " (no output)" : "exit " + r.code + "\n" + out);
+    }
+}
