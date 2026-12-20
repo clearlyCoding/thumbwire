@@ -81,6 +81,10 @@
             android:permission="android.permission.WRITE_SECURE_SETTINGS" />
 
         <receiver
+            android:name=".Reveal$Receiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".BootReceiver"
             android:exported="true">
             <intent-filter>

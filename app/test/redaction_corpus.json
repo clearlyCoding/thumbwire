@@ -1,0 +1,1161 @@
+{
+ "cases": [
+  {
+   "text": "Your Amazon OTP is 482913. Do not share it with anyone.",
+   "expect": [
+    "482913"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "482913 is your verification code.",
+   "expect": [
+    "482913"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "G-739204 is your Google verification code.",
+   "expect": [
+    "G-739204"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Use 902117 to sign in. It expires in 10 minutes.",
+   "expect": [
+    "902117"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Your WhatsApp code: 123-456. Don't share this code with others",
+   "expect": [
+    "123-456"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Your Uber code: 5821. Never share this code.",
+   "expect": [
+    "5821"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Microsoft account security code: 3947",
+   "expect": [
+    "3947"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Your Instagram code is 715 302. Don't share it.",
+   "expect": [
+    "715 302"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Chase: Your one-time code is 61830742. We'll never call to ask for it.",
+   "expect": [
+    "61830742"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Bank of America: 448217 is your authorization code. Do not share.",
+   "expect": [
+    "448217"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Your PayPal security code is 920384. It expires in 10 minutes.",
+   "expect": [
+    "920384"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Your verification code is X7K9P2",
+   "expect": [
+    "X7K9P2"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Wells Fargo: Use code 774102 to verify your identity.",
+   "expect": [
+    "774102"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Enter 3381 to confirm your phone number on Telegram.",
+   "expect": [
+    "3381"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Telegram code: 51836. You can also tap on this link to log in",
+   "expect": [
+    "51836"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Your login code for Discord is 280415",
+   "expect": [
+    "280415"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Apple ID Code: 604217. Don't share it with anyone.",
+   "expect": [
+    "604217"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "[Coinbase] 2FA code: 918273. Do not share this code.",
+   "expect": [
+    "918273"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Your DHL delivery PIN is 4471. Give it to the courier.",
+   "expect": [
+    "4471"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "FedEx: Your delivery passcode is 582910",
+   "expect": [
+    "582910"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Amazon delivery: share OTP 6612 with the driver to receive your package",
+   "expect": [
+    "6612"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Your Venmo verification code is 193847",
+   "expect": [
+    "193847"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Netflix: Your sign-in code is 8261",
+   "expect": [
+    "8261"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "HSBC: Your one time password for the transaction is 30958217",
+   "expect": [
+    "30958217"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Use 774 928 as your Facebook confirmation code",
+   "expect": [
+    "774 928"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Your code for Lyft is 4019",
+   "expect": [
+    "4019"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Twitter confirmation code: 663201",
+   "expect": [
+    "663201"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Your TikTok verification code is 504918.",
+   "expect": [
+    "504918"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Your security code: 29174683. It will expire in 5 minutes.",
+   "expect": [
+    "29174683"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Your 2FA token is 119384",
+   "expect": [
+    "119384"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Revolut: 817-264 is your login code",
+   "expect": [
+    "817-264"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Your Yahoo access code is 49281",
+   "expect": [
+    "49281"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Tu código de verificación es 482193",
+   "expect": [
+    "482193"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Su clave de acceso es 7731. No la comparta.",
+   "expect": [
+    "7731"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Seu código de verificação: 662910",
+   "expect": [
+    "662910"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Votre code de vérification est 581204",
+   "expect": [
+    "581204"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Votre code : 4402. Ne le partagez pas.",
+   "expect": [
+    "4402"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Ihr Bestätigungscode lautet 918302",
+   "expect": [
+    "918302"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Il tuo codice di verifica è 640218",
+   "expect": [
+    "640218"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Kode verifikasi Anda adalah 381920",
+   "expect": [
+    "381920"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Doğrulama kodunuz: 572910",
+   "expect": [
+    "572910"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "رمز التحقق الخاص بك هو 482910",
+   "expect": [
+    "482910"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "كود التفعيل: 7731",
+   "expect": [
+    "7731"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "آپ کا تصدیقی کوڈ 551920 ہے",
+   "expect": [
+    "551920"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "آپ کا او ٹی پی 3391 ہے۔ کسی کو نہ بتائیں",
+   "expect": [
+    "3391"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "کد تایید شما: 829104",
+   "expect": [
+    "829104"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "आपका ओटीपी 482910 है। इसे किसी के साथ साझा न करें।",
+   "expect": [
+    "482910"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "आपका सत्यापन कोड 7731 है",
+   "expect": [
+    "7731"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Ваш код подтверждения: 581923",
+   "expect": [
+    "581923"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "您的验证码是 482910，5分钟内有效。",
+   "expect": [
+    "482910"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "認証コード: 591820",
+   "expect": [
+    "591820"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "[Web발신] 인증번호 [482910]를 입력해주세요",
+   "expect": [
+    "482910"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Card number: 4111 1111 1111 1111 exp 12/29",
+   "expect": [
+    "4111 1111 1111 1111"
+   ],
+   "kind": "card"
+  },
+  {
+   "text": "Paid with 5555-5555-5555-4444",
+   "expect": [
+    "5555-5555-5555-4444"
+   ],
+   "kind": "card"
+  },
+  {
+   "text": "Amex 378282246310005 added to your wallet",
+   "expect": [
+    "378282246310005"
+   ],
+   "kind": "card"
+  },
+  {
+   "text": "Your new Visa debit card 4012888888881881 is ready",
+   "expect": [
+    "4012888888881881"
+   ],
+   "kind": "card"
+  },
+  {
+   "text": "Discover 6011 1111 1111 1117",
+   "expect": [
+    "6011 1111 1111 1117"
+   ],
+   "kind": "card"
+  },
+  {
+   "text": "card: 3530111333300000",
+   "expect": [
+    "3530111333300000"
+   ],
+   "kind": "card"
+  },
+  {
+   "text": "Use card 4000056655665556 for the test",
+   "expect": [
+    "4000056655665556"
+   ],
+   "kind": "card"
+  },
+  {
+   "text": "Mastercard 2223 0031 2200 3222 charged $12.40",
+   "expect": [
+    "2223 0031 2200 3222"
+   ],
+   "kind": "card"
+  },
+  {
+   "text": "IBAN: GB82 WEST 1234 5698 7654 32",
+   "expect": [
+    "GB82 WEST 1234 5698 7654 32"
+   ],
+   "kind": "iban"
+  },
+  {
+   "text": "Send it to DE89370400440532013000 please",
+   "expect": [
+    "DE89370400440532013000"
+   ],
+   "kind": "iban"
+  },
+  {
+   "text": "Account number 12345678, sort code 20-00-00",
+   "expect": [
+    "12345678"
+   ],
+   "kind": "account"
+  },
+  {
+   "text": "Routing number 021000021",
+   "expect": [
+    "021000021"
+   ],
+   "kind": "account"
+  },
+  {
+   "text": "Your account no. 0012 3456 7890 has been credited",
+   "expect": [
+    "0012 3456 7890"
+   ],
+   "kind": "account"
+  },
+  {
+   "text": "SSN 123-45-6789 on file",
+   "expect": [
+    "123-45-6789"
+   ],
+   "kind": "id"
+  },
+  {
+   "text": "Social security number: 078051120",
+   "expect": [
+    "078051120"
+   ],
+   "kind": "id"
+  },
+  {
+   "text": "Your order 482913 has shipped and arrives Tuesday.",
+   "expect": []
+  },
+  {
+   "text": "Total: $1,249.99 including tax",
+   "expect": []
+  },
+  {
+   "text": "Meeting at 10:45 in room 3021",
+   "expect": []
+  },
+  {
+   "text": "Flight BA 2490 departs 18:30 from gate 22",
+   "expect": []
+  },
+  {
+   "text": "Tracking number 1Z999AA10123456784",
+   "expect": []
+  },
+  {
+   "text": "Call us at 1-800-555-0199",
+   "expect": []
+  },
+  {
+   "text": "Your appointment is on 2026-12-20 at 14:00",
+   "expect": []
+  },
+  {
+   "text": "Battery 85%, 2280 px tall",
+   "expect": []
+  },
+  {
+   "text": "Invoice #20491 is due on 12/31/2026",
+   "expect": []
+  },
+  {
+   "text": "Room 1204, floor 12",
+   "expect": []
+  },
+  {
+   "text": "The 2026 World Cup starts in June",
+   "expect": []
+  },
+  {
+   "text": "Your parcel 7384 9201 is out for delivery",
+   "expect": []
+  },
+  {
+   "text": "Download 4.5 MB of 120 MB",
+   "expect": []
+  },
+  {
+   "text": "Step 1 of 4: choose a plan",
+   "expect": []
+  },
+  {
+   "text": "Price dropped to 1299 rupees",
+   "expect": []
+  },
+  {
+   "text": "Bus 1405 arrives in 6 min",
+   "expect": []
+  },
+  {
+   "text": "You walked 10342 steps today",
+   "expect": []
+  },
+  {
+   "text": "Postal code 90210",
+   "expect": []
+  },
+  {
+   "text": "Your ride costs $24.80",
+   "expect": []
+  },
+  {
+   "text": "Population 8336817 (2020 census)",
+   "expect": []
+  },
+  {
+   "text": "Order confirmation #A7731902 for your purchase",
+   "expect": []
+  },
+  {
+   "text": "Join meeting ID 812 3456 7890",
+   "expect": []
+  },
+  {
+   "text": "Wi-Fi password is on the router label",
+   "expect": []
+  },
+  {
+   "text": "Version 17.2.1 (build 26050)",
+   "expect": []
+  },
+  {
+   "text": "We have 3 new offers for you, valid till 31.12.2026",
+   "expect": []
+  },
+  {
+   "text": "Your balance is 4,812.30 EUR",
+   "expect": []
+  },
+  {
+   "text": "Pickup at 4:30 pm, 2 adults",
+   "expect": []
+  },
+  {
+   "text": "Temperature 21 °C, humidity 64%",
+   "expect": []
+  },
+  {
+   "text": "Ticket 00482 for seat 14C",
+   "expect": []
+  },
+  {
+   "text": "Your PIN reminder: visit the branch with ID",
+   "expect": []
+  },
+  {
+   "text": "Copy code below to get 20% off",
+   "expect": []
+  },
+  {
+   "text": "Use promo code at checkout to save",
+   "expect": []
+  },
+  {
+   "text": "Reply STOP to 72400 to unsubscribe",
+   "expect": []
+  },
+  {
+   "text": "Delivered to 1600 Amphitheatre Parkway",
+   "expect": []
+  },
+  {
+   "text": "Model SM-F971U1 running Android 17",
+   "expect": []
+  },
+  {
+   "text": "Train 9021 to Paris is delayed by 15 minutes",
+   "expect": []
+  },
+  {
+   "text": "Your score: 4821 points",
+   "expect": []
+  },
+  {
+   "text": "1080x2280 screen",
+   "expect": []
+  },
+  {
+   "text": "Chapter 12, page 3048",
+   "expect": []
+  },
+  {
+   "text": "Hotel booking 55120 confirmed for 2 nights",
+   "expect": []
+  },
+  {
+   "text": "Saved 2048 photos to the cloud",
+   "expect": []
+  },
+  {
+   "text": "Card ending in 4242 was charged $9.99",
+   "expect": []
+  },
+  {
+   "text": "Account settings updated at 09:12",
+   "expect": []
+  },
+  {
+   "text": "Order total ₹2499 paid via UPI",
+   "expect": []
+  },
+  {
+   "text": "Your package weighs 2500 g",
+   "expect": []
+  },
+  {
+   "text": "Lucky numbers: 7 14 21 28",
+   "expect": []
+  },
+  {
+   "text": "Phone: +1 415 555 2671",
+   "expect": []
+  },
+  {
+   "text": "ISBN 978-3-16-148410-0",
+   "expect": []
+  },
+  {
+   "text": "Coordinates 37.4220, -122.0841",
+   "expect": []
+  },
+  {
+   "text": "Released in 2026, the source code is on GitHub",
+   "expect": []
+  },
+  {
+   "text": "Gate code for the parcel locker: 4471",
+   "expect": [
+    "4471"
+   ],
+   "kind": "code"
+  },
+  {
+   "text": "Do not share this code with anyone. 338190 is your Snapchat code.",
+   "expect": [
+    "338190"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "Your one-time PIN: 8823",
+   "expect": [
+    "8823"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "OTP for txn of INR 2,499.00 at AMAZON is 604821. Valid for 3 mins. Do not share with anyone - HDFC Bank",
+   "expect": [
+    "604821"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "Dear customer, 491027 is the OTP to complete your transaction of Rs. 1500.",
+   "expect": [
+    "491027"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "Your Airbnb verification code is: 912384",
+   "expect": [
+    "912384"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "Use verification code 702913 for Microsoft authentication.",
+   "expect": [
+    "702913"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "<#> Your Swiggy OTP is 4812 WBzk9Wl3PQe",
+   "expect": [
+    "4812"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "Your Booking.com confirmation code is ZK93HD",
+   "expect": [
+    "ZK93HD"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "Here is your Slack confirmation code: 384-920",
+   "expect": [
+    "384-920"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "Signal: Your code is 928-104. Do not share it",
+   "expect": [
+    "928-104"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "Your Google Voice verification code is 820139",
+   "expect": [
+    "820139"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "Sign-in attempt: enter 5923 in the app to continue",
+   "expect": [
+    "5923"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "Your bank login token 77364102 expires in 2 minutes",
+   "expect": [
+    "77364102"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "Hi! Your passcode to open the locker is 3409",
+   "expect": [
+    "3409"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "Your Shopify login code is 731940",
+   "expect": [
+    "731940"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "Votre code d'accès unique : 610294",
+   "expect": [
+    "610294"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "Código de seguridad: 7712. No lo compartas.",
+   "expect": [
+    "7712"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "Su código OTP es 593021",
+   "expect": [
+    "593021"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "Ihr TAN für die Überweisung: 482019",
+   "expect": [
+    "482019"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "رمز OTP الخاص بك: 4729",
+   "expect": [
+    "4729"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "الرمز السري لمرة واحدة هو 830192",
+   "expect": [
+    "830192"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "آپ کا کوڈ 729104 ہے",
+   "expect": [
+    "729104"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "आपका लॉगिन कोड 802913 है",
+   "expect": [
+    "802913"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "Your Paytm OTP is 9201. Do not share.",
+   "expect": [
+    "9201"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "Код для входа: 4821",
+   "expect": [
+    "4821"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "Mã xác nhận của bạn là 482019",
+   "expect": [
+    "482019"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "รหัส OTP ของคุณคือ 830291",
+   "expect": [
+    "830291"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "Twoje kod weryfikacyjny to 592018",
+   "expect": [
+    "592018"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "Je verificatiecode is 610293",
+   "expect": [
+    "610293"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "Din verifieringskod är 739201",
+   "expect": [
+    "739201"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "Card 4242 4242 4242 4242 saved for future payments",
+   "expect": [
+    "4242 4242 4242 4242"
+   ],
+   "kind": "card",
+   "batch": 2
+  },
+  {
+   "text": "New card added: 5105105105105100",
+   "expect": [
+    "5105105105105100"
+   ],
+   "kind": "card",
+   "batch": 2
+  },
+  {
+   "text": "Your virtual card number is 4000 0566 5566 5556, CVV on the app",
+   "expect": [
+    "4000 0566 5566 5556"
+   ],
+   "kind": "card",
+   "batch": 2
+  },
+  {
+   "text": "IBAN FR14 2004 1010 0505 0001 3M02 606",
+   "expect": [
+    "FR14 2004 1010 0505 0001 3M02 606"
+   ],
+   "kind": "iban",
+   "batch": 2
+  },
+  {
+   "text": "Transfer to NL91ABNA0417164300 completed",
+   "expect": [
+    "NL91ABNA0417164300"
+   ],
+   "kind": "iban",
+   "batch": 2
+  },
+  {
+   "text": "Your checking account 004512398 was debited",
+   "expect": [
+    "004512398"
+   ],
+   "kind": "account",
+   "batch": 2
+  },
+  {
+   "text": "A/c no. XX2391 credited with Rs 500",
+   "expect": [],
+   "kind": "account",
+   "batch": 2
+  },
+  {
+   "text": "SIN: 046 454 286",
+   "expect": [
+    "046 454 286"
+   ],
+   "kind": "id",
+   "batch": 2
+  },
+  {
+   "text": "Your SSN ending 6789 was verified",
+   "expect": [],
+   "kind": "id",
+   "batch": 2
+  },
+  {
+   "text": "Verification code 5582 for Zoom",
+   "expect": [
+    "5582"
+   ],
+   "kind": "code",
+   "batch": 2
+  },
+  {
+   "text": "Your Uber is arriving in 3 minutes. Plate number ABC1234",
+   "expect": [],
+   "batch": 2
+  },
+  {
+   "text": "Your Domino's order #4821 is out for delivery",
+   "expect": [],
+   "batch": 2
+  },
+  {
+   "text": "Flight AA1234 is now boarding at gate B22",
+   "expect": [],
+   "batch": 2
+  },
+  {
+   "text": "Account balance as of 12/20: $1,234.56",
+   "expect": [],
+   "batch": 2
+  },
+  {
+   "text": "Your bill of $84.20 is due 01/05",
+   "expect": [],
+   "batch": 2
+  },
+  {
+   "text": "Daily step goal: 10000",
+   "expect": [],
+   "batch": 2
+  },
+  {
+   "text": "Reminder: dentist at 3:30 PM on Monday",
+   "expect": [],
+   "batch": 2
+  },
+  {
+   "text": "Your Lyft ride #A1B2C3 receipt",
+   "expect": [],
+   "batch": 2
+  },
+  {
+   "text": "We've received your return. Refund of $42.00 in 5-7 business days",
+   "expect": [],
+   "batch": 2
+  },
+  {
+   "text": "Your WiFi network HOME-5G is connected",
+   "expect": [],
+   "batch": 2
+  },
+  {
+   "text": "Spotify: New episode 2401 of your podcast",
+   "expect": [],
+   "batch": 2
+  },
+  {
+   "text": "Your order of 2 items ships from warehouse 8820",
+   "expect": [],
+   "batch": 2
+  },
+  {
+   "text": "Heart rate 72 bpm, 6400 steps",
+   "expect": [],
+   "batch": 2
+  },
+  {
+   "text": "Your package from Shenzhen 518000 cleared customs",
+   "expect": [],
+   "batch": 2
+  },
+  {
+   "text": "Storage: 54 GB of 128 GB used",
+   "expect": [],
+   "batch": 2
+  },
+  {
+   "text": "New login from Chrome on Windows at 10:42",
+   "expect": [],
+   "batch": 2
+  },
+  {
+   "text": "Your subscription renews on Dec 31, 2026 for $9.99",
+   "expect": [],
+   "batch": 2
+  },
+  {
+   "text": "Room 3304, check-in after 15:00",
+   "expect": [],
+   "batch": 2
+  },
+  {
+   "text": "Bus route 1012 diverted due to roadworks",
+   "expect": [],
+   "batch": 2
+  },
+  {
+   "text": "Your Amazon order 113-4829103-4829103 has shipped",
+   "expect": [],
+   "batch": 2
+  },
+  {
+   "text": "Alarm set for 6:30 AM",
+   "expect": [],
+   "batch": 2
+  },
+  {
+   "text": "Version 2.4.1 is available",
+   "expect": [],
+   "batch": 2
+  },
+  {
+   "text": "Your rating: 4.9 stars from 1284 trips",
+   "expect": [],
+   "batch": 2
+  },
+  {
+   "text": "Delivery window 2–4 PM, door code unknown",
+   "expect": [],
+   "batch": 2
+  },
+  {
+   "text": "Apartment 4B, building 2210",
+   "expect": [],
+   "batch": 2
+  },
+  {
+   "text": "Area code 415 numbers are spam-filtered",
+   "expect": [],
+   "batch": 2
+  },
+  {
+   "text": "Your verification is complete. Welcome!",
+   "expect": [],
+   "batch": 2
+  },
+  {
+   "text": "Use the code on the back of your gift card",
+   "expect": [],
+   "batch": 2
+  },
+  {
+   "text": "Your confirmation email was sent to you",
+   "expect": [],
+   "batch": 2
+  },
+  {
+   "text": "Error code 0x80070005 when installing",
+   "expect": [],
+   "batch": 2
+  },
+  {
+   "text": "2026-12-20 18:44 from 5551234 (unread): Your verification code is 482913. Do not share it.",
+   "expect": [
+    "482913"
+   ],
+   "kind": "code",
+   "note": "sender number must stay"
+  },
+  {
+   "text": "18:44 from 72400: Your code is 1234",
+   "expect": [
+    "1234"
+   ],
+   "kind": "code"
+  }
+ ]
+}

@@ -103,6 +103,11 @@ public final class Companion implements A11yApi {
         return ok;
     }
 
+    /** The last known answer, without asking (safe on the main thread). */
+    public boolean knownAvailable() {
+        return System.currentTimeMillis() < okUntil;
+    }
+
     @Override
     public void forget() {
         okUntil = 0;

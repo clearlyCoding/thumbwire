@@ -48,6 +48,7 @@ import java.util.regex.Pattern;
 
 import dev.phonebridge.app.ClipActivity;
 import dev.phonebridge.app.ClipReader;
+import dev.phonebridge.app.Reveal;
 import dev.phonebridge.app.a11y.InAppA11y;
 import dev.phonebridge.app.adb.AdbConnection;
 
@@ -57,6 +58,10 @@ public final class Tools {
     final Device dev;
     final Notifs notifs;
     final Audit audit;
+    /** Masked values (placeholders) and the masking rules; every result passes through {@link #redact}. */
+    public final MaskVault vault = new MaskVault();
+    public final Redactor redactor = new Redactor(vault);
+    public final AppPolicy policy;
     public final JSONArray specs;
     public final String instructions;
     private final Map<String, JSONObject> byName = new LinkedHashMap<>();
@@ -67,6 +72,8 @@ public final class Tools {
         this.dev = dev;
         this.notifs = notifs;
         this.audit = audit;
+        this.policy = new AppPolicy(ctx);
+        redactor.opts = policy.options();
         try (InputStream in = ctx.getAssets().open("tools.json")) {
             ByteArrayOutputStream o = new ByteArrayOutputStream();
             byte[] b = new byte[8192];
@@ -112,6 +119,43 @@ public final class Tools {
 
     public JSONObject call(String name, JSONObject args) {
         long started = System.currentTimeMillis();
+        String[] status = {"ok"};
+        JSONObject r = run(name, args, status);
+        int masked = name.equals("reveal_masked") ? 0 : redact(r, source(name));
+        if (audit != null) audit.log(name, args, status[0] + (masked > 0 ? " · " + masked + " masked" : ""), System.currentTimeMillis() - started);
+        return r;
+    }
+
+    /** Where a value in this tool's result came from, for the reveal prompt ("a code from Messages"). */
+    String source(String tool) {
+        switch (tool) {
+            case "notifications": return "a notification";
+            case "phone_data": return "your messages or contacts";
+            case "clipboard": return "the clipboard";
+            case "files": return "a file";
+            default: {
+                UiTree.Screen l = dev.last;
+                return l != null && !l.focusPkg.isEmpty() ? dev.label(l.focusPkg) : "the screen";
+            }
+        }
+    }
+
+    /** Masks secrets in every text part of a result (in place). Returns how many values were masked. */
+    int redact(JSONObject r, String source) {
+        JSONArray c = r.optJSONArray("content");
+        int[] n = {0};
+        for (int i = 0; c != null && i < c.length(); i++) {
+            JSONObject part = c.optJSONObject(i);
+            if (part == null || !"text".equals(part.optString("type"))) continue;
+            try {
+                part.put("text", redactor.mask(part.optString("text"), source, n));
+            } catch (JSONException ignored) {
+            }
+        }
+        return n[0];
+    }
+
+    private JSONObject run(String name, JSONObject args, String[] statusOut) {
         String status = "ok";
         try {
             JSONObject spec = byName.get(name);
@@ -151,7 +195,7 @@ public final class Tools {
             android.util.Log.e("Thumbwire", "tool " + name, e);
             return safeFail(name + " hit an internal error: " + e);
         } finally {
-            if (audit != null) audit.log(name, args, status, System.currentTimeMillis() - started);
+            statusOut[0] = status;
         }
     }
 
@@ -169,6 +213,8 @@ public final class Tools {
             case "screen": return screen(a);
             case "tap": return tap(a);
             case "type_text": return typeText(a);
+            case "fill_masked": return fillMasked(a);
+            case "reveal_masked": return revealMasked(a);
             case "scroll": return scroll(a);
             case "swipe": return swipe(a);
             case "press_key": return pressKey(a);
@@ -205,11 +251,101 @@ public final class Tools {
                 scr = dev.dumpUi(false);
             }
             String note = before != null && scr.signature().equals(before) ? "(The screen looks unchanged after the action.)\n" : "";
-            return (prefix.isEmpty() ? "" : prefix + "\n") + note + "Screen now:\n" + scr.format(150, null);
+            return (prefix.isEmpty() ? "" : prefix + "\n") + note + "Screen now:\n" + fmt(scr, 150, null);
         } catch (Exception e) {
             return (prefix.isEmpty() ? "" : prefix + "\n") + "(Could not read the screen after the action: " + e.getMessage()
                     + ". Call screen with mode=screenshot.)";
         }
+    }
+
+    // ------------------------------------------------------------------ privacy
+
+    /** Formats a screen for Claude, following the app's privacy level (masking happens later, in redact). */
+    public String fmt(UiTree.Screen scr, int max, String query) {
+        AppPolicy.Level l = policy.level(scr.focusPkg);
+        if (l == AppPolicy.Level.BLOCKED)
+            return scr.header() + "\n(" + dev.label(scr.focusPkg) + " is blocked in Thumbwire's privacy settings, so Claude can't see it. "
+                    + "The user can change that in Thumbwire › Options › Privacy.)";
+        if (l == AppPolicy.Level.LABELS)
+            return labelsOnly(scr).format(max, query) + "\n(" + dev.label(scr.focusPkg) + " shows labels only (privacy settings): buttons "
+                    + "and field names, no text, values or screenshots. The user can change that in Thumbwire › Options › Privacy.)";
+        return scr.format(max, query);
+    }
+
+    static final Set<String> CONTROLS = new HashSet<>(java.util.Arrays.asList("Button", "Tab", "Checkbox", "Switch", "Toggle",
+            "Radio", "Option", "Dropdown", "Slider", "Image"));
+
+    /** Buttons and field names only: plain text, field values and list items' content are left out. */
+    static UiTree.Screen labelsOnly(UiTree.Screen scr) {
+        UiTree.Screen s = new UiTree.Screen();
+        s.width = scr.width;
+        s.height = scr.height;
+        s.rotation = scr.rotation;
+        s.keyboard = scr.keyboard;
+        s.focusPkg = scr.focusPkg;
+        s.takenAt = scr.takenAt;
+        s.source = scr.source;
+        s.windows = scr.windows;
+        for (UiTree.Element e : scr.elements) {
+            if (!e.interactive) continue;
+            UiTree.Element c = e.copy();
+            if (c.flags.contains("edit")) {
+                c.text = "";
+                c.parts.clear();
+            } else if (!CONTROLS.contains(c.kind) && !shortLabel(c.label())) {
+                // A list row or message: content. Short clickable text without digits is a label (a tab, a menu item).
+                c.text = "";
+                c.desc = "";
+                c.parts.clear();
+            }
+            s.elements.add(c);
+        }
+        return s;
+    }
+
+    static boolean shortLabel(String s) {
+        return !s.isEmpty() && s.length() <= 30 && !s.matches(".*\\d.*");
+    }
+
+    /** Areas to black out in a screenshot: password fields, and elements whose text holds a masked value. */
+    List<int[]> redactBoxes(UiTree.Screen scr) {
+        List<int[]> boxes = new ArrayList<>();
+        if (scr == null) return boxes;
+        for (UiTree.Element e : scr.elements) {
+            if (e.flags.contains("password")) {
+                boxes.add(e.b);
+                continue;
+            }
+            if (redactor.hasSecret(e.text) || redactor.hasSecret(e.desc) || redactor.hasSecret(e.hint)) boxes.add(e.b);
+            for (Object[] part : e.parts) if (redactor.hasSecret((String) part[0])) boxes.add((int[]) part[1]);
+        }
+        return boxes;
+    }
+
+    /** The app in front (for privacy checks before acting). */
+    String frontApp() {
+        try {
+            String fg = dev.foreground().get("package");
+            if (fg != null) return fg;
+        } catch (IOException ignored) {
+        }
+        UiTree.Screen l = dev.last;
+        return l != null ? l.focusPkg : "";
+    }
+
+    Bad blocked(String pkg) {
+        return new Bad(dev.label(pkg) + " is blocked in Thumbwire's privacy settings, so Claude can't use it. The user can change that in "
+                + "Thumbwire › Options › Privacy.");
+    }
+
+    /** A notification line following its app's privacy level; null when the app is blocked. */
+    String notifLine(Map<String, Object> n, long now) {
+        String pkg = (String) n.get("pkg");
+        AppPolicy.Level l = policy.level(pkg);
+        if (l == AppPolicy.Level.BLOCKED) return null;
+        if (l == AppPolicy.Level.LABELS)
+            return "[" + dev.label(pkg) + "] notification (content hidden by privacy settings) " + "(" + Notifs.ago(t(n), now) + ")  key=" + n.get("key");
+        return Notifs.format(n, dev.label(pkg), now);
     }
 
     // ------------------------------------------------------------------ status
@@ -352,7 +488,7 @@ public final class Tools {
         if (!mode.equals("screenshot")) {
             try {
                 scr = dev.dumpUi(incSys);
-                parts.add(scr.format(180, query));
+                parts.add(fmt(scr, 180, query));
                 if (scr.elements.isEmpty() && ctx.getPackageName().equals(scr.focusPkg))
                     parts.add("(Thumbwire's own invisible screen is in front: most likely Android's permission prompt that Thumbwire "
                             + "asked for. Android hides that prompt from accessibility, so only the user can answer it.)");
@@ -369,18 +505,23 @@ public final class Tools {
             }
         }
         if (!mode.equals("elements")) {
-            List<UiTree.Element> marks = null;
-            if (bool(a, "marks", true)) {
-                if (scr == null) {
-                    try { scr = dev.dumpUi(incSys); } catch (Exception ignored) {}
-                }
-                if (scr != null) {
-                    marks = new ArrayList<>();
-                    for (UiTree.Element e : scr.elements) if (e.interactive) marks.add(e);
-                }
+            if (scr == null) {
+                try { scr = dev.dumpUi(incSys); } catch (Exception ignored) {}
             }
-            Device.Shot shot = dev.screenshot(a.optInt("max_dim", 1280), 70, marks, bool(a, "grid", false));
-            parts.add(shot.note());
+            String pkg = scr != null ? scr.focusPkg : frontApp();
+            AppPolicy.Level level = policy.level(pkg);
+            if (level != AppPolicy.Level.NORMAL) {
+                parts.add("(No screenshot: " + dev.label(pkg) + " is " + AppPolicy.describe(level) + " in Thumbwire's privacy settings.)");
+                return ok(parts.toArray());
+            }
+            List<UiTree.Element> marks = null;
+            if (bool(a, "marks", true) && scr != null) {
+                marks = new ArrayList<>();
+                for (UiTree.Element e : scr.elements) if (e.interactive) marks.add(e);
+            }
+            List<int[]> boxes = redactBoxes(scr);
+            Device.Shot shot = dev.screenshot(a.optInt("max_dim", 1280), 70, marks, bool(a, "grid", false), boxes);
+            parts.add(shot.note() + (boxes.isEmpty() ? "" : " " + boxes.size() + " area(s) are blacked out (passwords or masked values)."));
             parts.add(image(shot));
         }
         return ok(parts.toArray());
@@ -421,7 +562,7 @@ public final class Tools {
     Object[] pick(String text, Integer index, boolean exact) throws Exception {
         UiTree.Screen scr = dev.dumpUi(false);
         List<Object[]> m = scr.find(text, exact);
-        if (m.isEmpty()) throw new Bad("Nothing on screen matches \"" + text + "\".\n" + scr.format(60, null));
+        if (m.isEmpty()) throw new Bad("Nothing on screen matches \"" + text + "\".\n" + fmt(scr, 60, null));
         if (index != null) {
             if (index < 0 || index >= m.size()) throw new Bad("index " + index + " out of range: " + m.size() + " matches");
             return m.get(index);
@@ -470,9 +611,36 @@ public final class Tools {
     }
 
     JSONObject typeText(JSONObject a) throws Exception {
+        return typeInto(a, a.getString("text"), null);
+    }
+
+    JSONObject fillMasked(JSONObject a) throws Exception {
+        MaskVault.Entry e = vault.get(a.getString("placeholder"));
+        if (e == null) return fail("There's no masked value " + a.getString("placeholder") + " (placeholders expire after 10 minutes). "
+                + "Read the screen, notification or message again to get a fresh one.");
+        return typeInto(a, e.value, "[" + e.id + "]");
+    }
+
+    JSONObject revealMasked(JSONObject a) throws Exception {
+        MaskVault.Entry e = vault.get(a.getString("placeholder"));
+        if (e == null) return fail("There's no masked value " + a.getString("placeholder") + " (placeholders expire after 10 minutes).");
+        String what = e.kind.equals("code") ? "a code" : e.kind.equals("card") ? "a card number" : e.kind.equals("iban") ? "an IBAN"
+                : e.kind.equals("account") ? "an account number" : e.kind.equals("id") ? "an ID number" : e.kind.equals("email") ? "an email address"
+                : e.kind.equals("phone") ? "a phone number" : "a value";
+        String reason = a.getString("reason").trim();
+        if (reason.length() > 200) reason = reason.substring(0, 200) + "…";
+        boolean ok = Reveal.ask(ctx, "Claude wants to see " + what,
+                "From " + (e.source.isEmpty() ? "your phone" : e.source) + ". Claude says: \"" + reason + "\". Allow once?", 60000);
+        if (!ok) return fail("The user didn't allow it (denied, or no answer within 60 seconds). Don't ask again unless the user says so.");
+        return ok("The user allowed it once. " + e.id + " = " + e.value + "\nTreat it as private: don't repeat it beyond what the user asked.");
+    }
+
+    /** type_text and fill_masked: find and focus the field, type, and describe it without the value when masked. */
+    JSONObject typeInto(JSONObject a, String text, String maskedAs) throws Exception {
         boolean obs = bool(a, "observe", true);
-        String text = a.getString("text");
         dev.ensureReady(false);
+        String front = frontApp();
+        if (policy.level(front) == AppPolicy.Level.BLOCKED) throw blocked(front);
         UiTree.Element target = null;
         if (!a.isNull("element")) target = uncover(resolve(a.getInt("element")));
         else if (str(a, "field") != null) {
@@ -480,7 +648,7 @@ public final class Tools {
             List<Object[]> c = scr.find(a.getString("field"), false);
             for (Object[] m : c) if (((UiTree.Element) m[1]).flags.contains("edit")) { target = (UiTree.Element) m[1]; break; }
             if (target == null && !c.isEmpty()) target = (UiTree.Element) c.get(0)[1];
-            if (target == null) return fail("No text field matching \"" + a.getString("field") + "\".\n" + scr.format(50, null));
+            if (target == null) return fail("No text field matching \"" + a.getString("field") + "\".\n" + fmt(scr, 50, null));
         } else {
             UiTree.Screen scr = dev.dumpUi(false);
             for (UiTree.Element e : scr.elements) if (e.flags.contains("edit") && e.flags.contains("focused")) { target = e; break; }
@@ -509,10 +677,11 @@ public final class Tools {
         // spelling of append=true.
         boolean append = a.has("append") ? bool(a, "append", false) : (a.has("clear") && !bool(a, "clear", true));
         boolean submit = bool(a, "submit", false);
+        if (maskedAs != null) append = false;
         String method = dev.typeText(text, submit, !append, curLen);
-        String shown = text.length() <= 60 ? text : text.substring(0, 57) + "…";
-        String msg = (text.isEmpty() ? "Cleared the field" : "Typed \"" + shown + "\" (" + text.length() + " chars, "
-                + (append ? "after the existing text" : "replacing the field's content") + ")") + " via " + method
+        String shown = maskedAs != null ? maskedAs : text.length() <= 60 ? text : text.substring(0, 57) + "…";
+        String msg = (text.isEmpty() ? "Cleared the field" : (maskedAs != null ? "Filled " : "Typed ") + (maskedAs != null ? shown : "\"" + shown + "\"")
+                + " (" + text.length() + " chars, " + (append ? "after the existing text" : "replacing the field's content") + ")") + " via " + method
                 + (submit ? ", then pressed Enter" : "") + ".";
         return ok(obs ? observe(600, msg, null) : msg);
     }
@@ -559,7 +728,7 @@ public final class Tools {
             for (int i = 0; i <= limit; i++) {
                 for (Object[] m : before.find(until, false)) {
                     UiTree.Element e = (UiTree.Element) m[1];
-                    if (e.hiddenBy.isEmpty()) return ok("Found \"" + until + "\" after " + i + " scroll(s): " + e.line(), "Screen now:\n" + before.format(150, null));
+                    if (e.hiddenBy.isEmpty()) return ok("Found \"" + until + "\" after " + i + " scroll(s): " + e.line(), "Screen now:\n" + fmt(before, 150, null));
                 }
                 if (i == limit) break;
                 one[0].run();
@@ -567,10 +736,10 @@ public final class Tools {
                 Device.sleep(600);
                 UiTree.Screen after = dev.dumpUi(false);
                 if (after.signature().equals(before.signature()))
-                    return ok("\"" + until + "\" not found: end of the list reached after " + (i + 1) + " scroll(s).", "Screen now:\n" + after.format(150, null));
+                    return ok("\"" + until + "\" not found: end of the list reached after " + (i + 1) + " scroll(s).", "Screen now:\n" + fmt(after, 150, null));
                 before = after;
             }
-            return ok("\"" + until + "\" not found after " + limit + " scrolls.", "Screen now:\n" + before.format(150, null));
+            return ok("\"" + until + "\" not found after " + limit + " scrolls.", "Screen now:\n" + fmt(before, 150, null));
         }
         String sig = scr.signature();
         one[0].run();
@@ -578,7 +747,7 @@ public final class Tools {
         if (!obs) return ok("Scrolled " + dir + ".");
         Device.sleep(600);
         UiTree.Screen after = dev.dumpUi(false);
-        return ok("Scrolled " + dir + ": " + (after.signature().equals(sig) ? "end reached (nothing moved)" : "moved") + ".", "Screen now:\n" + after.format(150, null));
+        return ok("Scrolled " + dir + ": " + (after.signature().equals(sig) ? "end reached (nothing moved)" : "moved") + ".", "Screen now:\n" + fmt(after, 150, null));
     }
 
     JSONObject swipe(JSONObject a) throws Exception {
@@ -750,6 +919,8 @@ public final class Tools {
             if (!dev.companion.notificationsAvailable()) return fail("Acting on a notification directly needs Thumbwire's notification access. "
                     + "Instead: notifications action=open_shade, then tap it on screen. (" + Device.NOTIF_OFF + ")");
             if (action.equals("reply") && str(a, "text") == null) return fail("Give the reply text.");
+            Map<String, Object> target = notifs.current.get(key);
+            if (target != null && policy.level((String) target.get("pkg")) == AppPolicy.Level.BLOCKED) throw blocked((String) target.get("pkg"));
             JSONObject r = dev.companion.notif("POST", "/notification", new JSONObject().put("key", key).put("action", action)
                     .put("index", a.isNull("index") ? JSONObject.NULL : a.getInt("index")).put("text", str(a, "text")), 15000);
             if (!r.optBoolean("ok")) return fail("Could not " + action + " the notification: " + r.optString("error"));
@@ -780,7 +951,8 @@ public final class Tools {
             SimpleDateFormat hm = new SimpleDateFormat("HH:mm", Locale.US);
             for (Notifs.Event e : notifs.since(since)) {
                 if (!matches(e.n, app, query) || (action.equals("new") && e.kind.equals("removed"))) continue;
-                lines.add(hm.format(new Date(e.t)) + " " + e.kind + ": " + Notifs.format(e.n, dev.label((String) e.n.get("pkg")), now));
+                String line = notifLine(e.n, now);
+                if (line != null) lines.add(hm.format(new Date(e.t)) + " " + e.kind + ": " + line);
             }
             if (lines.isEmpty()) return ok(action.equals("new") ? "Nothing new." : "No notifications in the last " + ((now - since) / 60000) + " minutes.");
             int limit = Math.max(1, Math.min(a.optInt("limit", 30), 200));
@@ -791,14 +963,14 @@ public final class Tools {
             if (Notifs.noise(n)) continue;
             if (Boolean.TRUE.equals(n.get("group_summary")) && n.get("text") == null && ((List<?>) n.get("messages")).isEmpty()) continue;
             if (Boolean.TRUE.equals(n.get("ongoing")) && !bool(a, "include_ongoing", false)) continue;
-            if (matches(n, app, query)) items.add(n);
+            if (matches(n, app, query) && policy.level((String) n.get("pkg")) != AppPolicy.Level.BLOCKED) items.add(n);
         }
         items.sort((x, y) -> Long.compare(t(y), t(x)));
         if (items.isEmpty()) return ok("No notifications" + (app != null || query != null ? " matching that." : " in the shade."));
         int limit = Math.max(1, Math.min(a.optInt("limit", 30), 100));
         StringBuilder s = new StringBuilder(Math.min(limit, items.size()) + " notification(s), newest first:");
         for (Map<String, Object> n : items.subList(0, Math.min(limit, items.size())))
-            s.append('\n').append(Notifs.format(n, dev.label((String) n.get("pkg")), now));
+            s.append('\n').append(notifLine(n, now));
         lastNew = now;
         return ok(s.toString() + otpNote(items));
     }
@@ -1308,12 +1480,12 @@ public final class Tools {
         while (true) {
             try { scr = dev.dumpUi(false); } catch (Exception e) { scr = null; }
             if (scr != null) {
-                if (ut != null && !scr.find(ut, false).isEmpty()) return ok("\"" + ut + "\" is on screen.", "Screen now:\n" + scr.format(180, null));
-                if (ug != null && scr.find(ug, false).isEmpty()) return ok("\"" + ug + "\" is gone.", "Screen now:\n" + scr.format(180, null));
+                if (ut != null && !scr.find(ut, false).isEmpty()) return ok("\"" + ut + "\" is on screen.", "Screen now:\n" + fmt(scr, 180, null));
+                if (ug != null && scr.find(ug, false).isEmpty()) return ok("\"" + ug + "\" is gone.", "Screen now:\n" + fmt(scr, 180, null));
                 if (ua != null && scr.focusPkg.toLowerCase(Locale.ROOT).contains(ua.toLowerCase(Locale.ROOT)))
-                    return ok(scr.focusPkg + " is in front.", "Screen now:\n" + scr.format(180, null));
+                    return ok(scr.focusPkg + " is in front.", "Screen now:\n" + fmt(scr, 180, null));
             }
-            if (System.currentTimeMillis() > deadline) return ok("Timed out waiting.", "Screen now:\n" + (scr != null ? scr.format(180, null) : "(unreadable)"));
+            if (System.currentTimeMillis() > deadline) return ok("Timed out waiting.", "Screen now:\n" + (scr != null ? fmt(scr, 180, null) : "(unreadable)"));
             Device.sleep(1500);
         }
     }

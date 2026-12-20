@@ -26,6 +26,14 @@ public final class A11yRouter implements A11yApi {
         throw new IOException(OFF);
     }
 
+    /**
+     * Whether accessibility is available, without network calls (safe on the main thread): Thumbwire's
+     * own service, or the 1.0 helper as last seen. available() may ping the helper over 127.0.0.1.
+     */
+    public boolean availableNow() {
+        return inApp.available() || (helper instanceof Companion && ((Companion) helper).knownAvailable());
+    }
+
     @Override
     public boolean available() {
         return inApp.available() || (helper != null && helper.available());

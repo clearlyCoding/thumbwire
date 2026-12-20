@@ -30,6 +30,9 @@ import android.widget.Toast;
 import java.util.List;
 
 import dev.phonebridge.app.adb.AdbManager;
+import dev.phonebridge.app.bridge.AppPolicy;
+import dev.phonebridge.app.bridge.Tools;
+import dev.phonebridge.app.bridge.UiTree;
 
 /** Setup wizard and dashboard. Plain views so the APK stays small and builds without Gradle. */
 public class MainActivity extends Activity {
@@ -226,7 +229,8 @@ public class MainActivity extends Activity {
                 + "|" + b.prefs.getString("cf_url", "") + "|" + b.prefs.getString("cf_token", "").length()
                 + "|" + mode() + "|" + Grants.accessibility(this) + "|" + b.a11y.usingInApp() + "|" + Grants.notifications(this)
                 + "|" + Grants.battery(this) + "|" + Grants.writeSettings(this) + "|" + Grants.allFiles() + "|" + Grants.oldHelper(this)
-                + "|" + advancedProtection + "|" + showPower + "|" + permsState();
+                + "|" + advancedProtection + "|" + showPower + "|" + permsState()
+                + "|" + b.tools.policy.overrides() + "|" + b.tools.redactor.todaySummary();
     }
 
     /** "standard", "power", or null before the user has chosen. A 1.0 phone that paired counts as Power mode. */
@@ -483,7 +487,7 @@ public class MainActivity extends Activity {
         boolean running = b.isRunning();
         String url = b.connectorUrl();
         boolean power = b.adb.isPaired(), adbUp = st == AdbManager.State.CONNECTED;
-        boolean a11y = b.a11y.available(), notif = Grants.notifications(this);
+        boolean a11y = b.a11y.availableNow(), notif = Grants.notifications(this); // never a network call on the main thread
         boolean ok = running && (a11y || adbUp) && url != null;
         String body;
         if (!running) body = "Tap Start to let Claude use this phone again.";
@@ -538,6 +542,7 @@ public class MainActivity extends Activity {
         }
 
         root.addView(permissionsCard(power && adbUp));
+        root.addView(privacyCard());
 
         LinearLayout o = card("⚙", MUTED, "Options", null);
         CheckBox boot = new CheckBox(this);
@@ -634,6 +639,84 @@ public class MainActivity extends Activity {
             }
             c.addView(row);
         }
+        return c;
+    }
+
+    /** Options › Privacy: what the phone masks, per-app levels, and what Claude saw last. */
+    LinearLayout privacyCard() {
+        Tools t = b.tools;
+        LinearLayout c = card("◐", MUTED, "Privacy", "The phone hides these before Claude sees them, as placeholders such as [code·a1]. "
+                + "Claude can still type a hidden code into a field (it never sees it), and must ask you here before seeing one. "
+                + "Password fields are never read.");
+        String[][] opts = {{"mask_codes", "One-time codes", "1"}, {"mask_cards", "Card numbers", "1"}, {"mask_banks", "Bank account and IBAN numbers", "1"},
+                {"mask_ids", "ID numbers (SSN, SIN)", "1"}, {"mask_emails", "Email addresses", "0"}, {"mask_phones", "Phone numbers", "0"}};
+        for (String[] o : opts) {
+            CheckBox cb = new CheckBox(this);
+            cb.setText(o[1]);
+            cb.setTextColor(INK);
+            cb.setChecked(t.policy.option(o[0], o[2].equals("1")));
+            cb.setOnCheckedChangeListener((v, on) -> {
+                t.policy.setOption(o[0], on);
+                t.redactor.opts = t.policy.options();
+            });
+            c.addView(cb);
+        }
+        TextView today = text("Hidden today: " + t.redactor.todaySummary() + ".", 14, MUTED, false);
+        today.setPadding(0, dp(6), 0, 0);
+        c.addView(today);
+        TextView apps = text("Apps", 16, INK, true);
+        apps.setPadding(0, dp(14), 0, 0);
+        c.addView(apps);
+        c.addView(text("Banking, payment, password, authenticator and health apps show Claude labels only: buttons and field names, "
+                + "no text, values or screenshots. Blocked apps show nothing. Tap a level to change it.", 13, MUTED, false));
+        java.util.Map<String, String> installed = b.dev.launchableApps();
+        java.util.LinkedHashMap<String, AppPolicy.Level> shown = new java.util.LinkedHashMap<>();
+        for (String pkg : installed.keySet()) if (t.policy.defaultFor(pkg) != AppPolicy.Level.NORMAL) shown.put(pkg, t.policy.level(pkg));
+        for (java.util.Map.Entry<String, AppPolicy.Level> e : t.policy.overrides().entrySet()) shown.put(e.getKey(), e.getValue());
+        if (shown.isEmpty()) c.addView(text("No such apps on this phone yet.", 13, MUTED, false));
+        for (java.util.Map.Entry<String, AppPolicy.Level> e : shown.entrySet()) {
+            String pkg = e.getKey();
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(6), 0, 0);
+            row.addView(text(installed.containsKey(pkg) ? installed.get(pkg) : pkg, 14, INK, false),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            AppPolicy.Level cur = e.getValue();
+            Button bt = button(AppPolicy.describe(cur), false, v -> {
+                AppPolicy.Level next = cur == AppPolicy.Level.NORMAL ? AppPolicy.Level.LABELS
+                        : cur == AppPolicy.Level.LABELS ? AppPolicy.Level.BLOCKED : AppPolicy.Level.NORMAL;
+                t.policy.set(pkg, next);
+                render();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(130), ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.leftMargin = dp(8);
+            bt.setLayoutParams(lp);
+            row.addView(bt);
+            c.addView(row);
+        }
+        c.addView(button("Add an app…", false, v -> {
+            java.util.List<String[]> list = new java.util.ArrayList<>();
+            for (java.util.Map.Entry<String, String> e : installed.entrySet())
+                if (!e.getKey().startsWith("dev.phonebridge")) list.add(new String[]{e.getKey(), e.getValue()});
+            list.sort((x, y) -> x[1].compareToIgnoreCase(y[1]));
+            String[] labels = new String[list.size()];
+            for (int i = 0; i < labels.length; i++) labels[i] = list.get(i)[1];
+            new android.app.AlertDialog.Builder(this).setTitle("Show Claude labels only for…").setItems(labels, (d, which) -> {
+                t.policy.set(list.get(which)[0], AppPolicy.Level.LABELS);
+                render();
+            }).setNegativeButton("Cancel", null).show();
+        }));
+        c.addView(button("Preview what Claude saw last", false, v -> {
+            UiTree.Screen last = b.dev.last;
+            String txt = last == null ? "Claude hasn't read a screen since Thumbwire started."
+                    : t.redactor.mask(t.fmt(last, 120, null), "preview", null);
+            TextView tv = text(txt, 12, INK, false);
+            tv.setTextIsSelectable(true);
+            tv.setPadding(dp(18), dp(12), dp(18), dp(12));
+            ScrollView sv = new ScrollView(this);
+            sv.addView(tv);
+            new android.app.AlertDialog.Builder(this).setTitle("What Claude saw last").setView(sv).setPositiveButton("Close", null).show();
+        }));
         return c;
     }
 

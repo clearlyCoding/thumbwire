@@ -422,7 +422,7 @@ class Api {
         CharSequence text = n.getText();
         boolean hintShowing = isPlaceholder(n, text, false);
         o.put("class", n.getClassName() == null ? "" : n.getClassName().toString());
-        o.put("text", text == null || hintShowing ? "" : text.toString());
+        o.put("text", text == null || hintShowing || n.isPassword() ? "" : text.toString()); // never read password fields
         o.put("content-desc", n.getContentDescription() == null ? "" : n.getContentDescription().toString());
         o.put("resource-id", n.getViewIdResourceName() == null ? "" : n.getViewIdResourceName());
         o.put("package", n.getPackageName() == null ? "" : n.getPackageName().toString());

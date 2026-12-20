@@ -613,8 +613,13 @@ public final class Device {
     }
 
     public Shot screenshot(int maxDim, int quality, List<UiTree.Element> marks, boolean grid) throws IOException {
+        return screenshot(maxDim, quality, marks, grid, null);
+    }
+
+    /** boxes: device-coordinate areas painted black (passwords and masked values). */
+    public Shot screenshot(int maxDim, int quality, List<UiTree.Element> marks, boolean grid, List<int[]> boxes) throws IOException {
         synchronized (uiLock) {
-            boolean draw = (marks != null && !marks.isEmpty()) || grid;
+            boolean draw = (marks != null && !marks.isEmpty()) || grid || (boxes != null && !boxes.isEmpty());
             IOException err = null;
             if (useCompanion() && (!draw || !adbReady())) {
                 try {
@@ -631,6 +636,7 @@ public final class Device {
                         Bitmap bmp = BitmapFactory.decodeByteArray(r.body, 0, r.body.length);
                         if (bmp == null) throw new IOException("couldn't decode the screenshot");
                         Bitmap out = bmp.copy(Bitmap.Config.ARGB_8888, true);
+                        drawBoxes(out, boxes, s.scale);
                         if (marks != null && !marks.isEmpty()) drawMarks(out, marks, s.scale);
                         if (grid) drawGrid(out, s.scale, s.dw, s.dh);
                         ByteArrayOutputStream o = new ByteArrayOutputStream();
@@ -654,6 +660,7 @@ public final class Device {
             Bitmap out = s.scale < 1f ? Bitmap.createScaledBitmap(bmp, Math.round(s.dw * s.scale), Math.round(s.dh * s.scale), true) : bmp;
             out = out.copy(Bitmap.Config.ARGB_8888, true);
             s.blank = isBlank(out);
+            drawBoxes(out, boxes, s.scale);
             if (marks != null && !marks.isEmpty()) drawMarks(out, marks, s.scale);
             if (grid) drawGrid(out, s.scale, s.dw, s.dh);
             ByteArrayOutputStream o = new ByteArrayOutputStream();
@@ -664,6 +671,15 @@ public final class Device {
             shotScale = s.scale;
             return s;
         }
+    }
+
+    static void drawBoxes(Bitmap bmp, List<int[]> boxes, float scale) {
+        if (boxes == null || boxes.isEmpty()) return;
+        Canvas c = new Canvas(bmp);
+        Paint p = new Paint();
+        p.setColor(Color.BLACK);
+        p.setStyle(Paint.Style.FILL);
+        for (int[] b : boxes) c.drawRect(b[0] * scale - 2, b[1] * scale - 2, b[2] * scale + 2, b[3] * scale + 2, p);
     }
 
     static boolean isBlank(Bitmap b) {

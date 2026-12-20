@@ -54,6 +54,15 @@ public final class UiTree {
         public List<Object[]> parts = new ArrayList<>(); // {String text, int[] bounds}
         public boolean interactive = true;
 
+        public Element copy() {
+            Element c = new Element();
+            c.id = id; c.kind = kind; c.cls = cls; c.text = text; c.desc = desc; c.rid = rid; c.pkg = pkg; c.window = window;
+            c.hint = hint; c.hiddenBy = hiddenBy; c.nodeId = nodeId; c.b = b; c.interactive = interactive;
+            c.flags = new ArrayList<>(flags);
+            c.parts = new ArrayList<>(parts);
+            return c;
+        }
+
         public int cx() { return (b[0] + b[2]) / 2; }
         public int cy() { return (b[1] + b[3]) / 2; }
 
@@ -228,6 +237,7 @@ public final class UiTree {
             int[] vis = (b != null && area(b) > 0) ? intersect(b, clip) : null;
             if (n.is("invisible")) vis = null;
             String text = n.get("text").trim(), desc = n.get("content-desc").trim(), hint = n.get("hint").trim();
+            if (n.is("password")) text = ""; // never read what a password field holds
             boolean click = n.is("clickable"), lng = n.is("long-clickable"), scroll = n.is("scrollable"),
                     check = n.is("checkable"), edit = isEdit(cls, n);
             boolean interactive = click || lng || scroll || check || edit;
