@@ -145,14 +145,16 @@ public class BridgeService extends Service {
             while (alive) {
                 String text;
                 AdbManager.State st = b.adb.state();
+                boolean power = b.adb.isPaired(), reach = st == AdbManager.State.CONNECTED || b.a11y.available();
                 if (!b.isRunning()) text = b.setupDone() ? "Stopped" : "Setting up…";
-                else if (st == AdbManager.State.CONNECTED) text = b.connectorUrl() != null ? "Ready for Claude" : "Connected · starting the tunnel…";
+                else if (reach) text = b.connectorUrl() != null ? "Ready for Claude" : "Starting the secure link…";
+                else if (!power) text = "Accessibility is off: open Thumbwire";
                 else text = "Waiting for the phone: " + st.name().toLowerCase().replace('_', ' ');
                 if (!text.equals(lastText) && !Notify.pairingActive) {
                     getSystemService(NotificationManager.class).notify(Notify.ID_RUN, Notify.running(this, text));
                     lastText = text;
                 }
-                if (st != lastState && b.isRunning()) {
+                if (st != lastState && b.isRunning() && b.adb.isPaired() && !b.a11y.available()) {
                     if (st == AdbManager.State.WIRELESS_OFF)
                         Notify.alert(this, "Thumbwire can't reach the phone", "Turn Wireless debugging back on (Developer options, or its quick tile).");
                     else if (st == AdbManager.State.NOT_PAIRED)

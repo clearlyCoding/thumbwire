@@ -39,7 +39,7 @@ public class MainActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Runnable tick = new Runnable() {
         public void run() {
-            if (!b.setupDone()) checkWirelessDebugging();
+            if ("power".equals(mode()) && !b.adb.isPaired() || showPower) checkWirelessDebugging();
             if (!uiState().equals(shownState)) render();
             ui.postDelayed(this, 2000);
         }
@@ -48,6 +48,9 @@ public class MainActivity extends Activity {
     private String shownState;
     private volatile boolean wdOn;
     private long lastWdCheck;
+    /** The dashboard shows Power mode's pairing steps (the user asked to add Power mode). */
+    private boolean showPower;
+    private boolean advancedProtection;
     /** What the user has typed, kept across redraws (the screen is rebuilt every few seconds). */
     private final java.util.Map<String, String> drafts = new java.util.HashMap<>();
     private long lastFieldActivity;
@@ -97,6 +100,7 @@ public class MainActivity extends Activity {
         setContentView(sv);
         if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
+        advancedProtection = Grants.advancedProtection(this);
         if (b.setupDone()) BridgeService.start(this, BridgeService.ACTION_START);
     }
 
@@ -219,7 +223,43 @@ public class MainActivity extends Activity {
                 + "|" + b.adb.isPaired() + "|" + wdOn + "|" + b.developerOptionsOn() + "|" + notificationsAllowed()
                 + "|" + b.setupStep + "|" + b.setupError + "|" + b.connectorUrl() + "|" + b.tunnelError()
                 + "|" + b.audit.stamp() + "|" + b.prefs.getBoolean("autostart", true) + b.prefs.getBoolean("keep_awake", true)
-                + "|" + b.prefs.getString("cf_url", "") + "|" + b.prefs.getString("cf_token", "").length();
+                + "|" + b.prefs.getString("cf_url", "") + "|" + b.prefs.getString("cf_token", "").length()
+                + "|" + mode() + "|" + Grants.accessibility(this) + "|" + b.a11y.usingInApp() + "|" + Grants.notifications(this)
+                + "|" + Grants.battery(this) + "|" + Grants.writeSettings(this) + "|" + Grants.allFiles() + "|" + Grants.oldHelper(this)
+                + "|" + advancedProtection + "|" + showPower + "|" + permsState();
+    }
+
+    /** "standard", "power", or null before the user has chosen. A 1.0 phone that paired counts as Power mode. */
+    String mode() {
+        String m = b.prefs.getString("mode", null);
+        if (m != null) return m;
+        return b.adb.isPaired() ? "power" : (b.setupDone() ? "standard" : null);
+    }
+
+    static final String[] DATA_PERMS = {Manifest.permission.READ_CONTACTS, Manifest.permission.READ_CALL_LOG,
+            Manifest.permission.READ_SMS, Manifest.permission.READ_CALENDAR};
+
+    String permsState() {
+        StringBuilder sb = new StringBuilder();
+        for (String p : DATA_PERMS) sb.append(Grants.granted(this, p) ? '1' : '0');
+        return sb.toString();
+    }
+
+    /** Opens the first screen of these that exists on this phone. */
+    void openFirst(Intent... options) {
+        for (Intent i : options) {
+            try {
+                startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                return;
+            } catch (Exception ignored) {
+            }
+        }
+        Toast.makeText(this, "Couldn't open that screen; find it in Settings.", Toast.LENGTH_LONG).show();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        render();
     }
 
     void copyLogs() {
@@ -260,6 +300,105 @@ public class MainActivity extends Activity {
     }
 
     void renderSetup() {
+        String m = mode();
+        if (advancedProtection) root.addView(advancedProtectionCard());
+        if (m == null) renderModeChoice();
+        else if (m.equals("standard")) renderStandardSetup();
+        else {
+            TextView back = text("‹ Back to the choice of mode", 14, ACCENT, false);
+            back.setPadding(0, dp(6), 0, 0);
+            back.setOnClickListener(v -> {
+                b.prefs.edit().remove("mode").apply();
+                render();
+            });
+            root.addView(back);
+            renderPowerSetup();
+        }
+    }
+
+    LinearLayout advancedProtectionCard() {
+        return card("!", WARN, "Advanced Protection is on", "Android's Advanced Protection blocks apps like Thumbwire from using "
+                + "accessibility, so Claude can't see or touch the screen. Standard mode can't run while it's on. Turn it off in "
+                + "Settings › Security & privacy › Advanced Protection, or use Power mode.");
+    }
+
+    void renderModeChoice() {
+        LinearLayout c = card("?", ACCENT, "How should Thumbwire connect?", null);
+        TextView sm = text("Standard (recommended)", 16, INK, true);
+        sm.setPadding(0, dp(10), 0, 0);
+        c.addView(sm);
+        c.addView(text("Turn on two switches in Settings. No Developer options, no Wireless debugging, and it keeps working after "
+                + "the phone restarts.", 14, MUTED, false));
+        c.addView(button("Use Standard mode", true, v -> {
+            b.prefs.edit().putString("mode", "standard").apply();
+            render();
+        }));
+        TextView pm = text("Power mode", 16, INK, true);
+        pm.setPadding(0, dp(16), 0, 0);
+        c.addView(pm);
+        c.addView(text("Pairs Wireless debugging once and turns the switches on for you. Adds the shell tool and settings Android "
+                + "keeps from apps (Wi-Fi, Bluetooth, mobile data). Needs Developer options and Wi-Fi.", 14, MUTED, false));
+        c.addView(button("Use Power mode", false, v -> {
+            b.prefs.edit().putString("mode", "power").apply();
+            render();
+        }));
+        root.addView(c);
+    }
+
+    void renderStandardSetup() {
+        boolean a11y = Grants.accessibility(this), notif = Grants.notifications(this), batt = Grants.battery(this);
+        LinearLayout c1 = card(a11y ? "✓" : "1", a11y ? OK : ACCENT, "Turn on Thumbwire in Accessibility",
+                a11y ? "On." : "Open the setting below and switch Thumbwire on (Samsung: Accessibility › Installed apps › Thumbwire). "
+                        + "Android warns that the app can see and control the screen: that's what lets Claude use the phone. "
+                        + "Greyed out, or Android says \"Restricted setting\"? Do step 2, then come back.");
+        if (!a11y) c1.addView(button("Open Accessibility settings", true,
+                v -> openFirst(Grants.accessibilityScreen(this), new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
+        root.addView(c1);
+
+        if (!a11y && android.os.Build.VERSION.SDK_INT >= 33) {
+            LinearLayout c2 = card("2", ACCENT, "If Android said \"Restricted setting\"",
+                    "Android blocks this for apps installed from a file until you allow it. Open App info, tap ⋮ (top right) › "
+                            + "Allow restricted settings, and confirm. Then do step 1 again. (The ⋮ option appears only after "
+                            + "Android has blocked step 1 once.)");
+            c2.addView(button("Open App info", false, v -> openFirst(Grants.appInfo(this))));
+            root.addView(c2);
+        }
+
+        LinearLayout c3 = card(notif ? "✓" : "3", notif ? OK : (a11y ? ACCENT : MUTED), "Turn on notification access",
+                notif ? "On." : "Lets Claude read and answer notifications, see what's playing and use Do Not Disturb. "
+                        + "If Android says \"Restricted setting\": App info › ⋮ (top right) › Allow restricted settings, then try again.");
+        if (!notif) c3.addView(button("Open notification access", a11y,
+                v -> openFirst(Grants.notificationScreen(this), new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))));
+        root.addView(c3);
+
+        LinearLayout c4 = card(batt ? "✓" : "4", batt ? OK : MUTED, "Let Thumbwire run in the background",
+                (batt ? "Allowed." : "So Android doesn't put Thumbwire to sleep while you're not using it.")
+                        + (Grants.samsung() ? " Samsung: also Settings › Battery › Background usage limits › Never sleeping apps › "
+                        + "add Thumbwire." : ""));
+        if (!batt) c4.addView(button("Allow", false, v -> openFirst(Grants.batteryPrompt(this),
+                new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))));
+        root.addView(c4);
+
+        LinearLayout c5 = card("5", a11y ? ACCENT : MUTED, "Start", !a11y ? "Turn on step 1 first."
+                : "Thumbwire starts its secure link for Claude. You can allow " + (notif ? "" : "notification access and ")
+                + "extra permissions later.");
+        if (a11y) c5.addView(button("Start Thumbwire", true, v -> {
+            b.prefs.edit().putString("mode", "standard").putBoolean("setup_done", true).apply();
+            BridgeService.start(this, BridgeService.ACTION_START);
+            render();
+        }));
+        root.addView(c5);
+
+        TextView other = text("Prefer Power mode? Use Wireless debugging instead", 14, ACCENT, false);
+        other.setPadding(0, dp(14), 0, 0);
+        other.setOnClickListener(v -> {
+            b.prefs.edit().putString("mode", "power").apply();
+            render();
+        });
+        root.addView(other);
+    }
+
+    void renderPowerSetup() {
         boolean paired = b.adb.isPaired();
         boolean connected = b.adb.state() == AdbManager.State.CONNECTED;
         // Some Android 17 builds tell apps Developer options are off even when they're on;
@@ -332,7 +471,8 @@ public class MainActivity extends Activity {
         String err = b.setupError;
         if (!step.isEmpty() || !err.isEmpty() || paired) {
             LinearLayout c4 = card(err.isEmpty() ? "4" : "!", err.isEmpty() ? ACCENT : WARN, "Finish setup",
-                    !err.isEmpty() ? err : (!step.isEmpty() ? step : "Installs the small helper Thumbwire needs and makes the connection survive Wi-Fi changes."));
+                    !err.isEmpty() ? err : (!step.isEmpty() ? step : "Turns on Thumbwire's accessibility service and notification access "
+                            + "for you, and makes the connection survive Wi-Fi changes."));
             if (step.isEmpty()) c4.addView(button(err.isEmpty() ? "Finish setup" : "Try again", true, v -> BridgeService.start(this, BridgeService.ACTION_SETUP)));
             root.addView(c4);
         }
@@ -342,16 +482,31 @@ public class MainActivity extends Activity {
         AdbManager.State st = b.adb.state();
         boolean running = b.isRunning();
         String url = b.connectorUrl();
-        boolean ok = running && st == AdbManager.State.CONNECTED && url != null;
-        LinearLayout s = card(ok ? "●" : "●", ok ? OK : WARN, ok ? "Ready for Claude" : (running ? "Starting…" : "Stopped"),
-                running ? (st == AdbManager.State.CONNECTED ? (url == null ? "Connected to the phone. Starting the secure tunnel…" + (b.tunnelError() != null ? "\n" + b.tunnelError() : "") : "Claude can use this phone through the link below.")
-                        : b.adb.message() + "\n" + (b.adb.hint() != null ? b.adb.hint() : "")) : "Tap Start to let Claude use this phone again.");
-        if (st == AdbManager.State.WIRELESS_OFF) s.addView(button("Open Developer options", true, v -> openDevOptions()));
-        if (st == AdbManager.State.NOT_PAIRED) s.addView(button("Pair again", true, v -> { BridgeService.start(this, BridgeService.ACTION_PAIR_PROMPT); openDevOptions(); }));
+        boolean power = b.adb.isPaired(), adbUp = st == AdbManager.State.CONNECTED;
+        boolean a11y = b.a11y.available(), notif = Grants.notifications(this);
+        boolean ok = running && (a11y || adbUp) && url != null;
+        String body;
+        if (!running) body = "Tap Start to let Claude use this phone again.";
+        else if (!a11y && !adbUp) body = power
+                ? b.adb.message() + (b.adb.hint() != null ? "\n" + b.adb.hint() : "") + "\nOr turn on Thumbwire's accessibility service, which works without Wireless debugging."
+                : "Thumbwire's accessibility service is off, so Claude can't see or touch the screen.";
+        else if (url == null) body = "Starting the secure tunnel…" + (b.tunnelError() != null ? "\n" + b.tunnelError() : "");
+        else body = "Claude can use this phone through the link below.";
+        if (running && power && !adbUp && a11y) body += "\nPower mode's link is down (" + b.adb.message() + "): the shell tool and some settings "
+                + "wait for Wireless debugging. Everything else works.";
+        if (running && (a11y || adbUp) && !notif && !adbUp) body += "\nNotification access is off, so Claude can't read notifications.";
+        LinearLayout s = card("●", ok ? OK : WARN, ok ? "Ready for Claude" : (running ? (a11y || adbUp ? "Starting…" : "Needs attention") : "Stopped"), body);
+        if (running && !a11y) s.addView(button("Turn on accessibility", !adbUp,
+                v -> openFirst(Grants.accessibilityScreen(this), new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
+        if (running && !notif && !adbUp) s.addView(button("Turn on notification access", false,
+                v -> openFirst(Grants.notificationScreen(this), new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))));
+        if (power && st == AdbManager.State.WIRELESS_OFF && !a11y) s.addView(button("Open Developer options", true, v -> openDevOptions()));
+        if (power && st == AdbManager.State.NOT_PAIRED) s.addView(button("Pair again", !a11y, v -> { BridgeService.start(this, BridgeService.ACTION_PAIR_PROMPT); openDevOptions(); }));
         s.addView(button(running ? "Stop" : "Start", !running, v -> BridgeService.start(this, running ? BridgeService.ACTION_STOP : BridgeService.ACTION_START)));
         root.addView(s);
+        if (advancedProtection) root.addView(advancedProtectionCard());
 
-        LinearLayout c = card("5", ACCENT, "Connect Claude", url == null ? "The link appears here once the tunnel is up."
+        LinearLayout c = card("→", ACCENT, "Connect Claude", url == null ? "The link appears here once the tunnel is up."
                 : "1. Copy the link.\n2. On claude.ai, open the connector settings (Customize > Connectors, or Settings > Connectors) and choose Add custom connector. Name it \"Thumbwire\" and paste the link.\n"
                 + "3. In a chat, turn on Thumbwire in the tools menu. For voice mode, set the connector's tools to \"Always allow\".\n"
                 + "Keep the link private: anyone with it can control this phone.");
@@ -375,9 +530,18 @@ public class MainActivity extends Activity {
         }
         root.addView(c);
 
+        if (Grants.oldHelper(this) && b.a11y.usingInApp()) {
+            LinearLayout h = card("i", ACCENT, "Remove the old helper app", "Thumbwire 1.0 used a separate helper app. Thumbwire now "
+                    + "does its job itself, so the helper can go. Android asks you to confirm.");
+            h.addView(button("Remove the old helper", false, v -> openFirst(Grants.uninstallOldHelper())));
+            root.addView(h);
+        }
+
+        root.addView(permissionsCard(power && adbUp));
+
         LinearLayout o = card("⚙", MUTED, "Options", null);
         CheckBox boot = new CheckBox(this);
-        boot.setText("Start when the phone starts (and switch Wireless debugging back on)");
+        boot.setText(power ? "Start when the phone starts (and switch Wireless debugging back on)" : "Start when the phone starts");
         boot.setTextColor(INK);
         boot.setChecked(b.prefs.getBoolean("autostart", true));
         boot.setOnCheckedChangeListener((v, on) -> b.prefs.edit().putBoolean("autostart", on).apply());
@@ -392,17 +556,32 @@ public class MainActivity extends Activity {
             b.rotateToken();
             Toast.makeText(this, "New link created. Update it in Claude.", Toast.LENGTH_LONG).show();
         }));
-        o.addView(button("Repair helper app", false, v -> new Thread(() -> {
-            try {
-                b.ensureCompanion(true);
-                ui.post(() -> Toast.makeText(this, "Helper app OK", Toast.LENGTH_SHORT).show());
-            } catch (Exception e) {
-                ui.post(() -> Toast.makeText(this, "Repair failed: " + e.getMessage(), Toast.LENGTH_LONG).show());
-            }
-        }).start()));
+        if (power) {
+            TextView pm = text("Power mode: " + (adbUp ? "connected." : "set up; its link is down right now (" + b.adb.message() + ")."), 14, MUTED, false);
+            pm.setPadding(0, dp(10), 0, 0);
+            o.addView(pm);
+            if (adbUp) o.addView(button("Turn Thumbwire's switches back on", false, v -> new Thread(() -> {
+                try {
+                    b.ensureCompanion(true);
+                    ui.post(() -> Toast.makeText(this, "Accessibility and notification access are on", Toast.LENGTH_SHORT).show());
+                } catch (Exception e) {
+                    ui.post(() -> Toast.makeText(this, "Couldn't: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                }
+            }).start()));
+        } else {
+            o.addView(button(showPower ? "Hide Power mode setup" : "Add Power mode (Wireless debugging)", false, v -> {
+                showPower = !showPower;
+                render();
+            }));
+        }
         o.addView(button("Copy logs (to send for help)", false, v -> copyLogs()));
         o.addView(fixedAddress());
         root.addView(o);
+        if (showPower && !power) {
+            root.addView(card("+", ACCENT, "Add Power mode", "Pairs Wireless debugging so Claude also gets the shell tool and the "
+                    + "settings Android keeps from apps. Standard mode keeps working whether or not Wireless debugging is on."));
+            renderPowerSetup();
+        }
 
         List<String> recent = b.audit.tail(12);
         LinearLayout a = card("≡", MUTED, "What Claude did recently", recent.isEmpty() ? "Nothing yet." : null);
@@ -415,10 +594,47 @@ public class MainActivity extends Activity {
             }
         }
         root.addView(a);
-        TextView foot = text("Stop everything instantly: turn off Developer options, or tap Stop. Thumbwire only listens on this phone; "
-                + "Claude reaches it through an encrypted Cloudflare tunnel at the secret link above.", 13, MUTED, false);
+        TextView foot = text("Stop everything instantly: tap Stop" + (power ? ", or turn off Developer options and Thumbwire's accessibility switch"
+                : ", or turn off Thumbwire in Accessibility") + ". Thumbwire only listens on this phone; Claude reaches it through an "
+                + "encrypted Cloudflare tunnel at the secret link above.", 13, MUTED, false);
         foot.setPadding(0, dp(16), 0, 0);
         root.addView(foot);
+    }
+
+    /** Optional grants for Standard mode's tools. Power mode doesn't need them while its adb link is up. */
+    LinearLayout permissionsCard(boolean adbUp) {
+        LinearLayout c = card("+", MUTED, "Optional permissions", adbUp ? "Power mode doesn't need these while its link is up; "
+                + "they let the same tools work without it." : "Each one lets Claude do a little more. Allow only what you want.");
+        boolean data = true;
+        for (String perm : DATA_PERMS) data &= Grants.granted(this, perm);
+        Object[][] rows = {
+                {Grants.notifications(this), "Notification access: read, answer and dismiss notifications", (Runnable) () ->
+                        openFirst(Grants.notificationScreen(this), new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))},
+                {data, "Contacts, call log, text messages and calendar", (Runnable) () -> requestPermissions(DATA_PERMS, 2)},
+                {Grants.writeSettings(this), "Modify system settings: brightness, screen timeout, rotation, font size",
+                        (Runnable) () -> openFirst(Grants.writeSettingsScreen(this))},
+                {Grants.allFiles(), "All files access: read and save files", (Runnable) () -> openFirst(Grants.allFilesScreen(this))},
+                {Grants.battery(this), "Run in the background without Android putting Thumbwire to sleep", (Runnable) () ->
+                        openFirst(Grants.batteryPrompt(this), new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))},
+        };
+        for (Object[] r : rows) {
+            boolean on = (Boolean) r[0];
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(8), 0, 0);
+            TextView t = text((on ? "✓  " : "○  ") + r[1], 14, on ? MUTED : INK, false);
+            row.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            if (!on) {
+                Runnable act = (Runnable) r[2];
+                Button bt = button("Allow", false, v -> act.run());
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(92), ViewGroup.LayoutParams.WRAP_CONTENT);
+                lp.leftMargin = dp(8);
+                bt.setLayoutParams(lp);
+                row.addView(bt);
+            }
+            c.addView(row);
+        }
+        return c;
     }
 
     View fixedAddress() {

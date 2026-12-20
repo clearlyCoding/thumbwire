@@ -145,6 +145,9 @@ public final class Bridge {
                 .append(", step: '").append(setupStep).append("', error: '").append(setupError).append("'\n");
         sb.append("adb: ").append(adb.state()).append(" (").append(adb.message()).append("), wireless setting: ")
                 .append(adb.wirelessDebuggingSetting()).append(" (Android 17 may show 0 to apps), paired: ").append(adb.isPaired()).append("\n");
+        sb.append("Mode: ").append(prefs.getString("mode", adb.isPaired() ? "power (1.0)" : "?")).append(", accessibility: ")
+                .append(a11y.usingInApp() ? "on" : a11y.available() ? "1.0 helper" : "OFF").append(", notification access: ")
+                .append(InAppA11y.listenerConnected() ? "on" : "off").append("\n");
         sb.append("Link: ").append(connectorUrl()).append("\n");
         sb.append("Tunnel error: ").append(tunnelError()).append("\n");
         Tunnel t = tunnel;
@@ -256,7 +259,7 @@ public final class Bridge {
                     Thread.sleep(3000);
                 }
             }
-            setupStep = "Installing the helper app…";
+            setupStep = "Turning on Thumbwire's accessibility service and notification access…";
             changed();
             ensureCompanion(true);
             boolean emulator = adb.sh("getprop ro.kernel.qemu", 10000).out.trim().equals("1");
@@ -302,6 +305,19 @@ public final class Bridge {
         for (int i = 0; i < 20 && !a11y.usingInApp(); i++) sleep(500);
         if (!a11y.usingInApp())
             throw new IOException("Thumbwire's accessibility service didn't start. Turn it on in Settings > Accessibility.");
+        // 1.0's separate helper app isn't needed once Thumbwire's own service runs: switch its services off
+        // (the dashboard offers to uninstall it).
+        String now = adb.sh("settings get secure enabled_accessibility_services", 10000).out.trim();
+        if (now.contains("dev.phonebridge.companion/")) {
+            StringBuilder keep = new StringBuilder();
+            for (String part : now.split(":")) {
+                if (part.isEmpty() || part.startsWith("dev.phonebridge.companion/")) continue;
+                if (keep.length() > 0) keep.append(':');
+                keep.append(part);
+            }
+            adb.sh("settings put secure enabled_accessibility_services " + Sh.q(keep.toString()), 10000);
+            adb.sh("cmd notification disallow_listener dev.phonebridge.companion/dev.phonebridge.companion.NotifListener >/dev/null 2>&1", 10000);
+        }
     }
 
     byte[] asset(String name) throws IOException {
