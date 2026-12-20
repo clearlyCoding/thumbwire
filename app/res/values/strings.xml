@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Thumbwire</string>
+    <string name="a11y_description">Lets Thumbwire read the screen and act on it when you ask Claude to do something on your phone. It answers only Thumbwire on this phone, and every action is listed in the Thumbwire app. Turn it off here at any time.</string>
 </resources>

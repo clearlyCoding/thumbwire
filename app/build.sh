@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Build the Thumbwire app (single APK) with the plain Android SDK tools (no Gradle).
 # Needs: ANDROID_HOME (build-tools;35.0.1, platforms;android-35), a JDK, zip, and
-#   ../companion/build/thumbwire-helper.apk (companion/build.sh)
 #   cloudflared built for Android in $CLOUDFLARED_DIR/<abi>/libcloudflared.so
 #   Conscrypt for Android 11 pairing (deps/fetch-conscrypt.sh downloads and checks it)
 # ABIS (default "arm64-v8a armeabi-v7a") picks which CPU types to include.
@@ -30,8 +29,6 @@ CONSCRYPT_DIR="${CONSCRYPT_DIR:-deps/conscrypt}"
 [ -f "$CONSCRYPT_DIR/classes.jar" ] || deps/fetch-conscrypt.sh
 
 rm -rf build && mkdir -p build/classes build/dex build/apk/lib build/gen
-cp ../companion/build/thumbwire-helper.apk assets/companion.apk
-cp ../companion/build/companion-version.json assets/companion-version.json
 "$BT/aapt2" compile --dir res -o build/res.zip
 "$BT/aapt2" link -o build/base.apk -I "$JAR" --manifest AndroidManifest.xml -A assets --java build/gen \
   --min-sdk-version 30 --target-sdk-version 33 --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" build/res.zip

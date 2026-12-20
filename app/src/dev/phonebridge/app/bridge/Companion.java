@@ -12,8 +12,8 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
-/** Client for the companion app (accessibility + notification listener) on 127.0.0.1. */
-public final class Companion {
+/** Client for the 1.0 helper app (accessibility + notification listener) on 127.0.0.1. Kept for phones set up with 1.0. */
+public final class Companion implements A11yApi {
     public static final String PACKAGE = "dev.phonebridge.companion";
     public static final String A11Y = PACKAGE + "/" + PACKAGE + ".CompanionService";
     public static final String LISTENER = PACKAGE + "/" + PACKAGE + ".NotifListener";
@@ -29,16 +29,8 @@ public final class Companion {
         this.token = token;
     }
 
-    public static final class Raw {
-        public byte[] body;
-        public Map<String, java.util.List<String>> headers;
-        public String header(String k) {
-            java.util.List<String> v = headers.get(k);
-            return v == null || v.isEmpty() ? null : v.get(0);
-        }
-    }
-
-    Raw raw(String method, String path, JSONObject body, int timeoutMs) throws IOException {
+    @Override
+    public Raw raw(String method, String path, JSONObject body, int timeoutMs) throws IOException {
         URL u = new URL("http://127.0.0.1:" + port + path);
         HttpURLConnection c = (HttpURLConnection) u.openConnection(Proxy.NO_PROXY);
         c.setRequestMethod(method);
@@ -84,6 +76,7 @@ public final class Companion {
         return r;
     }
 
+    @Override
     public JSONObject req(String method, String path, JSONObject body, int timeoutMs) throws IOException {
         Raw r = raw(method, path, body, timeoutMs);
         try {
@@ -93,6 +86,7 @@ public final class Companion {
         }
     }
 
+    @Override
     public boolean available() {
         long now = System.currentTimeMillis();
         if (now < okUntil) return true;
@@ -109,6 +103,7 @@ public final class Companion {
         return ok;
     }
 
+    @Override
     public void forget() {
         okUntil = 0;
         downUntil = 0;

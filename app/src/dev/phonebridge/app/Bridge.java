@@ -15,6 +15,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import dev.phonebridge.app.adb.AdbManager;
 import dev.phonebridge.app.bridge.Audit;
+import dev.phonebridge.app.a11y.InAppA11y;
+import dev.phonebridge.app.bridge.A11yRouter;
 import dev.phonebridge.app.bridge.Companion;
 import dev.phonebridge.app.bridge.Device;
 import dev.phonebridge.app.bridge.McpServer;
@@ -31,7 +33,10 @@ public final class Bridge {
     public final Context ctx;
     public final SharedPreferences prefs;
     public final AdbManager adb;
+    /** The 1.0 helper app, if the phone still has it. */
     public final Companion companion;
+    /** Accessibility as the tools use it: Thumbwire's own service first, the 1.0 helper second. */
+    public final A11yRouter a11y;
     public final Device dev;
     public final Notifs notifs;
     public final Audit audit;
@@ -56,7 +61,8 @@ public final class Bridge {
         if (!prefs.contains("token")) prefs.edit().putString("token", randomHex(24)).putString("ctoken", randomHex(24)).apply();
         this.adb = new AdbManager(ctx);
         this.companion = new Companion(companionPort(), prefs.getString("ctoken", ""));
-        this.dev = new Device(ctx, adb, companion);
+        this.a11y = new A11yRouter(new InAppA11y(), companion);
+        this.dev = new Device(ctx, adb, a11y);
         this.notifs = new Notifs(dev);
         this.audit = new Audit(ctx.getFilesDir());
         this.tools = new Tools(ctx, dev, notifs, audit);
@@ -247,45 +253,29 @@ public final class Bridge {
 
     private long lastCompanionCheck;
 
-    /** Install (or update) and enable the companion through adb. force: run even if checked recently. */
+    /**
+     * Power mode ("pair once"): switch on Thumbwire's own accessibility service and notification
+     * access through adb, after lifting Android's restricted-settings block for this app (a
+     * downloaded app is blocked from both on Android 13+). The grants survive reboots, so
+     * Wireless debugging can stay off afterwards. 1.0's separate helper app is no longer installed;
+     * a phone that still has it keeps using it until Thumbwire's own service is on.
+     */
     public synchronized void ensureCompanion(boolean force) throws Exception {
         if (!force && System.currentTimeMillis() - lastCompanionCheck < 300000) return;
         lastCompanionCheck = System.currentTimeMillis();
-        int want = assetVersion();
-        String info = adb.sh("dumpsys package " + Companion.PACKAGE + " | grep -m1 versionCode", 15000).out;
-        int have = -1;
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("versionCode=(\\d+)").matcher(info);
-        if (m.find()) have = Integer.parseInt(m.group(1));
-        if (have != want) {
-            byte[] apk = asset("companion.apk");
-            String out = adb.execWithInput("cmd package install -r -g -S " + apk.length, apk, 120000);
-            if (!out.contains("Success")) {
-                if (out.contains("UPDATE_INCOMPATIBLE") || out.toLowerCase().contains("signatures do not match")) {
-                    adb.sh("pm uninstall " + Companion.PACKAGE, 30000);
-                    out = adb.execWithInput("cmd package install -r -g -S " + apk.length, apk, 120000);
-                }
-                if (!out.contains("Success")) throw new IOException("installing the helper app failed: " + out.trim());
-            }
+        if (!force && a11y.usingInApp() && InAppA11y.listenerConnected()) return;
+        String me = ctx.getPackageName();
+        adb.sh("cmd appops set " + me + " ACCESS_RESTRICTED_SETTINGS allow >/dev/null 2>&1", 15000);
+        String cur = adb.sh("settings get secure enabled_accessibility_services", 10000).out.trim();
+        if (!cur.contains(InAppA11y.SERVICE)) {
+            String v = (cur.isEmpty() || cur.equals("null")) ? InAppA11y.SERVICE : cur + ":" + InAppA11y.SERVICE;
+            adb.sh("settings put secure enabled_accessibility_services " + Sh.q(v) + "; settings put secure accessibility_enabled 1", 10000);
         }
-        if (force || !companion.available()) {
-            adb.sh("am broadcast -n " + Companion.RECEIVER + " --ei port " + companionPort() + " --es token " + prefs.getString("ctoken", ""), 15000);
-            String cur = adb.sh("settings get secure enabled_accessibility_services", 10000).out.trim();
-            if (!cur.contains(Companion.A11Y)) {
-                String v = (cur.isEmpty() || cur.equals("null")) ? Companion.A11Y : cur + ":" + Companion.A11Y;
-                adb.sh("settings put secure enabled_accessibility_services " + Sh.q(v) + "; settings put secure accessibility_enabled 1", 10000);
-            }
-            adb.sh("cmd notification allow_listener " + Companion.LISTENER + " >/dev/null 2>&1; dumpsys deviceidle whitelist +" + Companion.PACKAGE
-                    + " >/dev/null 2>&1; cmd appops set " + Companion.PACKAGE + " ACCESS_RESTRICTED_SETTINGS allow >/dev/null 2>&1", 15000);
-            companion.forget();
-        }
-    }
-
-    int assetVersion() {
-        try {
-            return new JSONObject(new String(asset("companion-version.json"), "UTF-8")).getInt("versionCode");
-        } catch (Exception e) {
-            return 0;
-        }
+        adb.sh("cmd notification allow_listener " + InAppA11y.LISTENER + " >/dev/null 2>&1; dumpsys deviceidle whitelist +" + me
+                + " >/dev/null 2>&1", 15000);
+        for (int i = 0; i < 20 && !a11y.usingInApp(); i++) sleep(500);
+        if (!a11y.usingInApp())
+            throw new IOException("Thumbwire's accessibility service didn't start. Turn it on in Settings > Accessibility.");
     }
 
     byte[] asset(String name) throws IOException {

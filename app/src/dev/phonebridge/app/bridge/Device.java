@@ -35,7 +35,8 @@ public final class Device {
 
     final Context ctx;
     public final AdbManager adb;
-    public final Companion companion;
+    /** Accessibility: Thumbwire's own service, or the 1.0 helper (see {@link A11yRouter}). */
+    public final A11yApi companion;
     public final Object uiLock = new Object();
     public volatile UiTree.Screen last;
     public volatile float shotScale = 1f;
@@ -45,7 +46,7 @@ public final class Device {
     private final Map<String, String> labels = new HashMap<>();
     private long labelsAt;
 
-    public Device(Context ctx, AdbManager adb, Companion companion) {
+    public Device(Context ctx, AdbManager adb, A11yApi companion) {
         this.ctx = ctx;
         this.adb = adb;
         this.companion = companion;
@@ -328,7 +329,7 @@ public final class Device {
         synchronized (uiLock) {
             if (useCompanion() && (marks == null || marks.isEmpty()) && !grid) {
                 try {
-                    Companion.Raw r = companion.raw("GET", "/screenshot?max=" + maxDim + "&q=" + quality, null, 15000);
+                    A11yApi.Raw r = companion.raw("GET", "/screenshot?max=" + maxDim + "&q=" + quality, null, 15000);
                     Shot s = new Shot();
                     s.data = r.body;
                     s.scale = Float.parseFloat(r.header("X-Scale"));
