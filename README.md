@@ -87,7 +87,12 @@ screen.
    *Allow USB debugging?*, tick *Always allow* and tap *Allow*. The app then shows *Ready for
    Claude*.
 
-### 4. Give it a fixed address on Cloudflare <--- USE THE CLAUDE EXTENSION FOR CHROME, COPY AND PASTE THS SECTION INTO IT
+### 4. Give it a fixed address on Cloudflare
+
+**Tip:** let Claude do this step with you. On a computer, open dash.cloudflare.com in Chrome, then
+copy this whole section into [Claude in Chrome](https://support.claude.com/en/articles/12012173-get-started-with-claude-in-chrome)
+and ask it to set it up. It clicks through the dashboard for you; pasting the install command into
+Thumbwire on the phone is still yours to do.
 
 At [dash.cloudflare.com](https://dash.cloudflare.com):
 
