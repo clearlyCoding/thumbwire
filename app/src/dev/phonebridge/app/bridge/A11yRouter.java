@@ -6,6 +6,8 @@ import java.io.IOException;
 
 /** Prefers Thumbwire's own accessibility service; falls back to the 1.0 helper app if that's what the phone has. */
 public final class A11yRouter implements A11yApi {
+    public static final String OFF = "Thumbwire's accessibility service is off. The user can turn it on in Settings › Accessibility › "
+            + "Thumbwire (Samsung: Accessibility › Installed apps › Thumbwire), or open the Thumbwire app, which walks them through it.";
     private final A11yApi inApp, helper;
 
     public A11yRouter(A11yApi inApp, A11yApi helper) {
@@ -21,7 +23,7 @@ public final class A11yRouter implements A11yApi {
     private A11yApi pick() throws IOException {
         if (inApp.available()) return inApp;
         if (helper != null && helper.available()) return helper;
-        throw new IOException("Thumbwire's accessibility service is off. Turn it on in Settings > Accessibility.");
+        throw new IOException(OFF);
     }
 
     @Override
@@ -42,5 +44,16 @@ public final class A11yRouter implements A11yApi {
     @Override
     public void forget() {
         if (helper != null) helper.forget();
+    }
+
+    @Override
+    public boolean notificationsAvailable() {
+        return inApp.notificationsAvailable() || (helper != null && helper.available());
+    }
+
+    @Override
+    public JSONObject notif(String method, String path, JSONObject body, int timeoutMs) throws IOException {
+        if (inApp.notificationsAvailable()) return inApp.notif(method, path, body, timeoutMs);
+        return pick().req(method, path, body, timeoutMs);
     }
 }

@@ -40,7 +40,7 @@ public final class Notifs {
     }
 
     public synchronized void poll() throws java.io.IOException {
-        List<Map<String, Object>> list = Parse.notifications(dev.notificationsDump());
+        List<Map<String, Object>> list = dev.notificationList();
         long now = System.currentTimeMillis();
         java.util.Set<String> seen = new java.util.HashSet<>();
         for (Map<String, Object> n : list) {

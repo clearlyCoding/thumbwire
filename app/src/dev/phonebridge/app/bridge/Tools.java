@@ -1,18 +1,41 @@
 package dev.phonebridge.app.bridge;
 
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.media.AudioManager;
+import android.media.MediaMetadata;
+import android.media.session.MediaController;
+import android.media.session.MediaSessionManager;
+import android.media.session.PlaybackState;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
+import android.net.Uri;
+import android.net.wifi.WifiManager;
+import android.os.BatteryManager;
+import android.os.Build;
+import android.os.Environment;
+import android.os.StatFs;
+import android.provider.Settings;
+import android.view.KeyEvent;
 
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -23,9 +46,10 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import dev.phonebridge.app.ClipActivity;
 import dev.phonebridge.app.ClipReader;
+import dev.phonebridge.app.a11y.InAppA11y;
 import dev.phonebridge.app.adb.AdbConnection;
-import dev.phonebridge.app.adb.AdbManager;
 
 /** The MCP tools. Specs (names, descriptions, schemas) come from assets/tools.json, shared with the Python bridge. */
 public final class Tools {
@@ -115,12 +139,12 @@ public final class Tools {
         } catch (Bad | IllegalArgumentException e) {
             status = "error";
             return safeFail(e.getMessage());
+        } catch (Device.NeedsPower | Device.AdbDown e) {
+            status = "error";
+            return safeFail(e.getMessage());
         } catch (IOException e) {
             status = "error";
-            String h = dev.adb.hint();
             String m = e.getMessage() == null ? e.toString() : e.getMessage();
-            if (dev.adb.state() != AdbManager.State.CONNECTED)
-                return safeFail("The phone is not reachable right now: " + m + (h != null && !m.contains(h) ? "\n" + h : ""));
             return safeFail(name + " failed: " + m);
         } catch (Exception e) {
             status = "crash";
@@ -190,59 +214,66 @@ public final class Tools {
 
     // ------------------------------------------------------------------ status
 
+    @SuppressWarnings("unchecked")
     JSONObject status() throws Exception {
-        LinkedHashMap<String, String> q = new LinkedHashMap<>();
-        q.put("power", "dumpsys power | grep -E 'mWakefulness='");
-        q.put("kg", "dumpsys activity activities | grep -E 'mKeyguardShowing|KeyguardShowing'; dumpsys window policy | grep -E ' showing=|mIsShowing='");
-        q.put("trust", "dumpsys trust | grep -E 'deviceLocked'");
-        q.put("focus", "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'");
-        q.put("battery", "dumpsys battery");
-        q.put("ime", "dumpsys input_method | grep -E 'mInputShown|mIsInputViewShown|mWindowVisible'");
-        q.put("wifi", "cmd wifi status 2>/dev/null | head -4");
-        q.put("audio", "dumpsys audio | grep -E -A7 '^- STREAM_(MUSIC|RING|ALARM|NOTIFICATION):'; dumpsys audio | grep -E 'mode \\(external\\)'");
-        q.put("zen", "settings get global zen_mode");
-        q.put("media", "dumpsys media_session | grep -E 'package=|active=|state=PlaybackState|metadata:'");
-        q.put("airplane", "settings get global airplane_mode_on");
-        q.put("bt", "settings get global bluetooth_on");
-        q.put("time", "date '+%Y-%m-%d %H:%M:%S %Z (%A)'");
-        q.put("storage", "df -h /data | tail -1");
-        Map<String, String> r = dev.batch(q, 40000);
-        String wake = Parse.wakefulness(r.getOrDefault("power", ""));
-        boolean kg = Parse.keyguardShowing(r.getOrDefault("kg", ""));
-        boolean locked = kg && Parse.deviceLocked(r.getOrDefault("trust", ""));
-        Map<String, String> focus = Parse.focus(r.getOrDefault("focus", ""));
+        Map<String, Object> st = dev.screenState();
+        Map<String, String> focus = (Map<String, String>) st.get("focus");
         String fg = focus.get("package");
+        boolean kg = (Boolean) st.get("keyguard"), locked = (Boolean) st.get("secure"), awake = (Boolean) st.get("awake");
+        boolean kb = false;
+        try {
+            kb = dev.keyboardShown();
+        } catch (Exception ignored) {
+        }
         StringBuilder s = new StringBuilder();
-        s.append(android.os.Build.MANUFACTURER).append(' ').append(android.os.Build.MODEL).append(", Android ")
-                .append(android.os.Build.VERSION.RELEASE).append(" (SDK ").append(android.os.Build.VERSION.SDK_INT).append(") — ")
-                .append(r.getOrDefault("time", "").trim()).append('\n');
-        s.append("Screen: ").append("Awake".equals(wake) ? "on" : String.valueOf(wake).toLowerCase(Locale.ROOT))
+        s.append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append(", Android ").append(Build.VERSION.RELEASE)
+                .append(" (SDK ").append(Build.VERSION.SDK_INT).append(") — ")
+                .append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss zzz (EEEE)", Locale.US).format(new Date())).append('\n');
+        s.append("Screen: ").append(awake ? "on" : String.valueOf(st.get("wakefulness")).toLowerCase(Locale.ROOT))
                 .append(locked ? ", LOCKED" : (kg ? ", lock screen (no PIN)" : ""))
                 .append("; foreground: ").append(fg != null ? dev.label(fg) : focus.getOrDefault("system_window", "?"))
-                .append(" (").append(fg == null ? "-" : fg).append("); keyboard ")
-                .append(Parse.imeShown(r.getOrDefault("ime", "")) ? "shown" : "hidden").append('\n');
-        Map<String, String> b = Parse.battery(r.getOrDefault("battery", ""));
-        s.append("Battery ").append(b.get("level")).append("% ").append(b.getOrDefault("status", ""))
-                .append(b.containsKey("plugged") ? ", plugged " + b.get("plugged") : "")
-                .append(b.containsKey("temperature_c") ? ", " + b.get("temperature_c") + "°C" : "").append('\n');
-        Map<String, String> w = Parse.wifi(r.getOrDefault("wifi", ""));
-        s.append("Wi-Fi: ").append("true".equals(w.get("enabled")) ? "on" : "off")
-                .append(w.containsKey("ssid") ? ", connected to " + w.get("ssid") : "")
-                .append("; airplane mode ").append(r.getOrDefault("airplane", "").trim().equals("1") ? "on" : "off")
-                .append("; Bluetooth ").append(r.getOrDefault("bt", "").trim().equals("1") ? "on" : "off").append('\n');
-        StringBuilder vol = new StringBuilder();
-        for (Map.Entry<String, int[]> e : Parse.volumes(r.getOrDefault("audio", "")).entrySet()) {
-            if (vol.length() > 0) vol.append(", ");
-            vol.append(e.getKey()).append(' ').append(e.getValue()[0]).append('/').append(e.getValue()[1]);
+                .append(" (").append(fg == null ? "-" : fg).append("); keyboard ").append(kb ? "shown" : "hidden").append('\n');
+        Intent bi = ctx.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        if (bi != null) {
+            int level = bi.getIntExtra(BatteryManager.EXTRA_LEVEL, -1), scale = bi.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+            int bst = bi.getIntExtra(BatteryManager.EXTRA_STATUS, 1), plugged = bi.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0);
+            int temp = bi.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Integer.MIN_VALUE);
+            String[] names = {"", "", "charging", "discharging", "not charging", "full"};
+            String plug = plugged == 1 ? "AC" : plugged == 2 ? "USB" : plugged == 4 ? "wireless" : plugged == 8 ? "dock" : null;
+            s.append("Battery ").append(scale > 0 ? level * 100 / scale : level).append("%")
+                    .append(bst >= 2 && bst <= 5 ? " " + names[bst] : "").append(plug != null ? ", plugged " + plug : "")
+                    .append(temp != Integer.MIN_VALUE ? ", " + temp / 10.0 + "°C" : "").append('\n');
         }
-        String zen = r.getOrDefault("zen", "").trim();
-        int zi = zen.matches("\\d") ? Integer.parseInt(zen) : -1;
-        s.append("Volume: ").append(vol).append("; ringer ").append(Parse.ringer(r.getOrDefault("audio", "")))
-                .append("; Do Not Disturb ").append(zi >= 0 && zi < 4 ? Parse.ZEN[zi] : zen).append('\n');
+        android.content.ContentResolver cr = ctx.getContentResolver();
+        WifiManager wm = (WifiManager) ctx.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+        String ssid = null;
+        if (dev.adbReady()) {
+            try {
+                ssid = Parse.wifi(dev.out("cmd wifi status 2>/dev/null | head -4")).get("ssid");
+            } catch (Exception ignored) {
+            }
+        }
+        s.append("Wi-Fi: ").append(wm != null && wm.isWifiEnabled() ? "on" : "off").append(ssid != null ? ", connected to " + ssid : "")
+                .append("; internet via ").append(internetVia())
+                .append("; airplane mode ").append(Settings.Global.getInt(cr, Settings.Global.AIRPLANE_MODE_ON, 0) == 1 ? "on" : "off")
+                .append("; Bluetooth ").append(Settings.Global.getInt(cr, Settings.Global.BLUETOOTH_ON, 0) == 1 ? "on" : "off").append('\n');
+        AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+        int[] streams = {AudioManager.STREAM_RING, AudioManager.STREAM_MUSIC, AudioManager.STREAM_ALARM, AudioManager.STREAM_NOTIFICATION};
+        String[] snames = {"ring", "media", "alarm", "notification"};
+        StringBuilder vol = new StringBuilder();
+        for (int k = 0; k < streams.length; k++) {
+            if (vol.length() > 0) vol.append(", ");
+            vol.append(snames[k]).append(' ').append(am.getStreamVolume(streams[k])).append('/').append(am.getStreamMaxVolume(streams[k]));
+        }
+        int rm = am.getRingerMode();
+        int filter = ((android.app.NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE)).getCurrentInterruptionFilter();
+        s.append("Volume: ").append(vol).append("; ringer ").append(rm == 0 ? "silent" : rm == 1 ? "vibrate" : "normal")
+                .append("; Do Not Disturb ").append(filter >= 1 && filter <= 4 ? Parse.ZEN[filter - 1] : "unknown").append('\n');
         List<String> media = new ArrayList<>();
-        for (Map<String, String> m : Parse.mediaSessions(r.getOrDefault("media", "")))
-            if ("true".equals(m.get("active")) || "playing".equals(m.get("state")))
-                media.add(dev.label(m.get("package")) + " " + m.getOrDefault("state", "") + " " + m.getOrDefault("description", ""));
+        try {
+            for (String m : playing()) media.add(m);
+        } catch (Exception ignored) {
+        }
         if (!media.isEmpty()) s.append("Media: ").append(String.join("; ", media)).append('\n');
         try {
             notifs.poll();
@@ -251,9 +282,63 @@ public final class Tools {
             s.append("Notifications: ").append(count).append(" in the shade (use the notifications tool to read them)\n");
         } catch (Exception ignored) {
         }
-        s.append("Storage /data: ").append(r.getOrDefault("storage", "").trim()).append('\n');
-        s.append("Bridge: ").append(dev.adb.message()).append("; companion app ").append(dev.useCompanion() ? "active" : "not active");
+        StatFs fs = new StatFs(Environment.getDataDirectory().getPath());
+        s.append("Storage: ").append(gb(fs.getAvailableBytes())).append(" free of ").append(gb(fs.getTotalBytes())).append('\n');
+        s.append("Thumbwire: ").append(dev.powerMode() ? "Power mode (adb " + (dev.adbReady() ? "connected" : "down: " + dev.adb.message()) + ")"
+                        : "Standard mode")
+                .append("; accessibility ").append(dev.useCompanion() ? "on" : "OFF")
+                .append("; notification access ").append(dev.companion.notificationsAvailable() ? "on" : "OFF");
         return ok(s.toString());
+    }
+
+    static String gb(long bytes) {
+        return String.format(Locale.US, "%.1f GB", bytes / 1e9);
+    }
+
+    String internetVia() {
+        ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+        NetworkCapabilities nc = cm == null ? null : cm.getNetworkCapabilities(cm.getActiveNetwork());
+        if (nc == null) return "nothing (offline)";
+        if (nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return "Wi-Fi";
+        if (nc.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) return "mobile data";
+        if (nc.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) return "Ethernet";
+        if (nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return "a VPN";
+        return "another network";
+    }
+
+    /** Active media sessions (needs Thumbwire's notification access). */
+    List<MediaController> sessions() throws Bad {
+        MediaSessionManager msm = (MediaSessionManager) ctx.getSystemService(Context.MEDIA_SESSION_SERVICE);
+        try {
+            return msm.getActiveSessions(InAppA11y.listenerComponent(ctx));
+        } catch (SecurityException e) {
+            throw new Bad("Reading what's playing needs Thumbwire's notification access. " + Device.NOTIF_OFF);
+        }
+    }
+
+    static String stateName(int st) {
+        switch (st) {
+            case PlaybackState.STATE_PLAYING: return "playing";
+            case PlaybackState.STATE_PAUSED: return "paused";
+            case PlaybackState.STATE_BUFFERING: return "buffering";
+            case PlaybackState.STATE_STOPPED: return "stopped";
+            default: return "";
+        }
+    }
+
+    /** "App: state — title" for each session that is playing, paused or buffering. */
+    List<String> playing() throws Bad {
+        List<String> out = new ArrayList<>();
+        for (MediaController mc : sessions()) {
+            PlaybackState ps = mc.getPlaybackState();
+            String st = ps == null ? "" : stateName(ps.getState());
+            if (!(st.equals("playing") || st.equals("paused") || st.equals("buffering"))) continue;
+            MediaMetadata md = mc.getMetadata();
+            String title = md == null ? null : md.getString(MediaMetadata.METADATA_KEY_TITLE);
+            String artist = md == null ? null : md.getString(MediaMetadata.METADATA_KEY_ARTIST);
+            out.add(dev.label(mc.getPackageName()) + ": " + st + " — " + (title == null ? "unknown title" : title + (artist == null ? "" : " by " + artist)));
+        }
+        return out;
     }
 
     // ------------------------------------------------------------------ screen
@@ -268,6 +353,9 @@ public final class Tools {
             try {
                 scr = dev.dumpUi(incSys);
                 parts.add(scr.format(180, query));
+                if (scr.elements.isEmpty() && ctx.getPackageName().equals(scr.focusPkg))
+                    parts.add("(Thumbwire's own invisible screen is in front: most likely Android's permission prompt that Thumbwire "
+                            + "asked for. Android hides that prompt from accessibility, so only the user can answer it.)");
             } catch (IOException e) {
                 Map<String, Object> st = dev.screenState();
                 if (!(Boolean) st.get("awake"))
@@ -589,6 +677,24 @@ public final class Tools {
             if (!hex) flags.put("0x10000000");
         }
         JSONObject extras = a.optJSONObject("extras");
+        if (!dev.adbReady()) {
+            JSONObject spec = new JSONObject().put("action", action).put("data", data).put("mime_type", str(a, "mime_type"))
+                    .put("category", str(a, "category")).put("package", str(a, "package")).put("component", str(a, "component"))
+                    .put("extras", extras == null ? new JSONObject() : extras).put("flags", flags);
+            String r;
+            try {
+                r = dev.sendIntent(kind, spec);
+            } catch (IOException | SecurityException | IllegalStateException | android.content.ActivityNotFoundException e) {
+                String m = e.getMessage() == null ? e.toString() : e.getMessage();
+                Matcher denied = Pattern.compile("requires ([\\w.]+)").matcher(m);
+                if (m.contains("Permission Denial") && denied.find())
+                    return fail("Android refused: Thumbwire lacks " + denied.group(1) + ". Open the app and use its screen instead.");
+                if (m.contains("No Activity found") || m.contains("unable to resolve") || m.contains("no such service"))
+                    return fail("No app handles that intent (" + m + "). The action, component or extras may be wrong.");
+                return fail("Android refused the intent: " + m);
+            }
+            return ok(bool(a, "observe", kind.equals("start")) ? observe(1000, r, null) : r);
+        }
         String cmd = Sh.am(kind, action, data, str(a, "mime_type"), str(a, "category"), str(a, "package"), str(a, "component"), extras, flags);
         String out = dev.sh(cmd, 25000).text().trim();
         Matcher denied = Pattern.compile("Permission Denial[^\\n]*requires ([\\w.]+)").matcher(out);
@@ -599,11 +705,11 @@ public final class Tools {
                         .put("category", str(a, "category")).put("package", str(a, "package")).put("component", str(a, "component"))
                         .put("extras", extras == null ? new JSONObject() : extras);
                 if (dev.companion.req("POST", "/start", spec, 15000).optBoolean("ok")) {
-                    String m = "Started through the companion app (the adb shell lacks " + denied.group(1) + ").";
+                    String m = "Started through Thumbwire itself (the adb shell lacks " + denied.group(1) + ").";
                     return ok(bool(a, "observe", true) ? observe(1000, m, null) : m);
                 }
             } catch (Exception e) {
-                out += "\n(companion fallback failed: " + e.getMessage() + ")";
+                out += "\n(starting it through Thumbwire failed too: " + e.getMessage() + ")";
             }
         }
         if (Pattern.compile("Error[^\\n]*|unable to resolve[^\\n]*|Exception[^\\n]*|does not exist[^\\n]*", Pattern.CASE_INSENSITIVE).matcher(out).find()) {
@@ -641,15 +747,23 @@ public final class Tools {
         }
         if (action.equals("open") || action.equals("dismiss") || action.equals("reply") || action.equals("press")) {
             if (key == null) return fail("Give the notification key (from notifications action=list).");
-            if (!dev.useCompanion()) return fail("Acting on a notification directly needs the companion app. Instead: notifications action=open_shade, then tap it on screen.");
+            if (!dev.companion.notificationsAvailable()) return fail("Acting on a notification directly needs Thumbwire's notification access. "
+                    + "Instead: notifications action=open_shade, then tap it on screen. (" + Device.NOTIF_OFF + ")");
             if (action.equals("reply") && str(a, "text") == null) return fail("Give the reply text.");
-            JSONObject r = dev.companion.req("POST", "/notification", new JSONObject().put("key", key).put("action", action)
+            JSONObject r = dev.companion.notif("POST", "/notification", new JSONObject().put("key", key).put("action", action)
                     .put("index", a.isNull("index") ? JSONObject.NULL : a.getInt("index")).put("text", str(a, "text")), 15000);
-            return r.optBoolean("ok") ? ok(r.toString()) : fail("Could not " + action + " the notification: " + r.optString("error"));
+            if (!r.optBoolean("ok")) return fail("Could not " + action + " the notification: " + r.optString("error"));
+            String done = action.equals("dismiss") ? "Dismissed it." : action.equals("open") ? "Opened it."
+                    : action.equals("press") ? "Pressed \"" + r.optString("pressed") + "\"." : "Replied (through \"" + r.optString("via") + "\").";
+            return ok(action.equals("dismiss") ? done : observe(800, done, null));
         }
         if (action.equals("snooze")) {
             if (key == null) return fail("Give the notification key.");
             int min = a.optInt("minutes", 60);
+            if (!dev.adbReady() && dev.companion.notificationsAvailable()) {
+                JSONObject r = dev.companion.notif("POST", "/notification", new JSONObject().put("key", key).put("action", "snooze").put("minutes", min), 15000);
+                return r.optBoolean("ok") ? ok("Snoozed for " + min + " min.") : fail("Could not snooze it: " + r.optString("error"));
+            }
             return ok("Snoozed for " + min + " min. " + dev.sh("cmd notification snooze --for " + (min * 60000L) + " " + Sh.q(key), 15000).text().trim());
         }
         long now = System.currentTimeMillis();
@@ -686,7 +800,18 @@ public final class Tools {
         for (Map<String, Object> n : items.subList(0, Math.min(limit, items.size())))
             s.append('\n').append(Notifs.format(n, dev.label((String) n.get("pkg")), now));
         lastNew = now;
-        return ok(s.toString());
+        return ok(s.toString() + otpNote(items));
+    }
+
+    /** Android 15+ hides detected one-time codes from notification listeners (Standard mode reads notifications through one). */
+    String otpNote(List<Map<String, Object>> items) {
+        if (dev.adbReady() || Build.VERSION.SDK_INT < 35) return "";
+        for (Map<String, Object> n : items) {
+            String blob = n.get("title") + " " + n.get("text") + " " + n.get("big_text");
+            if (blob.toLowerCase(Locale.ROOT).contains("content hidden"))
+                return "\n(Android hides one-time codes from Thumbwire's notification list. To read a code, open the message in its app.)";
+        }
+        return "";
     }
 
     static long t(Map<String, Object> n) {
@@ -698,6 +823,7 @@ public final class Tools {
 
     JSONObject media(JSONObject a) throws Exception {
         String action = a.getString("action");
+        if (!dev.adbReady()) return mediaStandard(a, action);
         if (action.equals("status")) {
             List<String> out = new ArrayList<>();
             for (Map<String, String> m : Parse.mediaSessions(dev.out("dumpsys media_session"))) {
@@ -739,6 +865,38 @@ public final class Tools {
         return ok("Sent " + action + ".");
     }
 
+    JSONObject mediaStandard(JSONObject a, String action) throws Exception {
+        if (action.equals("status")) {
+            List<String> out = playing();
+            return ok(out.isEmpty() ? "Nothing is playing." : String.join("\n", out));
+        }
+        if (action.equals("play_search")) {
+            String q = str(a, "query");
+            if (q == null) return fail("Give query.");
+            String pkg = null;
+            if (str(a, "app") != null) {
+                List<String[]> m = dev.matchApp(a.getString("app"));
+                if (!m.isEmpty()) pkg = m.get(0)[0];
+            }
+            dev.ensureReady(false);
+            dev.startActivity(new JSONObject().put("action", "android.media.action.MEDIA_PLAY_FROM_SEARCH").put("package", pkg)
+                    .put("extras", new JSONObject().put("query", q).put("android.intent.extra.focus", "vnd.android.cursor.item/*")));
+            return ok("Asked " + (pkg == null ? "the default player" : pkg) + " to play '" + q + "'.", observe(2500, "", null));
+        }
+        int code;
+        switch (action) {
+            case "play": code = KeyEvent.KEYCODE_MEDIA_PLAY; break;
+            case "pause": code = KeyEvent.KEYCODE_MEDIA_PAUSE; break;
+            case "toggle": code = KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE; break;
+            case "next": code = KeyEvent.KEYCODE_MEDIA_NEXT; break;
+            case "previous": code = KeyEvent.KEYCODE_MEDIA_PREVIOUS; break;
+            default: code = KeyEvent.KEYCODE_MEDIA_STOP;
+        }
+        dev.mediaKey(code);
+        Device.sleep(800);
+        return ok("Sent " + action + ".");
+    }
+
     // ------------------------------------------------------------------ files
 
     static final String[] IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".heic", ".heif"};
@@ -754,6 +912,7 @@ public final class Tools {
     JSONObject files(JSONObject a) throws Exception {
         String action = a.getString("action");
         int limit = Math.max(1, Math.min(a.optInt("limit", 40), 500));
+        if (!dev.adbReady() && (!dev.powerMode() || Environment.isExternalStorageManager())) return filesStandard(a, action, limit);
         if (action.equals("recent")) {
             String[] dirs = str(a, "path") != null ? new String[]{a.getString("path")}
                     : new String[]{"/sdcard/DCIM/Camera", "/sdcard/Pictures/Screenshots", "/sdcard/DCIM/Screenshots", "/sdcard/Download", "/sdcard/Pictures", "/sdcard/Movies"};
@@ -791,25 +950,10 @@ public final class Tools {
                 for (String ext : IMAGE_EXT) {
                     if (lower.endsWith(ext)) {
                         if (size > 40L * 1024 * 1024) return fail("Image is too large to view (over 40 MB).");
-                        byte[] img = dev.adb.exec("cat " + Sh.q(p), 120000);
-                        android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
-                        o.inJustDecodeBounds = true;
-                        android.graphics.BitmapFactory.decodeByteArray(img, 0, img.length, o);
-                        int sample = 1;
-                        while (Math.max(o.outWidth, o.outHeight) / (sample * 2) >= 1280) sample *= 2;
-                        o = new android.graphics.BitmapFactory.Options();
-                        o.inSampleSize = sample;
-                        android.graphics.Bitmap bm = android.graphics.BitmapFactory.decodeByteArray(img, 0, img.length, o);
-                        if (bm == null) return fail("Can't decode this image here.");
-                        float sc = Math.min(1f, 1280f / Math.max(bm.getWidth(), bm.getHeight()));
-                        if (sc < 1f) bm = android.graphics.Bitmap.createScaledBitmap(bm, Math.round(bm.getWidth() * sc), Math.round(bm.getHeight() * sc), true);
-                        ByteArrayOutputStream jo = new ByteArrayOutputStream();
-                        bm.compress(android.graphics.Bitmap.CompressFormat.JPEG, 75, jo);
-                        return ok(p + " (" + size + " bytes, shown at " + bm.getWidth() + "x" + bm.getHeight() + ")",
-                                new JSONObject().put("type", "image").put("data", Device.b64(jo.toByteArray())).put("mimeType", "image/jpeg"));
+                        return imageResult(dev.exec("cat " + Sh.q(p), 120000), p, size);
                     }
                 }
-                byte[] data = dev.adb.exec("head -c 200000 " + Sh.q(p), 60000);
+                byte[] data = dev.exec("head -c 200000 " + Sh.q(p), 60000);
                 for (int i = 0; i < Math.min(4096, data.length); i++) if (data[i] == 0) return ok(p + " is a binary file (" + size + " bytes); it can't be shown as text.");
                 return ok(new String(data, StandardCharsets.UTF_8) + (size > 200000 ? "\n…(first 200000 of " + size + " bytes)" : ""));
             }
@@ -820,7 +964,7 @@ public final class Tools {
                 boolean exists = dev.out("[ -e " + Sh.q(p) + " ] && echo yes").trim().equals("yes");
                 if (exists && !bool(a, "overwrite", false)) return fail(p + " already exists. Pass overwrite=true to replace it (check with the user).");
                 byte[] b = text.getBytes(StandardCharsets.UTF_8);
-                dev.adb.execWithInput("sh -c " + Sh.q("cat > " + Sh.q(p)), b, 60000);
+                dev.execWithInput("sh -c " + Sh.q("cat > " + Sh.q(p)), b, 60000);
                 return ok("Wrote " + b.length + " bytes to " + p + ".");
             }
             case "delete": {
@@ -834,6 +978,159 @@ public final class Tools {
         }
     }
 
+    static boolean isImage(String p) {
+        String lower = p.toLowerCase(Locale.ROOT);
+        for (String ext : IMAGE_EXT) if (lower.endsWith(ext)) return true;
+        return false;
+    }
+
+    static JSONObject imageResult(byte[] img, String p, long size) throws JSONException {
+        android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeByteArray(img, 0, img.length, o);
+        int sample = 1;
+        while (Math.max(o.outWidth, o.outHeight) / (sample * 2) >= 1280) sample *= 2;
+        o = new android.graphics.BitmapFactory.Options();
+        o.inSampleSize = sample;
+        android.graphics.Bitmap bm = android.graphics.BitmapFactory.decodeByteArray(img, 0, img.length, o);
+        if (bm == null) return fail("Can't decode this image here.");
+        float sc = Math.min(1f, 1280f / Math.max(bm.getWidth(), bm.getHeight()));
+        if (sc < 1f) bm = android.graphics.Bitmap.createScaledBitmap(bm, Math.round(bm.getWidth() * sc), Math.round(bm.getHeight() * sc), true);
+        ByteArrayOutputStream jo = new ByteArrayOutputStream();
+        bm.compress(android.graphics.Bitmap.CompressFormat.JPEG, 75, jo);
+        return ok(p + " (" + size + " bytes, shown at " + bm.getWidth() + "x" + bm.getHeight() + ")",
+                new JSONObject().put("type", "image").put("data", Device.b64(jo.toByteArray())).put("mimeType", "image/jpeg"));
+    }
+
+    static byte[] readHead(File f, int max) throws IOException {
+        try (FileInputStream in = new FileInputStream(f)) {
+            ByteArrayOutputStream o = new ByteArrayOutputStream();
+            byte[] b = new byte[65536];
+            int n;
+            while (o.size() < max && (n = in.read(b, 0, Math.min(b.length, max - o.size()))) > 0) o.write(b, 0, n);
+            return o.toByteArray();
+        }
+    }
+
+    static String globRegex(String glob) {
+        StringBuilder r = new StringBuilder("(?i)");
+        for (char c : glob.toCharArray()) {
+            if (c == '*') r.append(".*");
+            else if (c == '?') r.append('.');
+            else r.append(Pattern.quote(String.valueOf(c)));
+        }
+        return r.toString();
+    }
+
+    /** files without adb: shared storage only, through "All files access". */
+    JSONObject filesStandard(JSONObject a, String action, int limit) throws Exception {
+        if (!Environment.isExternalStorageManager())
+            return fail("Reading and writing files needs Thumbwire's 'All files access'. Ask the user to allow it: Settings › Apps › "
+                    + "Special app access › All files access › Thumbwire (or use Power mode).");
+        String root = Environment.getExternalStorageDirectory().getPath();
+        SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US);
+        if (action.equals("recent")) {
+            String[] dirs = str(a, "path") != null ? new String[]{a.getString("path")}
+                    : new String[]{"/sdcard/DCIM/Camera", "/sdcard/Pictures/Screenshots", "/sdcard/DCIM/Screenshots", "/sdcard/Download", "/sdcard/Pictures", "/sdcard/Movies"};
+            List<File> all = new ArrayList<>();
+            for (String d : dirs) {
+                File[] kids = new File(shared(safePath(d), root)).listFiles();
+                if (kids != null) for (File k : kids) if (k.isFile()) all.add(k);
+            }
+            all.sort((x, y) -> Long.compare(y.lastModified(), x.lastModified()));
+            if (all.isEmpty()) return ok("No files found in the usual folders.");
+            StringBuilder s = new StringBuilder("Newest first (date, path, size):\n");
+            for (File k : all.subList(0, Math.min(limit, all.size())))
+                s.append(f.format(new Date(k.lastModified()))).append("  ").append(k.getPath()).append("  ").append(k.length()).append("B\n");
+            return ok(s.toString());
+        }
+        if (str(a, "path") == null && !action.equals("find")) return fail("Give path.");
+        String p = shared(str(a, "path") != null ? safePath(a.getString("path")) : "/sdcard", root);
+        File file = new File(p);
+        switch (action) {
+            case "list": {
+                File[] kids = file.listFiles();
+                if (kids == null) return fail(file.exists() ? p + " can't be listed." : p + " doesn't exist.");
+                java.util.Arrays.sort(kids, (x, y) -> x.getName().compareToIgnoreCase(y.getName()));
+                StringBuilder s = new StringBuilder(kids.length + " item(s) in " + p + ":\n");
+                for (int k = 0; k < Math.min(limit, kids.length); k++) {
+                    File c = kids[k];
+                    s.append(c.isDirectory() ? "d " : "- ").append(f.format(new Date(c.lastModified()))).append("  ")
+                            .append(c.isDirectory() ? "" : c.length() + "B  ").append(c.getName()).append(c.isDirectory() ? "/" : "").append('\n');
+                }
+                return ok(s.toString());
+            }
+            case "find": {
+                Pattern pat = Pattern.compile(globRegex(a.optString("pattern", "*")));
+                List<String> hits = new ArrayList<>();
+                java.util.ArrayDeque<File> todo = new java.util.ArrayDeque<>();
+                todo.add(file);
+                int seen = 0;
+                while (!todo.isEmpty() && hits.size() < limit && seen < 200000) {
+                    File[] kids = todo.poll().listFiles();
+                    if (kids == null) continue;
+                    for (File c : kids) {
+                        seen++;
+                        if (pat.matcher(c.getName()).matches()) hits.add(c.getPath() + (c.isDirectory() ? "/" : ""));
+                        if (c.isDirectory() && !c.getPath().endsWith("/Android/data") && !c.getPath().endsWith("/Android/obb")) todo.add(c);
+                    }
+                }
+                return ok(hits.isEmpty() ? "No matches." : String.join("\n", hits));
+            }
+            case "info":
+                if (!file.exists()) return fail(p + " doesn't exist.");
+                return ok(p + ": " + (file.isDirectory() ? "folder" : "file, " + file.length() + " bytes") + ", modified "
+                        + f.format(new Date(file.lastModified())) + (file.canWrite() ? "" : ", read-only"));
+            case "read": {
+                if (!file.isFile()) return fail("Can't read " + p + ": " + (file.exists() ? "it's a folder" : "it doesn't exist"));
+                long size = file.length();
+                if (isImage(p)) {
+                    if (size > 40L * 1024 * 1024) return fail("Image is too large to view (over 40 MB).");
+                    return imageResult(readHead(file, (int) size), p, size);
+                }
+                byte[] data = readHead(file, 200000);
+                for (int k = 0; k < Math.min(4096, data.length); k++) if (data[k] == 0) return ok(p + " is a binary file (" + size + " bytes); it can't be shown as text.");
+                return ok(new String(data, StandardCharsets.UTF_8) + (size > 200000 ? "\n…(first 200000 of " + size + " bytes)" : ""));
+            }
+            case "mkdir":
+                return file.isDirectory() || file.mkdirs() ? ok("created " + p) : fail("Couldn't create " + p + ".");
+            case "write": {
+                String text = str(a, "text");
+                if (text == null) return fail("Give text.");
+                if (file.exists() && !bool(a, "overwrite", false)) return fail(p + " already exists. Pass overwrite=true to replace it (check with the user).");
+                byte[] b = text.getBytes(StandardCharsets.UTF_8);
+                try (FileOutputStream o = new FileOutputStream(file)) {
+                    o.write(b);
+                }
+                return ok("Wrote " + b.length + " bytes to " + p + ".");
+            }
+            case "delete": {
+                if (!bool(a, "allow_risky", false)) return fail(Safety.refusal("destructive", "deletes " + p));
+                String norm = p.replaceAll("/+$", "");
+                if (norm.equals(root) || norm.equals(root + "/DCIM") || norm.equals(root + "/Download") || norm.isEmpty())
+                    return fail("Refusing to delete a top-level folder.");
+                if (!file.exists()) return fail(p + " doesn't exist.");
+                return deleteTree(file) ? ok("deleted " + p) : fail("Couldn't delete everything in " + p + ".");
+            }
+            default: return fail("unknown action " + action);
+        }
+    }
+
+    /** Maps /sdcard/... to shared storage; anything else needs Power mode. */
+    static String shared(String p, String root) throws Device.NeedsPower {
+        if (p.equals("/sdcard") || p.startsWith("/sdcard/")) return root + p.substring(7);
+        if (p.equals(root) || p.startsWith(root + "/")) return p;
+        if (p.startsWith("/storage/self/primary")) return root + p.substring(21);
+        throw new Device.NeedsPower("Reaching files outside shared storage (" + p + ")");
+    }
+
+    static boolean deleteTree(File f) {
+        File[] kids = f.isDirectory() ? f.listFiles() : null;
+        boolean ok = true;
+        if (kids != null) for (File k : kids) ok &= deleteTree(k);
+        return f.delete() && ok;
+    }
+
     // ------------------------------------------------------------------ personal data
 
     static String local(String ms) {
@@ -844,7 +1141,42 @@ public final class Tools {
         }
     }
 
+    static String permFor(String uri) {
+        if (uri.startsWith("content://com.android.contacts")) return android.Manifest.permission.READ_CONTACTS;
+        if (uri.startsWith("content://call_log")) return android.Manifest.permission.READ_CALL_LOG;
+        if (uri.startsWith("content://sms")) return android.Manifest.permission.READ_SMS;
+        if (uri.startsWith("content://com.android.calendar")) return android.Manifest.permission.READ_CALENDAR;
+        return null;
+    }
+
     List<Map<String, String>> query(String uri, String[] cols, String where, String sort) throws Exception {
+        String perm = permFor(uri);
+        boolean granted = perm == null || ctx.checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED;
+        if (!dev.adbReady() && !(dev.powerMode() && !granted)) {
+            if (!granted) {
+                dev.askPermission(perm);
+                String what = perm.endsWith("CONTACTS") ? "contacts" : perm.endsWith("CALL_LOG") ? "the call log"
+                        : perm.endsWith("SMS") ? "text messages" : "the calendar";
+                throw new Bad("Thumbwire needs the user's permission to read " + what + ". Android is asking on the phone now: ask the "
+                        + "user to tap Allow, then try again. (If Android says it's a restricted setting, the user first allows "
+                        + "restricted settings for Thumbwire in its App info.)");
+            }
+            List<Map<String, String>> rows = new ArrayList<>();
+            try (Cursor c = ctx.getContentResolver().query(Uri.parse(uri), cols, where, null, sort)) {
+                if (c == null) throw new Bad("Android returned nothing for " + uri + ".");
+                while (c.moveToNext()) {
+                    Map<String, String> row = new HashMap<>();
+                    for (String col : cols) {
+                        int k = c.getColumnIndex(col);
+                        if (k >= 0 && !c.isNull(k)) row.put(col, c.getString(k));
+                    }
+                    rows.add(row);
+                }
+            } catch (SecurityException e) {
+                throw new Bad("Android didn't allow reading this: " + e.getMessage());
+            }
+            return rows;
+        }
         AdbConnection.ShellResult r = dev.sh(Sh.contentQuery(uri, cols, where, sort), 30000);
         String t = r.text();
         if (t.contains("Permission Denial") || t.contains("SecurityException"))
@@ -948,8 +1280,13 @@ public final class Tools {
         }
         // Reading: Android 10+ allows it only to the app in front, so show an invisible activity for a moment.
         long token = ClipReader.begin();
-        AdbConnection.ShellResult r = dev.sh("am start -n " + ctx.getPackageName() + "/.ClipActivity -f 0x10010000", 15000);
-        if (r.code != 0 || r.text().contains("Error")) return fail("Could not read the clipboard: " + r.text().trim());
+        if (dev.adbReady()) {
+            AdbConnection.ShellResult r = dev.sh("am start -n " + ctx.getPackageName() + "/.ClipActivity -f 0x10010000", 15000);
+            if (r.code != 0 || r.text().contains("Error")) return fail("Could not read the clipboard: " + r.text().trim());
+        } else {
+            if (!dev.useCompanion()) return fail("Reading the clipboard needs Thumbwire's accessibility service. " + A11yRouter.OFF);
+            dev.startOwn(ClipActivity.class, false);
+        }
         try {
             String text = ClipReader.await(token, 6000);
             if (text.isEmpty()) return ok("The clipboard is empty (or holds something that is not text).");

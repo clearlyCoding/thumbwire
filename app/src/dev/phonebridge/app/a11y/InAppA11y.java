@@ -25,6 +25,27 @@ public final class InAppA11y implements A11yApi {
         return NotifListener.instance != null;
     }
 
+    /** Runs r (on the main thread; keep it short) whenever a notification is posted, updated or removed. */
+    public static void setNotificationHook(Runnable r) {
+        NotifListener.hook = r;
+    }
+
+    /** The listener's component, which MediaSessionManager.getActiveSessions() asks for. */
+    public static android.content.ComponentName listenerComponent(android.content.Context c) {
+        return new android.content.ComponentName(c, NotifListener.class);
+    }
+
+    /**
+     * Do Not Disturb through the notification listener (allowed for an enabled listener, no
+     * separate Do Not Disturb access needed). Returns false when notification access is off.
+     */
+    public static boolean requestInterruptionFilter(int filter) {
+        NotifListener l = NotifListener.instance;
+        if (l == null) return false;
+        l.requestInterruptionFilter(filter);
+        return true;
+    }
+
     @Override
     public JSONObject req(String method, String path, JSONObject body, int timeoutMs) throws IOException {
         Raw r = raw(method, path, body, timeoutMs);
@@ -38,7 +59,8 @@ public final class InAppA11y implements A11yApi {
     @Override
     public Raw raw(String method, String path, JSONObject body, int timeoutMs) throws IOException {
         ThumbwireA11yService svc = ThumbwireA11yService.instance;
-        if (svc == null) throw new IOException("Thumbwire's accessibility service is off. Turn it on in Settings > Accessibility.");
+        boolean notif = path.startsWith("/notification") && NotifListener.instance != null;
+        if (svc == null && !notif) throw new IOException(dev.phonebridge.app.bridge.A11yRouter.OFF);
         Call.Response resp;
         try {
             resp = new Api(svc).dispatch(new Call.Request(method, path,
@@ -66,5 +88,10 @@ public final class InAppA11y implements A11yApi {
 
     @Override
     public void forget() {
+    }
+
+    @Override
+    public boolean notificationsAvailable() {
+        return NotifListener.instance != null;
     }
 }

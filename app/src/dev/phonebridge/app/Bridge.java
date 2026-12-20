@@ -67,6 +67,30 @@ public final class Bridge {
         this.audit = new Audit(ctx.getFilesDir());
         this.tools = new Tools(ctx, dev, notifs, audit);
         adb.setListener((s, m) -> changed());
+        InAppA11y.setNotificationHook(this::notificationsChanged);
+    }
+
+    private final java.util.concurrent.ScheduledExecutorService bg = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "notif-poll");
+        t.setDaemon(true);
+        return t;
+    });
+    private final AtomicBoolean pollQueued = new AtomicBoolean();
+
+    /**
+     * A notification was posted or removed: refresh the history a moment later (coalesced), so
+     * short-lived notifications are recorded. Power mode keeps 1.0's 30-second polling over adb.
+     */
+    void notificationsChanged() {
+        if (dev.adbReady() || !pollQueued.compareAndSet(false, true)) return;
+        bg.schedule(() -> {
+            pollQueued.set(false);
+            try {
+                notifs.poll();
+            } catch (Exception e) {
+                Log.d(TAG, "notification poll: " + e);
+            }
+        }, 2000, java.util.concurrent.TimeUnit.MILLISECONDS);
     }
 
     public void setOnChange(Runnable r) { onChange = r; }
@@ -188,6 +212,8 @@ public final class Bridge {
                     if (adb.state() == AdbManager.State.CONNECTED) {
                         notifs.poll();
                         ensureCompanion(false);
+                    } else if (a11y.notificationsAvailable()) {
+                        notifs.poll();
                     }
                 } catch (Exception e) {
                     Log.d(TAG, "watch: " + e);

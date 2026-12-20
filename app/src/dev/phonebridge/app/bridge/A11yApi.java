@@ -21,6 +21,14 @@ public interface A11yApi {
     /** Drop any cached "available" answer, e.g. after a failure. */
     void forget();
 
+    /** Notification calls (/notifications, /notification) can be served. */
+    default boolean notificationsAvailable() { return available(); }
+
+    /** A notification call; Thumbwire's own listener answers these even while its accessibility service is off. */
+    default JSONObject notif(String method, String path, JSONObject body, int timeoutMs) throws IOException {
+        return req(method, path, body, timeoutMs);
+    }
+
     final class Raw {
         public byte[] body;
         public Map<String, List<String>> headers;

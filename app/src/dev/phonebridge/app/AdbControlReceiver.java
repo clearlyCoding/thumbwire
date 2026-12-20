@@ -9,6 +9,7 @@ import android.content.Intent;
  * the adb shell, can reach it):
  *   am broadcast -n dev.phonebridge.app/.AdbControlReceiver -a dev.phonebridge.PAIR --es code 123456
  *   am broadcast -n dev.phonebridge.app/.AdbControlReceiver -a dev.phonebridge.LOCAL_URL
+ *   am broadcast -n dev.phonebridge.app/.AdbControlReceiver -a dev.phonebridge.START   (tests: start without pairing, Standard mode)
  */
 public class AdbControlReceiver extends BroadcastReceiver {
     @Override
@@ -24,6 +25,11 @@ public class AdbControlReceiver extends BroadcastReceiver {
                     setResultData("pairing started");
                     break;
                 }
+                case "dev.phonebridge.START":
+                    b.prefs.edit().putBoolean("setup_done", true).apply();
+                    BridgeService.start(c, BridgeService.ACTION_START);
+                    setResultData("starting");
+                    break;
                 case "dev.phonebridge.LOCAL_URL":
                     setResultData(b.localUrl());
                     break;

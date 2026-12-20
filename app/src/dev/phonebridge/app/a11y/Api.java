@@ -12,6 +12,7 @@ import android.net.Uri;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.graphics.Path;
 import android.graphics.Point;
 import android.graphics.Rect;
 import android.os.Build;
@@ -26,6 +27,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -46,7 +48,10 @@ class Api {
         JSONObject body = r.body.length > 0 ? new JSONObject(new String(r.body, StandardCharsets.UTF_8)) : new JSONObject();
         switch (route) {
             case "GET /ping": return ok(ping());
+            case "GET /state": return ok(state());
             case "GET /tree": return ok(tree());
+            case "POST /key": return ok(key(body));
+            case "POST /unlock_pin": return ok(unlockPin(body));
             case "POST /action": return ok(nodeAction(body));
             case "POST /type": return ok(type(body));
             case "POST /gesture": return ok(gesture(body));
@@ -84,6 +89,281 @@ class Api {
         return new JSONObject().put("ok", true).put("version", VERSION).put("accessibility", true)
                 .put("listener", NotifListener.instance != null).put("sdk", Build.VERSION.SDK_INT)
                 .put("size", new JSONArray().put(p.x).put(p.y));
+    }
+
+    // ------------------------------------------------------------------ state
+
+    /**
+     * What's in front, cheaply: the foreground app (the top application window, preferring the
+     * active or focused one), the active window's title, a system window (shade, lock screen,
+     * dialog) if one has focus, and whether the keyboard is showing.
+     */
+    private JSONObject state() throws JSONException {
+        AccessibilityWindowInfo app = null, active = null;
+        boolean keyboard = false;
+        for (AccessibilityWindowInfo w : svc.getWindows()) {
+            int t = w.getType();
+            boolean act = w.isActive() || w.isFocused();
+            if (t == AccessibilityWindowInfo.TYPE_INPUT_METHOD) keyboard = true;
+            if (act && (active == null || w.getLayer() > active.getLayer())) active = w;
+            if (t == AccessibilityWindowInfo.TYPE_APPLICATION) {
+                boolean appAct = app != null && (app.isActive() || app.isFocused());
+                if (app == null || (act && !appAct) || (act == appAct && w.getLayer() > app.getLayer())) app = w;
+            }
+        }
+        JSONObject o = new JSONObject().put("ok", true).put("keyboard", keyboard);
+        String pkg = windowPackage(app);
+        if (pkg == null) {
+            AccessibilityNodeInfo r = svc.getRootInActiveWindow();
+            if (r != null && r.getPackageName() != null) pkg = r.getPackageName().toString();
+        }
+        if (pkg != null) o.put("package", pkg);
+        if (active != null) {
+            int t = active.getType();
+            o.put("type", ThumbwireA11yService.windowType(t));
+            if (active.getTitle() != null) o.put("window", active.getTitle().toString());
+            if (t != AccessibilityWindowInfo.TYPE_APPLICATION && t != AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+                String title = active.getTitle() != null ? active.getTitle().toString() : windowPackage(active);
+                o.put("system_window", title == null ? "system window" : title);
+            }
+        }
+        return o;
+    }
+
+    private static String windowPackage(AccessibilityWindowInfo w) {
+        if (w == null) return null;
+        AccessibilityNodeInfo r = w.getRoot();
+        return r == null || r.getPackageName() == null ? null : r.getPackageName().toString();
+    }
+
+    // ------------------------------------------------------------------ keys (Standard mode)
+
+    /**
+     * Keys Standard mode presses without adb: global actions (back, home, recents, the shade, lock,
+     * power menu, screenshot) and editing keys on the focused text field. Anything else answers
+     * unsupported=true, and the app reports that the key needs Power mode.
+     */
+    private JSONObject key(JSONObject b) throws Exception {
+        String k = b.getString("key");
+        int times = Math.max(1, Math.min(b.optInt("times", 1), 50));
+        int global = -1;
+        switch (k) {
+            case "back": global = AccessibilityService.GLOBAL_ACTION_BACK; break;
+            case "home": global = AccessibilityService.GLOBAL_ACTION_HOME; break;
+            case "recents": case "app_switch": global = AccessibilityService.GLOBAL_ACTION_RECENTS; break;
+            case "notifications": global = AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS; break;
+            case "quick_settings": global = AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS; break;
+            case "collapse":
+                global = Build.VERSION.SDK_INT >= 31 ? AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE
+                        : AccessibilityService.GLOBAL_ACTION_BACK;
+                break;
+            case "lock": case "sleep": global = AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN; break;
+            case "power_menu": global = AccessibilityService.GLOBAL_ACTION_POWER_DIALOG; break;
+            case "screenshot": global = AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT; break;
+            default: break;
+        }
+        if (global >= 0) {
+            for (int i = 0; i < times; i++) {
+                if (!svc.performGlobalAction(global)) {
+                    // System UI offers "dismiss the shade" only while the shade is open.
+                    if (k.equals("collapse")) return new JSONObject().put("ok", true).put("note", "the shade wasn't open");
+                    return new JSONObject().put("ok", false).put("error", "Android refused the " + k + " action");
+                }
+                if (i < times - 1) Thread.sleep(300);
+            }
+            return new JSONObject().put("ok", true);
+        }
+        switch (k) {
+            case "enter": case "delete": case "backspace": case "forward_delete": case "copy": case "paste": case "cut":
+            case "select_all": case "move_home": case "move_end": case "left": case "right": case "space":
+                break;
+            default:
+                return new JSONObject().put("ok", false).put("unsupported", true);
+        }
+        AccessibilityNodeInfo n = focusedInput();
+        if (n == null) return new JSONObject().put("ok", false).put("error", "no text field is focused (tap one first)");
+        if (n.isPassword() && !k.equals("enter") && !k.equals("paste"))
+            return new JSONObject().put("ok", false).put("error", "a password field can't be edited key by key here; type the whole value with type_text");
+        for (int i = 0; i < times; i++) {
+            if (!editKey(n, k)) return new JSONObject().put("ok", false).put("error", "the field refused " + k);
+        }
+        return new JSONObject().put("ok", true);
+    }
+
+    private static boolean editKey(AccessibilityNodeInfo n, String k) {
+        n.refresh();
+        CharSequence cs = n.getText();
+        String t = cs == null || isPlaceholder(n, cs, false) ? "" : cs.toString();
+        int s = n.getTextSelectionStart(), e = n.getTextSelectionEnd();
+        if (s < 0 || s > t.length()) s = t.length();
+        if (e < s || e > t.length()) e = s;
+        java.text.BreakIterator bi = java.text.BreakIterator.getCharacterInstance();
+        bi.setText(t);
+        switch (k) {
+            case "enter": return n.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
+            case "copy": return n.performAction(AccessibilityNodeInfo.ACTION_COPY);
+            case "paste": return n.performAction(AccessibilityNodeInfo.ACTION_PASTE);
+            case "cut": return n.performAction(AccessibilityNodeInfo.ACTION_CUT);
+            case "select_all": return select(n, 0, t.length());
+            case "move_home": return select(n, 0, 0);
+            case "move_end": return select(n, t.length(), t.length());
+            case "left": {
+                int c = s != e ? s : (s == 0 ? 0 : Math.max(0, bi.preceding(s)));
+                return select(n, c, c);
+            }
+            case "right": {
+                int c = s != e ? e : (e >= t.length() ? t.length() : bi.following(e));
+                return select(n, c, c);
+            }
+            case "space": return replaceRange(n, t, s, e, " ");
+            case "delete": case "backspace":
+                if (s != e) return replaceRange(n, t, s, e, "");
+                return s == 0 || replaceRange(n, t, Math.max(0, bi.preceding(s)), s, "");
+            case "forward_delete":
+                if (s != e) return replaceRange(n, t, s, e, "");
+                return e >= t.length() || replaceRange(n, t, e, bi.following(e), "");
+            default: return false;
+        }
+    }
+
+    private static boolean replaceRange(AccessibilityNodeInfo n, String t, int s, int e, String with) {
+        String next = t.substring(0, s) + with + t.substring(e);
+        if (!n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, ThumbwireA11yService.textArgs(next))) return false;
+        int c = s + with.length();
+        select(n, c, c);
+        return true;
+    }
+
+    // ------------------------------------------------------------------ unlock (Standard mode, best effort)
+
+    /**
+     * Enters a PIN or password on the lock screen's bouncer: taps the keypad keys for a PIN (each
+     * carries its digit as text or description), or sets the password field's text, then presses
+     * Enter if there is such a key. The caller checks afterwards whether the phone unlocked.
+     */
+    private List<AccessibilityNodeInfo> lockScreenNodes() {
+        List<AccessibilityNodeInfo> nodes = new ArrayList<>();
+        for (AccessibilityWindowInfo w : svc.getWindows()) {
+            String pkg = windowPackage(w);
+            if ("com.android.systemui".equals(pkg)) collect(w.getRoot(), nodes, 0);
+        }
+        if (nodes.isEmpty()) collect(svc.getRootInActiveWindow(), nodes, 0);
+        return nodes;
+    }
+
+    private static boolean pinScreen(List<AccessibilityNodeInfo> nodes) {
+        if (digitKey(nodes, '1') != null && digitKey(nodes, '0') != null) return true;
+        for (AccessibilityNodeInfo n : nodes) if (n.isEditable() && n.isPassword()) return true;
+        return false;
+    }
+
+    /**
+     * Brings up the lock screen's PIN or password screen: taps the lock icon where there is one
+     * (Pixel and AOSP open it that way), otherwise swipes up (Samsung and older Pixels).
+     */
+    private List<AccessibilityNodeInfo> showPinScreen() throws Exception {
+        List<AccessibilityNodeInfo> nodes = lockScreenNodes();
+        if (pinScreen(nodes)) return nodes;
+        // Right after waking, the lock icon can take a moment to accept clicks: try a few times.
+        for (int attempt = 0; attempt < 3; attempt++) {
+            AccessibilityNodeInfo icon = null;
+            for (AccessibilityNodeInfo n : nodes) {
+                String id = n.getViewIdResourceName() == null ? "" : n.getViewIdResourceName();
+                if (n.isVisibleToUser() && (id.endsWith("device_entry_icon_view") || id.endsWith("lock_icon_view") || id.endsWith("lock_icon"))) {
+                    icon = n;
+                    break;
+                }
+            }
+            if (icon == null) break;
+            clickable(icon).performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            for (int i = 0; i < 8; i++) {
+                Thread.sleep(250);
+                nodes = lockScreenNodes();
+                if (pinScreen(nodes)) return nodes;
+            }
+        }
+        Point p = svc.displaySize();
+        Path path = new Path();
+        path.moveTo(p.x / 2f, p.y * 0.85f);
+        path.lineTo(p.x / 2f, p.y * 0.3f);
+        svc.runGesture(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path, 0, 300)).build(), 4000);
+        for (int i = 0; i < 8; i++) {
+            Thread.sleep(250);
+            nodes = lockScreenNodes();
+            if (pinScreen(nodes)) return nodes;
+        }
+        return nodes;
+    }
+
+    private JSONObject unlockPin(JSONObject b) throws Exception {
+        String pin = b.getString("pin");
+        List<AccessibilityNodeInfo> nodes = showPinScreen();
+        AccessibilityNodeInfo field = null;
+        for (AccessibilityNodeInfo n : nodes) if (n.isEditable() && n.isPassword()) { field = n; break; }
+        int pressed = 0;
+        String via;
+        if (pin.matches("\\d+") && digitKey(nodes, pin.charAt(0)) != null) {
+            for (char c : pin.toCharArray()) {
+                AccessibilityNodeInfo key = digitKey(nodes, c);
+                if (key == null || !key.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                    return new JSONObject().put("ok", false).put("error", "couldn't press keypad key " + (pressed + 1) + " of " + pin.length());
+                pressed++;
+                Thread.sleep(150);
+            }
+            via = "keypad";
+        } else if (field != null) {
+            if (!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, ThumbwireA11yService.textArgs(pin)))
+                return new JSONObject().put("ok", false).put("error", "the password field refused the text");
+            via = "password field";
+        } else {
+            return new JSONObject().put("ok", false).put("error", "no PIN keypad or password field on screen");
+        }
+        Thread.sleep(250);
+        AccessibilityNodeInfo enter = enterKey(nodes);
+        boolean entered = false;
+        if (enter != null) entered = enter.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        else if (field != null) entered = field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
+        return new JSONObject().put("ok", true).put("via", via).put("enter", entered);
+    }
+
+    private static void collect(AccessibilityNodeInfo n, List<AccessibilityNodeInfo> out, int depth) {
+        if (n == null || depth > 40 || out.size() > 3000) return;
+        out.add(n);
+        for (int i = 0; i < n.getChildCount(); i++) collect(n.getChild(i), out, depth + 1);
+    }
+
+    private static final java.util.regex.Pattern KEY_WITH_LETTERS = java.util.regex.Pattern.compile("^(\\d)[\\s,]+[A-Za-z+]{1,5}$");
+
+    private static AccessibilityNodeInfo digitKey(List<AccessibilityNodeInfo> nodes, char d) {
+        String ds = String.valueOf(d);
+        for (AccessibilityNodeInfo n : nodes) {
+            if (!n.isVisibleToUser()) continue;
+            for (CharSequence cs : new CharSequence[]{n.getText(), n.getContentDescription()}) {
+                if (cs == null) continue;
+                String t = cs.toString().trim();
+                java.util.regex.Matcher m = KEY_WITH_LETTERS.matcher(t);
+                if (t.equals(ds) || (m.matches() && m.group(1).equals(ds))) {
+                    AccessibilityNodeInfo c = clickable(n);
+                    if (c.isClickable()) return c;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static AccessibilityNodeInfo enterKey(List<AccessibilityNodeInfo> nodes) {
+        for (AccessibilityNodeInfo n : nodes) {
+            if (!n.isVisibleToUser()) continue;
+            String id = n.getViewIdResourceName() == null ? "" : n.getViewIdResourceName().toLowerCase(java.util.Locale.ROOT);
+            CharSequence lc = n.getContentDescription() != null ? n.getContentDescription() : n.getText();
+            String label = lc == null ? "" : lc.toString().trim().toLowerCase(java.util.Locale.ROOT);
+            if (id.endsWith("key_enter") || id.endsWith(":id/enter") || id.contains("ok_button")
+                    || label.equals("enter") || label.equals("ok") || label.equals("done")) {
+                AccessibilityNodeInfo c = clickable(n);
+                if (c.isClickable()) return c;
+            }
+        }
+        return null;
     }
 
     // ------------------------------------------------------------------ tree
@@ -377,83 +657,12 @@ class Api {
 
     // ------------------------------------------------------------------ intents
 
-    /** Start an activity with this app's permissions (fallback when the adb shell lacks one). */
+    /** Start an activity with this app's permissions (Standard mode, or when the adb shell lacks one). */
     private JSONObject startIntent(JSONObject b) throws Exception {
-        Intent i = new Intent();
-        if (b.has("action") && !b.isNull("action")) i.setAction(b.getString("action"));
-        String data = b.has("data") && !b.isNull("data") ? b.getString("data") : null;
-        String type = b.has("mime_type") && !b.isNull("mime_type") ? b.getString("mime_type") : null;
-        if (data != null && type != null) i.setDataAndType(Uri.parse(data), type);
-        else if (data != null) i.setData(Uri.parse(data));
-        else if (type != null) i.setType(type);
-        if (b.has("category") && !b.isNull("category")) i.addCategory(b.getString("category"));
-        if (b.has("component") && !b.isNull("component")) {
-            ComponentName cn = ComponentName.unflattenFromString(b.getString("component"));
-            if (cn != null) i.setComponent(cn);
-        } else if (b.has("package") && !b.isNull("package")) {
-            i.setPackage(b.getString("package"));
-        }
-        JSONObject ex = b.optJSONObject("extras");
-        if (ex != null) {
-            JSONArray names = ex.names();
-            for (int k = 0; names != null && k < names.length(); k++) {
-                String key = names.getString(k);
-                putExtra(i, key, ex.get(key));
-            }
-        }
+        Intent i = dev.phonebridge.app.bridge.Intents.build(b);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         svc.startActivity(i);
         return new JSONObject().put("ok", true);
-    }
-
-    private static void putExtra(Intent i, String key, Object v) throws JSONException {
-        if (v instanceof JSONObject && ((JSONObject) v).has("type")) {
-            JSONObject t = (JSONObject) v;
-            String type = t.getString("type");
-            Object val = t.opt("value");
-            switch (type) {
-                case "string": i.putExtra(key, String.valueOf(val)); return;
-                case "int": i.putExtra(key, t.getInt("value")); return;
-                case "long": i.putExtra(key, t.getLong("value")); return;
-                case "float": i.putExtra(key, (float) t.getDouble("value")); return;
-                case "bool": i.putExtra(key, t.getBoolean("value")); return;
-                case "uri": i.putExtra(key, Uri.parse(String.valueOf(val))); return;
-                case "int_list": {
-                    JSONArray a = t.getJSONArray("value");
-                    java.util.ArrayList<Integer> l = new java.util.ArrayList<>();
-                    for (int k = 0; k < a.length(); k++) l.add(a.getInt(k));
-                    i.putIntegerArrayListExtra(key, l);
-                    return;
-                }
-                case "string_array": {
-                    JSONArray a = t.getJSONArray("value");
-                    String[] arr = new String[a.length()];
-                    for (int k = 0; k < a.length(); k++) arr[k] = a.getString(k);
-                    i.putExtra(key, arr);
-                    return;
-                }
-                default: i.putExtra(key, String.valueOf(val)); return;
-            }
-        }
-        if (v instanceof Boolean) i.putExtra(key, (Boolean) v);
-        else if (v instanceof Integer) i.putExtra(key, (Integer) v);
-        else if (v instanceof Long) i.putExtra(key, (Long) v);
-        else if (v instanceof Double) i.putExtra(key, ((Double) v).floatValue());
-        else if (v instanceof JSONArray) {
-            JSONArray a = (JSONArray) v;
-            boolean ints = a.length() > 0;
-            for (int k = 0; k < a.length(); k++) if (!(a.get(k) instanceof Integer)) ints = false;
-            if (ints) {
-                java.util.ArrayList<Integer> l = new java.util.ArrayList<>();
-                for (int k = 0; k < a.length(); k++) l.add(a.getInt(k));
-                i.putIntegerArrayListExtra(key, l);
-            } else {
-                String[] arr = new String[a.length()];
-                for (int k = 0; k < a.length(); k++) arr[k] = a.getString(k);
-                i.putExtra(key, arr);
-            }
-        } else if (v == JSONObject.NULL) i.putExtra(key, (String) null);
-        else i.putExtra(key, String.valueOf(v));
     }
 
     // ------------------------------------------------------------------ apps
@@ -497,8 +706,17 @@ class Api {
                 o.put("key", sbn.getKey());
                 o.put("package", sbn.getPackageName());
                 o.put("post_time", sbn.getPostTime());
-                o.put("ongoing", sbn.isOngoing());
+                o.put("ongoing", (n.flags & (Notification.FLAG_ONGOING_EVENT | Notification.FLAG_FOREGROUND_SERVICE)) != 0);
                 o.put("clearable", sbn.isClearable());
+                o.put("group_summary", (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0);
+                if (n.category != null) o.put("category", n.category);
+                if (n.when > 0) o.put("when", n.when);
+                CharSequence[] lines = e.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
+                if (lines != null) {
+                    JSONArray la = new JSONArray();
+                    for (CharSequence line : lines) if (line != null) la.put(line.toString());
+                    o.put("lines", la);
+                }
                 o.put("title", cs(e, Notification.EXTRA_TITLE));
                 o.put("text", cs(e, Notification.EXTRA_TEXT));
                 o.put("big_text", cs(e, Notification.EXTRA_BIG_TEXT));
@@ -535,6 +753,10 @@ class Api {
         return new JSONObject().put("ok", true).put("notifications", arr);
     }
 
+    private android.content.Context ctx(NotifListener l) {
+        return svc != null ? svc : l;
+    }
+
     private static Bundle balOptions() {
         if (Build.VERSION.SDK_INT >= 34) {
             ActivityOptions opts = ActivityOptions.makeBasic();
@@ -558,15 +780,18 @@ class Api {
             case "dismiss":
                 l.cancelNotification(key);
                 return new JSONObject().put("ok", true);
+            case "snooze":
+                l.snoozeNotification(key, Math.max(1, b.optLong("minutes", 60)) * 60000L);
+                return new JSONObject().put("ok", true);
             case "open":
                 if (n.contentIntent == null) return new JSONObject().put("ok", false).put("error", "it has nothing to open");
-                n.contentIntent.send(svc, 0, null, null, null, null, balOptions());
+                n.contentIntent.send(ctx(l), 0, null, null, null, null, balOptions());
                 return new JSONObject().put("ok", true);
             case "press": {
                 int idx = b.optInt("index", -1);
                 if (n.actions == null || idx < 0 || idx >= n.actions.length)
                     return new JSONObject().put("ok", false).put("error", "no button with that index");
-                n.actions[idx].actionIntent.send(svc, 0, null, null, null, null, balOptions());
+                n.actions[idx].actionIntent.send(ctx(l), 0, null, null, null, null, balOptions());
                 return new JSONObject().put("ok", true).put("pressed", String.valueOf(n.actions[idx].title));
             }
             case "reply": {
@@ -579,7 +804,7 @@ class Api {
                         Bundle results = new Bundle();
                         for (RemoteInput ri : ris) results.putCharSequence(ri.getResultKey(), text);
                         RemoteInput.addResultsToIntent(ris, fill, results);
-                        a.actionIntent.send(svc, 0, fill, null, null, null, balOptions());
+                        a.actionIntent.send(ctx(l), 0, fill, null, null, null, balOptions());
                         return new JSONObject().put("ok", true).put("via", String.valueOf(a.title));
                     }
                 }

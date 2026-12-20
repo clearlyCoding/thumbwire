@@ -590,6 +590,11 @@ public final class AdbManager {
     public void monitor(java.util.concurrent.atomic.AtomicBoolean stop) {
         int failures = 0;
         while (!stop.get()) {
+            if (!isPaired()) {
+                // Standard mode: no Power mode to keep connected. Check again later in case the user turns it on.
+                for (long t = 0; t < 15000 && !stop.get(); t += 500) sleep(500);
+                continue;
+            }
             try {
                 ensure();
                 failures = 0;
