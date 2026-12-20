@@ -235,10 +235,9 @@ update an official install, so uninstall that first. To sign with your own key, 
 `KEYSTORE=… KEYSTORE_PASS=…` when you run `app/build.sh`.
 
 **Tested.** On a phone running Android 17: setup, pairing with adb's key check enforced, the
-Cloudflare tunnel, and the Claude connector by text and by voice. On emulators running Android
-11, 13 and 17: setup, pairing through the notification, the helper app and the tools. Two things
-aren't yet tested on a real phone: staying connected after leaving Wi-Fi, and switching Wireless
-debugging back on after a restart.
+Cloudflare tunnel, the Claude connector by text and by voice, staying connected on mobile data
+after leaving Wi-Fi, and reconnecting by itself after a restart. On emulators running Android 11,
+13 and 17: setup, pairing through the notification, the helper app and the tools.
 
 ## Licence
 
