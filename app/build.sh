@@ -11,8 +11,8 @@ cd "$(dirname "$0")"
 BT="$ANDROID_HOME/build-tools/${BUILD_TOOLS:-35.0.1}"
 JAR="$ANDROID_HOME/platforms/android-${PLATFORM:-35}/android.jar"
 ABIS="${ABIS:-arm64-v8a armeabi-v7a}"
-VERSION_CODE=3
-VERSION_NAME=1.0.0
+VERSION_CODE=4
+VERSION_NAME=1.1.0
 # Signing. Official releases: KEYSTORE=/path/to/release.keystore KEYSTORE_PASS=... (never commit it).
 # Without KEYSTORE you get a local development key (unofficial builds; they can't update an official install).
 KS="${KEYSTORE:-$HOME/.thumbwire/dev.keystore}"

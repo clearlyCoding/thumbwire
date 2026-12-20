@@ -13,7 +13,7 @@ remembered positions.
 - Read: chat rows show the last message; open the chat and scroll up for history.
 - Voice notes, calls: buttons "Voice message", "Voice call"/"Video call" in the chat header;
   calls are outward actions (confirm).
-- Reply from a notification (companion active): `notifications action=reply`.
+- Reply from a notification (needs Thumbwire's notification access): `notifications action=reply`.
 
 ## Google Messages / Samsung Messages (SMS, RCS)
 - Draft: `open_intent url="smsto:<number>" extras={"sms_body": "..."}` → tap Send (often
