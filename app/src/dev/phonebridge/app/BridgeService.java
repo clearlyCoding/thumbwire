@@ -67,6 +67,8 @@ public class BridgeService extends Service {
         } else {
             startForeground(Notify.ID_RUN, Notify.running(this, "Starting…"));
         }
+        if (ACTION_STOP.equals(action) || ACTION_START.equals(action))
+            b.prefs.edit().putBoolean("user_stopped", ACTION_STOP.equals(action)).apply();
         switch (action) {
             case ACTION_STOP:
                 b.stopAll();

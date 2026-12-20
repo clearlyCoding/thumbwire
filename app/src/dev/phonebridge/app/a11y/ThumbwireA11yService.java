@@ -68,6 +68,16 @@ public class ThumbwireA11yService extends AccessibilityService {
             Log.w(TAG, "torch callback", t);
         }
         Log.i(TAG, "accessibility service connected");
+        // Android reconnects this service after a reboot even where the phone maker delays or blocks
+        // boot broadcasts for sideloaded apps, so it also starts the bridge (unless the user stopped it).
+        try {
+            SharedPreferences p = getSharedPreferences("bridge", MODE_PRIVATE);
+            if (p.getBoolean("setup_done", false) && p.getBoolean("autostart", true) && !p.getBoolean("user_stopped", false)
+                    && dev.phonebridge.app.Bridge.peek() == null)
+                dev.phonebridge.app.BridgeService.start(this, dev.phonebridge.app.BridgeService.ACTION_START);
+        } catch (Exception e) {
+            Log.w(TAG, "start bridge: " + e);
+        }
     }
 
     // We subscribe to every event type (typeAllMask) on purpose: Android keeps the service's

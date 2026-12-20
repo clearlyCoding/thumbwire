@@ -8,13 +8,14 @@ import android.content.pm.PackageManager;
 import android.provider.Settings;
 import android.util.Log;
 
-/** After a reboot (or an app update): switch Wireless debugging back on and start the bridge. */
+/** After a reboot (or an app update): start the bridge, and in Power mode switch Wireless debugging back on. */
 public class BootReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent intent) {
         SharedPreferences p = c.getSharedPreferences("bridge", Context.MODE_PRIVATE);
         if (!p.getBoolean("setup_done", false) || !p.getBoolean("autostart", true)) return;
-        if (c.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == PackageManager.PERMISSION_GRANTED) {
+        boolean power = c.getSharedPreferences("adb", Context.MODE_PRIVATE).getBoolean("paired", false);
+        if (power && c.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == PackageManager.PERMISSION_GRANTED) {
             try {
                 // Android turns Wireless debugging off at boot; it comes back on by itself on a
                 // network the user marked "Always allow".
