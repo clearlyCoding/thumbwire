@@ -292,32 +292,43 @@ public final class Bridge {
     public synchronized void ensureCompanion(boolean force) throws Exception {
         if (!force && System.currentTimeMillis() - lastCompanionCheck < 300000) return;
         lastCompanionCheck = System.currentTimeMillis();
-        if (!force && a11y.usingInApp() && InAppA11y.listenerConnected()) return;
-        String me = ctx.getPackageName();
-        adb.sh("cmd appops set " + me + " ACCESS_RESTRICTED_SETTINGS allow >/dev/null 2>&1", 15000);
-        String cur = adb.sh("settings get secure enabled_accessibility_services", 10000).out.trim();
-        if (!cur.contains(InAppA11y.SERVICE)) {
-            String v = (cur.isEmpty() || cur.equals("null")) ? InAppA11y.SERVICE : cur + ":" + InAppA11y.SERVICE;
-            adb.sh("settings put secure enabled_accessibility_services " + Sh.q(v) + "; settings put secure accessibility_enabled 1", 10000);
-        }
-        adb.sh("cmd notification allow_listener " + InAppA11y.LISTENER + " >/dev/null 2>&1; dumpsys deviceidle whitelist +" + me
-                + " >/dev/null 2>&1", 15000);
-        for (int i = 0; i < 20 && !a11y.usingInApp(); i++) sleep(500);
-        if (!a11y.usingInApp())
-            throw new IOException("Thumbwire's accessibility service didn't start. Turn it on in Settings > Accessibility.");
-        // 1.0's separate helper app isn't needed once Thumbwire's own service runs: switch its services off
-        // (the dashboard offers to uninstall it).
-        String now = adb.sh("settings get secure enabled_accessibility_services", 10000).out.trim();
-        if (now.contains("dev.phonebridge.companion/")) {
-            StringBuilder keep = new StringBuilder();
-            for (String part : now.split(":")) {
-                if (part.isEmpty() || part.startsWith("dev.phonebridge.companion/")) continue;
-                if (keep.length() > 0) keep.append(':');
-                keep.append(part);
+        if (force || !a11y.usingInApp() || !InAppA11y.listenerConnected()) {
+            String me = ctx.getPackageName();
+            adb.sh("cmd appops set " + me + " ACCESS_RESTRICTED_SETTINGS allow >/dev/null 2>&1", 15000);
+            String cur = adb.sh("settings get secure enabled_accessibility_services", 10000).out.trim();
+            if (!cur.contains(InAppA11y.SERVICE)) {
+                String v = (cur.isEmpty() || cur.equals("null")) ? InAppA11y.SERVICE : cur + ":" + InAppA11y.SERVICE;
+                adb.sh("settings put secure enabled_accessibility_services " + Sh.q(v) + "; settings put secure accessibility_enabled 1", 10000);
             }
-            adb.sh("settings put secure enabled_accessibility_services " + Sh.q(keep.toString()), 10000);
-            adb.sh("cmd notification disallow_listener dev.phonebridge.companion/dev.phonebridge.companion.NotifListener >/dev/null 2>&1", 10000);
+            adb.sh("cmd notification allow_listener " + InAppA11y.LISTENER + " >/dev/null 2>&1; dumpsys deviceidle whitelist +" + me
+                    + " >/dev/null 2>&1", 15000);
+            // Android can take a while to bind a newly enabled service on a busy phone.
+            for (int i = 0; i < 60 && !a11y.usingInApp(); i++) sleep(500);
+            if (!a11y.usingInApp()) {
+                lastCompanionCheck = System.currentTimeMillis() - 240000; // look again in a minute
+                throw new IOException("Thumbwire's accessibility service didn't start. Turn it on in Settings > Accessibility.");
+            }
         }
+        retireOldHelper();
+    }
+
+    /**
+     * 1.0's separate helper app isn't needed once Thumbwire's own service runs: switch its services
+     * off (the dashboard offers to uninstall it).
+     */
+    private void retireOldHelper() throws IOException {
+        if (!a11y.usingInApp()) return;
+        String now = adb.sh("settings get secure enabled_accessibility_services", 10000).out.trim();
+        if (!now.contains("dev.phonebridge.companion/")) return;
+        StringBuilder keep = new StringBuilder();
+        for (String part : now.split(":")) {
+            if (part.isEmpty() || part.startsWith("dev.phonebridge.companion/")) continue;
+            if (keep.length() > 0) keep.append(':');
+            keep.append(part);
+        }
+        adb.sh("settings put secure enabled_accessibility_services " + Sh.q(keep.toString()), 10000);
+        adb.sh("cmd notification disallow_listener dev.phonebridge.companion/dev.phonebridge.companion.NotifListener >/dev/null 2>&1", 10000);
+        Log.i(TAG, "switched off 1.0's helper app");
     }
 
     byte[] asset(String name) throws IOException {
