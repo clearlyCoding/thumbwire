@@ -72,9 +72,12 @@ public final class AdbManager {
     public String message() { return message; }
     public void setListener(Listener l) { this.listener = l; }
 
+    public static final String HINT_NO_WIFI = "Wireless debugging only runs on Wi-Fi. Power mode reconnects by itself the next time the phone "
+            + "is on a Wi-Fi network marked 'Always allow'; everything except Power mode's extras works meanwhile.";
+
     public String hint() {
         switch (state) {
-            case WIRELESS_OFF: return HINT_WIRELESS_OFF;
+            case WIRELESS_OFF: return onWifi() ? HINT_WIRELESS_OFF : HINT_NO_WIFI;
             case NOT_PAIRED: return HINT_NOT_PAIRED;
             case UNAUTHORIZED: return HINT_UNAUTHORIZED;
             default: return null;
@@ -103,6 +106,14 @@ public final class AdbManager {
     /** A live connection, reconnecting if needed; throws IOException with a hint when the phone is unreachable. */
     public AdbConnection ensure() throws IOException {
         synchronized (lock) {
+            // Standard mode, or Power mode turned off: never connect, even though the phone may still
+            // trust this app's key (a background check that started just before "Turn off" lands here).
+            if (!isPaired()) {
+                if (conn != null) conn.close();
+                conn = null;
+                if (state != State.NOT_PAIRED) set(State.NOT_PAIRED, "Power mode is off");
+                throw new IOException("Power mode is off");
+            }
             AdbConnection c = conn;
             if (c != null && c.isAlive()) {
                 if (System.currentTimeMillis() - lastOk < 5000) return c;
@@ -160,6 +171,38 @@ public final class AdbManager {
         return ensure().execWithInput(cmd, input, timeoutMs);
     }
 
+    /**
+     * Power mode off: close the stable port if we can, forget the pairing (so nothing reconnects or
+     * switches Wireless debugging back on, at boot included) and drop the connection.
+     */
+    public void forgetPairing() {
+        synchronized (lock) {
+            AdbConnection c = conn;
+            if (c != null && c.isAlive()) {
+                // Undo what only Power mode needs: the permission Thumbwire uses to switch Wireless
+                // debugging back on, and "adb authorizations never expire".
+                try {
+                    c.shell("settings delete global adb_allowed_connection_time >/dev/null 2>&1; pm revoke " + ctx.getPackageName()
+                            + " android.permission.WRITE_SECURE_SETTINGS >/dev/null 2>&1", 15000);
+                } catch (Exception e) {
+                    Log.w(TAG, "undo Power mode grants: " + e);
+                }
+                // The stable port is open after a stable-port connect, and may be when Wireless debugging was used.
+                if (!c.tls || stableAuthorized()) {
+                    try {
+                        c.usb();
+                    } catch (Exception e) {
+                        Log.w(TAG, "close stable port: " + e);
+                    }
+                }
+            }
+            if (conn != null) conn.close();
+            conn = null;
+            prefs.edit().putBoolean("paired", false).putBoolean("stable_authorized", false).remove("tls_port").apply();
+            set(State.NOT_PAIRED, "Power mode is off");
+        }
+    }
+
     public void dropConnection() {
         synchronized (lock) {
             if (conn != null) conn.close();
@@ -181,6 +224,12 @@ public final class AdbManager {
             } catch (Exception e) {
                 Log.w(TAG, "stable port: " + e);
             }
+        }
+        // Off Wi-Fi, Wireless debugging can't run: only the stable port (above) could have worked. Don't
+        // spend battery on mDNS and port scans, and say what's really missing.
+        if (!onWifi()) {
+            set(State.WIRELESS_OFF, "the phone isn't on Wi-Fi");
+            return null;
         }
         // The Wireless debugging port only changes when it is switched off and on (or at reboot),
         // so the last one found usually still works. Then mDNS; then a loopback scan, which is the

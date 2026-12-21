@@ -157,26 +157,35 @@ public class ThumbwireA11yService extends AccessibilityService {
         return d == null ? 0 : d.getRotation();
     }
 
-    boolean runGesture(GestureDescription g, long timeoutMs) throws InterruptedException {
+    /**
+     * Runs a gesture and says how it went: "completed"; "not_dispatched" (nothing reached the
+     * screen); or "cancelled" / "timeout", where some of it may have landed, so it mustn't be
+     * repeated blindly.
+     */
+    String runGesture(GestureDescription g, long timeoutMs) throws InterruptedException {
         final CountDownLatch latch = new CountDownLatch(1);
-        final AtomicBoolean ok = new AtomicBoolean(false);
+        final java.util.concurrent.atomic.AtomicReference<String> outcome = new java.util.concurrent.atomic.AtomicReference<>("timeout");
         main.post(() -> {
             boolean dispatched = dispatchGesture(g, new GestureResultCallback() {
                 @Override
                 public void onCompleted(GestureDescription gestureDescription) {
-                    ok.set(true);
+                    outcome.set("completed");
                     latch.countDown();
                 }
 
                 @Override
                 public void onCancelled(GestureDescription gestureDescription) {
+                    outcome.set("cancelled");
                     latch.countDown();
                 }
             }, main);
-            if (!dispatched) latch.countDown();
+            if (!dispatched) {
+                outcome.set("not_dispatched");
+                latch.countDown();
+            }
         });
         latch.await(timeoutMs, TimeUnit.MILLISECONDS);
-        return ok.get();
+        return outcome.get();
     }
 
     static Path pathOf(JSONArray points) throws JSONException {

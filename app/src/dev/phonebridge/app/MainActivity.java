@@ -534,6 +534,20 @@ public class MainActivity extends Activity {
         }
         root.addView(c);
 
+        // Phones set up with 1.0 count as Power mode. 1.1 doesn't need Wireless debugging: offer to stop using it.
+        if (power && !b.prefs.getBoolean("power_prompt_seen", false) && b.prefs.getString("mode", null) == null && b.a11y.usingInApp()) {
+            LinearLayout pc = card("i", ACCENT, "Thumbwire no longer needs Wireless debugging",
+                    "This phone was set up with Wireless debugging (Power mode). Thumbwire now works without it, and keeps working after "
+                            + "restarts and off Wi-Fi. Keep Power mode only if you want the shell tool, or Claude switching Wi-Fi, "
+                            + "Bluetooth and similar settings directly.");
+            pc.addView(button("Turn off Power mode", true, v -> confirmPowerOff()));
+            pc.addView(button("Keep Power mode", false, v -> {
+                b.prefs.edit().putBoolean("power_prompt_seen", true).putString("mode", "power").apply();
+                render();
+            }));
+            root.addView(pc);
+        }
+
         if (Grants.oldHelper(this) && b.a11y.usingInApp()) {
             LinearLayout h = card("i", ACCENT, "Remove the old helper app", "Thumbwire 1.0 used a separate helper app. Thumbwire now "
                     + "does its job itself, so the helper can go. Android asks you to confirm.");
@@ -565,6 +579,7 @@ public class MainActivity extends Activity {
             TextView pm = text("Power mode: " + (adbUp ? "connected." : "set up; its link is down right now (" + b.adb.message() + ")."), 14, MUTED, false);
             pm.setPadding(0, dp(10), 0, 0);
             o.addView(pm);
+            o.addView(button("Turn off Power mode", false, v -> confirmPowerOff()));
             if (adbUp) o.addView(button("Turn Thumbwire's switches back on", false, v -> new Thread(() -> {
                 try {
                     b.ensureCompanion(true);
@@ -606,6 +621,20 @@ public class MainActivity extends Activity {
         root.addView(foot);
     }
 
+    void confirmPowerOff() {
+        new android.app.AlertDialog.Builder(this).setTitle("Turn off Power mode?")
+                .setMessage("Thumbwire stops using Wireless debugging: it won't look for it or switch it back on after a restart. "
+                        + "Claude keeps reading the screen, tapping, typing and handling notifications. The shell tool and switching "
+                        + "Wi-Fi, Bluetooth and similar settings directly go away; you can add Power mode again later by pairing.\n\n"
+                        + "You can also switch off Wireless debugging and Developer options yourself afterwards.")
+                .setPositiveButton("Turn off", (d, w) -> {
+                    b.turnOffPowerMode();
+                    showPower = false;
+                    Toast.makeText(this, "Power mode is off", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Cancel", null).show();
+    }
+
     /** Optional grants for Standard mode's tools. Power mode doesn't need them while its adb link is up. */
     LinearLayout permissionsCard(boolean adbUp) {
         LinearLayout c = card("+", MUTED, "Optional permissions", adbUp ? "Power mode doesn't need these while its link is up; "
@@ -642,7 +671,7 @@ public class MainActivity extends Activity {
         return c;
     }
 
-    /** Options › Privacy: what the phone masks, per-app levels, and what Claude saw last. */
+    /** The Privacy card: what the phone masks, per-app levels, and what Claude saw last. */
     LinearLayout privacyCard() {
         Tools t = b.tools;
         LinearLayout c = card("◐", MUTED, "Privacy", "The phone hides these before Claude sees them, as placeholders such as [code·a1]. "
@@ -668,7 +697,8 @@ public class MainActivity extends Activity {
         apps.setPadding(0, dp(14), 0, 0);
         c.addView(apps);
         c.addView(text("Banking, payment, password, authenticator and health apps show Claude labels only: buttons and field names, "
-                + "no text, values or screenshots. Blocked apps show nothing. Tap a level to change it.", 13, MUTED, false));
+                + "no text, values or screenshots. Blocked apps show nothing. Tap a level to change it; "
+                + "\"(default)\" marks the built-in choice.", 13, MUTED, false));
         java.util.Map<String, String> installed = b.dev.launchableApps();
         java.util.LinkedHashMap<String, AppPolicy.Level> shown = new java.util.LinkedHashMap<>();
         for (String pkg : installed.keySet()) if (t.policy.defaultFor(pkg) != AppPolicy.Level.NORMAL) shown.put(pkg, t.policy.level(pkg));
@@ -679,14 +709,22 @@ public class MainActivity extends Activity {
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(0, dp(6), 0, 0);
-            row.addView(text(installed.containsKey(pkg) ? installed.get(pkg) : pkg, 14, INK, false),
+            boolean isDefault = t.policy.defaultFor(pkg) == e.getValue();
+            row.addView(text((installed.containsKey(pkg) ? installed.get(pkg) : pkg) + (isDefault ? "  (default)" : ""), 14, INK, false),
                     new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             AppPolicy.Level cur = e.getValue();
+            String name = installed.containsKey(pkg) ? installed.get(pkg) : pkg;
             Button bt = button(AppPolicy.describe(cur), false, v -> {
-                AppPolicy.Level next = cur == AppPolicy.Level.NORMAL ? AppPolicy.Level.LABELS
-                        : cur == AppPolicy.Level.LABELS ? AppPolicy.Level.BLOCKED : AppPolicy.Level.NORMAL;
-                t.policy.set(pkg, next);
-                render();
+                AppPolicy.Level[] levels = {AppPolicy.Level.NORMAL, AppPolicy.Level.LABELS, AppPolicy.Level.BLOCKED};
+                String[] names = {"Normal: masking only", "Labels only: buttons and field names, no text or screenshots",
+                        "Blocked: Claude sees nothing of it"};
+                new android.app.AlertDialog.Builder(this).setTitle(name + ": what Claude may see")
+                        .setSingleChoiceItems(names, cur.ordinal(), (d, which) -> {
+                            t.policy.set(pkg, levels[which]);
+                            d.dismiss();
+                            render();
+                        })
+                        .setNegativeButton("Cancel", null).show();
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(130), ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.leftMargin = dp(8);

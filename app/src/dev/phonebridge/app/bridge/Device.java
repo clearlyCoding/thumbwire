@@ -115,11 +115,23 @@ public final class Device {
         return o;
     }
 
+    /**
+     * After the accessibility route failed (err) or isn't available (err == null): returns if the
+     * caller should fall back to adb, else throws. A link that's down mustn't replace the real
+     * accessibility error, so with an error the fallback runs only while the link is up. Without
+     * accessibility at all, a paired phone still tries adb (it may reconnect).
+     */
+    private void adbFallbackOrThrow(IOException err) throws IOException {
+        if (adbReady()) return;
+        if (err != null || !powerMode()) throw noRoute(err);
+    }
+
     private IOException down(IOException e) {
         if (e instanceof AdbDown || adb.state() == AdbManager.State.CONNECTED) return e;
         String m = e.getMessage() == null ? e.toString() : e.getMessage();
         String h = adb.hint();
-        return new AdbDown("Power mode's adb link is down right now (" + m + ")." + (h != null && !m.contains(h) ? " " + h : ""));
+        if (h != null) m = m.replace(h, "").trim(); // the state message, then the hint once
+        return new AdbDown("Power mode's adb link is down right now (" + m + ")." + (h != null ? " " + h : ""));
     }
 
     /** adb shell (Power mode). Throws {@link NeedsPower} on a phone without it, {@link AdbDown} while its link is down. */
@@ -337,7 +349,7 @@ public final class Device {
                 err = io(e); // the 1.0 helper has no /state
             }
         }
-        if (!powerMode()) throw noRoute(err);
+        adbFallbackOrThrow(err);
         return Parse.focus(out("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'"));
     }
 
@@ -565,7 +577,7 @@ public final class Device {
                     companion.forget();
                 }
             }
-            if (scr == null && !powerMode()) throw noRoute(err != null ? new IOException(err) : null);
+            if (scr == null) adbFallbackOrThrow(err != null ? new IOException(err) : null);
             if (scr == null) {
                 int[] d = displaySize();
                 String path = "/data/local/tmp/phonebridge_ui.xml";
@@ -649,7 +661,7 @@ public final class Device {
                     err = io(e);
                 }
             }
-            if (!powerMode()) throw noRoute(err);
+            adbFallbackOrThrow(err);
             byte[] png = exec("screencap -p", 30000);
             Bitmap bmp = BitmapFactory.decodeByteArray(png, 0, png.length);
             if (bmp == null) throw new IOException("screencap failed: " + new String(png, 0, Math.min(200, png.length), StandardCharsets.UTF_8));
@@ -755,17 +767,34 @@ public final class Device {
     }
 
     /** Runs strokes through accessibility; on failure falls back to adb (Power mode) or throws. */
+    /** Set when a touch may or may not have landed; the tool's reply says so (see takeTouchNote). */
+    private final ThreadLocal<String> touchNote = new ThreadLocal<>();
+
+    public String takeTouchNote() {
+        String n = touchNote.get();
+        touchNote.remove();
+        return n;
+    }
+
     private boolean touch(JSONArray strokes, String what) throws IOException {
         IOException err = null;
         if (useCompanion()) {
             try {
-                if (gesture(strokes)) return true;
-                err = new IOException("Android didn't complete the " + what + " (the screen may have changed or be off)");
+                String outcome = gesture(strokes);
+                if (outcome.equals("completed")) return true;
+                if (!outcome.equals("not_dispatched")) {
+                    // Cancelled or no answer: it may have landed. Never repeat it through adb (a second
+                    // tap could send something twice); say so and let the screen tell.
+                    touchNote.set("(Android reported the " + what + " as interrupted, usually because the screen changed during it, "
+                            + "so it may or may not have landed. Check the screen before trying again.)");
+                    return true;
+                }
+                err = new IOException("Android didn't accept the " + what + " (the screen may be off or locked)");
             } catch (Exception e) {
                 err = io(e);
             }
         }
-        if (!powerMode()) throw noRoute(err);
+        adbFallbackOrThrow(err);
         return false;
     }
 
@@ -800,9 +829,11 @@ public final class Device {
         }
     }
 
-    public boolean gesture(JSONArray strokes) throws Exception {
+    /** "completed", "not_dispatched", or "cancelled" / "timeout" / "unknown" (it may have landed). */
+    public String gesture(JSONArray strokes) throws Exception {
         if (!useCompanion()) throw new IOException("Gestures need Thumbwire's accessibility service. " + A11yRouter.OFF);
-        return companion.req("POST", "/gesture", obj("strokes", strokes), 20000).optBoolean("ok");
+        JSONObject r = companion.req("POST", "/gesture", obj("strokes", strokes), 20000);
+        return r.optString("outcome", r.optBoolean("ok") ? "completed" : "unknown"); // 1.0's helper only says ok
     }
 
     static final Map<String, String> KEYS = new HashMap<>();
@@ -938,7 +969,7 @@ public final class Device {
                 err = io(e);
             }
         }
-        if (!powerMode()) throw noRoute(err);
+        adbFallbackOrThrow(err);
         return Parse.imeShown(out("dumpsys input_method | grep -E 'mInputShown|mIsInputViewShown|mWindowVisible'"));
     }
 
@@ -960,7 +991,7 @@ public final class Device {
                     err = io(e);
                 }
             }
-            if (method == null && (replace || !text.isEmpty()) && !powerMode()) throw noRoute(err);
+            if (method == null && (replace || !text.isEmpty())) adbFallbackOrThrow(err);
             if (method == null && replace) {
                 clearByKeys(currentLen);
                 if (text.isEmpty()) method = "select-all + delete";
@@ -1023,7 +1054,7 @@ public final class Device {
                 err = io(e);
             }
         }
-        if (!powerMode()) throw err != null ? err : new IOException(NOTIF_OFF);
+        if (err != null || !powerMode()) throw err != null ? err : new IOException(NOTIF_OFF);
         return Parse.notifications(sh("dumpsys notification --noredact", 30000).out);
     }
 

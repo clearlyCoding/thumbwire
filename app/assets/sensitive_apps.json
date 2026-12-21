@@ -1,5 +1,5 @@
 {
- "_about": "Apps whose screens and notifications Claude sees as labels only by default (button and field labels, no values, no screenshots). The user can change each one in Thumbwire > Options > Privacy. Package names; 'keywords' match parts of a package name.",
+ "_about": "Apps whose screens and notifications Claude sees as labels only by default (button and field labels, no values, no screenshots). The user can change each one in Thumbwire > Privacy card. Package names; 'keywords' match parts of a package name.",
  "banking": [
   "com.chase.sig.android",
   "com.wf.wellsfargomobile",

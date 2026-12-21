@@ -105,6 +105,17 @@ public final class Tools {
         return new JSONObject().put("content", c);
     }
 
+    static void prepend(JSONObject r, String msg) {
+        try {
+            JSONArray c = r.optJSONArray("content");
+            if (c == null) return;
+            JSONArray n = new JSONArray().put(text(msg));
+            for (int i = 0; i < c.length(); i++) n.put(c.get(i));
+            r.put("content", n);
+        } catch (JSONException ignored) {
+        }
+    }
+
     static JSONObject fail(String msg) throws JSONException {
         return new JSONObject().put("content", new JSONArray().put(text(msg))).put("isError", true);
     }
@@ -117,10 +128,21 @@ public final class Tools {
 
     // ------------------------------------------------------------------ dispatch
 
+    /** The app returnFromClaude brought back during the current call, so the reply can say so. */
+    private final ThreadLocal<String> broughtBack = new ThreadLocal<>();
+
     public JSONObject call(String name, JSONObject args) {
         long started = System.currentTimeMillis();
         String[] status = {"ok"};
+        broughtBack.remove();
+        dev.takeTouchNote();
         JSONObject r = run(name, args, status);
+        String touch = dev.takeTouchNote();
+        if (touch != null) prepend(r, touch);
+        String back = broughtBack.get();
+        broughtBack.remove();
+        if (back != null && !name.equals("screen"))
+            prepend(r, "(Brought " + dev.label(back) + " back to the front first: the Claude app had come up, likely for an approval.)");
         int masked = name.equals("reveal_masked") ? 0 : redact(r, source(name));
         if (audit != null) audit.log(name, args, status[0] + (masked > 0 ? " · " + masked + " masked" : ""), System.currentTimeMillis() - started);
         return r;
@@ -265,10 +287,10 @@ public final class Tools {
         AppPolicy.Level l = policy.level(scr.focusPkg);
         if (l == AppPolicy.Level.BLOCKED)
             return scr.header() + "\n(" + dev.label(scr.focusPkg) + " is blocked in Thumbwire's privacy settings, so Claude can't see it. "
-                    + "The user can change that in Thumbwire › Options › Privacy.)";
+                    + "The user can change that in Thumbwire › Privacy.)";
         if (l == AppPolicy.Level.LABELS)
             return labelsOnly(scr).format(max, query) + "\n(" + dev.label(scr.focusPkg) + " shows labels only (privacy settings): buttons "
-                    + "and field names, no text, values or screenshots. The user can change that in Thumbwire › Options › Privacy.)";
+                    + "and field names, no text, values or screenshots. The user can change that in Thumbwire › Privacy.)";
         return scr.format(max, query);
     }
 
@@ -335,7 +357,7 @@ public final class Tools {
 
     Bad blocked(String pkg) {
         return new Bad(dev.label(pkg) + " is blocked in Thumbwire's privacy settings, so Claude can't use it. The user can change that in "
-                + "Thumbwire › Options › Privacy.");
+                + "Thumbwire › Privacy.");
     }
 
     /** A notification line following its app's privacy level; null when the app is blocked. */
@@ -485,6 +507,8 @@ public final class Tools {
         boolean incSys = bool(a, "include_system", false);
         List<Object> parts = new ArrayList<>();
         UiTree.Screen scr = null;
+        String back = returnFromClaude();
+        if (back != null) parts.add("(Brought " + dev.label(back) + " back to the front: the Claude app had come up, likely for an approval.)");
         if (!mode.equals("screenshot")) {
             try {
                 scr = dev.dumpUi(incSys);
@@ -527,23 +551,76 @@ public final class Tools {
         return ok(parts.toArray());
     }
 
+    static final Set<String> CLAUDE_APPS = new HashSet<>(java.util.Arrays.asList("com.anthropic.claude"));
+    static final long WORK_APP_WINDOW_MS = 3 * 60_000;
+
+    /**
+     * Approving a tool call in the Claude app brings Claude to the front, which made the approved
+     * action fail or land in the wrong app. When the Claude app is in front and Claude was just
+     * working in another app (it read that app's screen in the last 3 minutes), bring that app
+     * back first. Returns the app brought back, or null if nothing changed.
+     */
+    String returnFromClaude() {
+        UiTree.Screen l = dev.last;
+        if (l == null || l.focusPkg.isEmpty() || CLAUDE_APPS.contains(l.focusPkg)) return null;
+        if (System.currentTimeMillis() - l.takenAt > WORK_APP_WINDOW_MS) return null;
+        try {
+            String fg = dev.foreground().get("package");
+            if (fg == null || !CLAUDE_APPS.contains(fg)) return null;
+            Map<String, Object> r = dev.launch(l.focusPkg);
+            if (!Boolean.TRUE.equals(r.get("opened"))) return null;
+            Device.sleep(600); // let it finish drawing before the action lands on it
+            broughtBack.set(l.focusPkg);
+            return l.focusPkg;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     UiTree.Element resolve(int id) throws Exception {
         UiTree.Screen scr = dev.last != null ? dev.last : dev.dumpUi(false);
         UiTree.Element e = scr.byId(id);
         if (e == null) throw new Bad("There is no element [" + id + "] on the last screen read. Call screen again.");
         if (System.currentTimeMillis() - scr.takenAt > 1500) {
             String fg = dev.foreground().get("package");
-            if (fg != null && !scr.focusPkg.isEmpty() && !fg.equals(scr.focusPkg))
+            if (fg != null && !scr.focusPkg.isEmpty() && !fg.equals(scr.focusPkg)) {
+                // The Claude app came to the front (an approval prompt): go back and find the element again.
+                if (CLAUDE_APPS.contains(fg) && returnFromClaude() != null) {
+                    UiTree.Element again = refind(e);
+                    if (again != null) return again;
+                    throw new Bad("Went back to " + dev.label(scr.focusPkg) + ", but element [" + id + "] isn't there any more. "
+                            + "Call screen again and use the new ids.");
+                }
                 throw new Bad("The screen changed since it was read (now " + fg + "). Call screen again and use the new ids.");
+            }
         }
         return e;
     }
 
+    /**
+     * Finds an element again on a fresh read of the screen (it moved, or the app was brought back).
+     * An app that has just come back may still be laying out, so this looks a few times.
+     */
     UiTree.Element refind(UiTree.Element el) throws Exception {
-        UiTree.Screen scr = dev.dumpUi(false);
-        String label = !el.text.isEmpty() ? el.text : el.desc;
-        if (!label.isEmpty()) for (Object[] m : scr.find(label, true)) if (((UiTree.Element) m[1]).kind.equals(el.kind)) return (UiTree.Element) m[1];
-        for (UiTree.Element c : scr.elements) if (!c.rid.isEmpty() && c.rid.equals(el.rid) && c.kind.equals(el.kind)) return c;
+        long end = System.currentTimeMillis() + 2500;
+        while (true) {
+            UiTree.Element c = match(dev.dumpUi(false), el);
+            if (c != null || System.currentTimeMillis() > end) return c;
+            Device.sleep(400);
+        }
+    }
+
+    /** The same element on another read: same kind and full label, else same own text, else same resource id. */
+    static UiTree.Element match(UiTree.Screen scr, UiTree.Element el) {
+        String full = el.label();
+        if (!full.isEmpty())
+            for (UiTree.Element c : scr.elements) if (c.kind.equals(el.kind) && c.label().equals(full)) return c;
+        // List items often carry their text in parts ("Display | Dark theme, font size, brightness").
+        String own = !el.text.isEmpty() ? el.text : !el.desc.isEmpty() ? el.desc : el.parts.isEmpty() ? "" : (String) el.parts.get(0)[0];
+        if (!own.isEmpty())
+            for (Object[] m : scr.find(own, true)) if (((UiTree.Element) m[1]).kind.equals(el.kind)) return (UiTree.Element) m[1];
+        if (!el.rid.isEmpty())
+            for (UiTree.Element c : scr.elements) if (c.rid.equals(el.rid) && c.kind.equals(el.kind)) return c;
         return null;
     }
 
@@ -583,6 +660,7 @@ public final class Tools {
     JSONObject tap(JSONObject a) throws Exception {
         boolean obs = bool(a, "observe", true);
         dev.ensureReady(false);
+        if (a.isNull("element")) returnFromClaude();
         int px, py;
         String what;
         if (!a.isNull("element")) {
@@ -639,6 +717,7 @@ public final class Tools {
     JSONObject typeInto(JSONObject a, String text, String maskedAs) throws Exception {
         boolean obs = bool(a, "observe", true);
         dev.ensureReady(false);
+        if (a.isNull("element")) returnFromClaude();
         String front = frontApp();
         if (policy.level(front) == AppPolicy.Level.BLOCKED) throw blocked(front);
         UiTree.Element target = null;
@@ -690,6 +769,7 @@ public final class Tools {
         boolean obs = bool(a, "observe", true);
         String dir = a.getString("direction");
         dev.ensureReady(false);
+        if (a.isNull("element")) returnFromClaude();
         int[] region = null;
         if (!a.isNull("element")) region = resolve(a.getInt("element")).b;
         UiTree.Screen scr = dev.dumpUi(false);
@@ -753,6 +833,7 @@ public final class Tools {
     JSONObject swipe(JSONObject a) throws Exception {
         boolean obs = bool(a, "observe", true);
         dev.ensureReady(false);
+        returnFromClaude();
         String coords = a.optString("coords", "device");
         String msg;
         if (a.optJSONArray("strokes") != null) {
@@ -766,8 +847,10 @@ public final class Tools {
                 }
                 conv.put(new JSONObject().put("points", out).put("start", s.optInt("start", 0)).put("duration", s.optInt("duration", 300)));
             }
-            dev.gesture(conv);
-            msg = "Performed a " + conv.length() + "-finger gesture.";
+            String outcome = dev.gesture(conv);
+            if (outcome.equals("not_dispatched")) return fail("Android didn't accept the gesture (the screen may be off or locked).");
+            msg = "Performed a " + conv.length() + "-finger gesture." + (outcome.equals("completed") ? ""
+                    : " Android reported it as interrupted, so it may not have finished. Check the screen before trying again.");
         } else {
             if (a.isNull("x1") || a.isNull("y1") || a.isNull("x2") || a.isNull("y2")) return fail("Give x1, y1, x2, y2 (or strokes).");
             int[] p1 = dev.toDevice(a.getDouble("x1"), a.getDouble("y1"), coords), p2 = dev.toDevice(a.getDouble("x2"), a.getDouble("y2"), coords);
@@ -783,10 +866,16 @@ public final class Tools {
     static final Set<String> NO_WAKE = new HashSet<>(java.util.Arrays.asList("wake", "sleep", "lock", "power", "volume_up", "volume_down",
             "mute", "play_pause", "next", "previous", "play", "pause", "stop"));
 
+    /** Keys that act on the app in front (unlike home, recents or volume), so they go back to the work app first. */
+    static final Set<String> IN_APP_KEYS = new HashSet<>(java.util.Arrays.asList("back", "enter", "delete", "backspace", "forward_delete",
+            "tab", "escape", "space", "select_all", "copy", "paste", "cut", "move_home", "move_end", "up", "down", "left", "right",
+            "search", "menu", "page_up", "page_down"));
+
     JSONObject pressKey(JSONObject a) throws Exception {
         String key = a.getString("key");
         String k = key.trim().toLowerCase(Locale.ROOT);
         if (!NO_WAKE.contains(k)) dev.ensureReady(k.equals("notifications") || k.equals("quick_settings") || k.equals("collapse") || k.equals("power_menu"));
+        if (IN_APP_KEYS.contains(k)) returnFromClaude();
         int times = a.optInt("times", 1);
         String out = dev.key(key, times, bool(a, "long_press", false)).trim();
         String msg = "Pressed " + key + (times > 1 ? " x" + times : "") + "." + (out.isEmpty() ? "" : " " + out);

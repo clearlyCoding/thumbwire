@@ -147,6 +147,10 @@ plugin* (on the older layout, *Customize › Skills › + › Upload a skill*). 
   everything except Power mode's extras keeps working.
 - **Away from Wi-Fi**, both modes keep working on mobile data.
 - **To stop everything**, tap *Stop* in the app, or switch Thumbwire off in *Accessibility*.
+- **Updated from 1.0?** Your phone was paired, so it starts in Power mode. Thumbwire no longer
+  needs Wireless debugging: *Turn off Power mode* (on the dashboard, or under *Options*) and it
+  stops looking for it, stops switching it back on, and gives up the permission it used for that.
+  To close adb completely, also switch off Wireless debugging, or Developer options altogether.
 - **What Claude did** is listed in the app under *What Claude did recently*, with a note when
   values were hidden.
 - **If something is wrong**, the app's top card says what and offers the fix.
@@ -167,13 +171,15 @@ Every result passes through the phone's masking before Claude sees it.
   the phone, and no answer within 60 seconds means no.
 - **Per app:** banking, payment, password-manager, authenticator and health apps show Claude
   labels only (buttons and field names, no text, values or screenshots). Any app can be set to
-  normal, labels only or blocked under *Options › Privacy*, which also shows what was hidden today
+  normal, labels only or blocked in Thumbwire's *Privacy* card, which also shows what was hidden today
   and what Claude saw last.
 - On Android 15 and newer, Android itself hides detected one-time codes from Standard mode's
   notification access; Claude then reads the code from the message's own screen.
 
 Masking catches common formats, not everything: text drawn as an image, or a code in an unusual
-format, can still reach Claude.
+format, can still reach Claude. It covers what Claude reads through Thumbwire only. Other
+connectors, such as Gmail or Google Drive, read your accounts directly, so a code Claude reads
+through them isn't masked.
 
 ## Permissions
 
@@ -236,6 +242,7 @@ you give.
 | Claude says a tool "needs Power mode" | Add Power mode under *Options*, or let Claude do it on screen (quick settings) instead. |
 | Power mode: the app says Wireless debugging is off | Switch it on with the quick tile or in *Developer options*. Thumbwire reconnects by itself; Standard features keep working meanwhile. |
 | Power mode: taps or typing are refused (`INJECT_EVENTS`) | On Xiaomi, Redmi and POCO, turn on *Developer options › USB debugging (Security settings)*. On OPPO, realme and OnePlus, turn on *Developer options › Disable permission monitoring*. |
+| Voice mode asks for approval on every action, or actions fail right after you approve | Set the Thumbwire connector's tools to *Always allow* (step 4.4). Approving brings the Claude app to the front; Thumbwire then switches back to the app Claude was working in before acting. |
 | Voice mode stops when Claude opens another app | The Claude app ends its voice session when another app fills the screen. Continue by text, or ask by voice for actions that don't need another app on screen. |
 | Anything else | Tap *Options › Copy logs* and include the report when you ask for help. |
 
@@ -285,11 +292,13 @@ update an official install, so uninstall that first. To sign with your own key, 
 
 **Tested.** 1.0, on a phone running Android 17: setup, pairing with adb's key check enforced, the
 Cloudflare tunnel, the Claude connector by text and by voice, staying connected on mobile data
-after leaving Wi-Fi, and reconnecting by itself after a restart. 1.1, so far on the Android 17
-emulator only: Standard setup, every tool in Standard and Power mode, restarting in Standard mode,
-the update from 1.0 (with its helper) to 1.1, and masking end to end (a code in an SMS stayed
-hidden from Claude in messages, the screen and a screenshot, and `fill_masked` typed it into a
-field).
+after leaving Wi-Fi, and reconnecting by itself after a restart. 1.1 on that phone: the update
+from 1.0 (Thumbwire's own services took over and the old helper was switched off and removed),
+masking of a code in a notification, and a restart off Wi-Fi: Power mode's link stayed down, yet
+status, the screen and notifications kept working. 1.1 on the Android 17 emulator: Standard setup,
+every tool in Standard and Power mode, restarting in Standard mode, and masking end to end (a code
+in an SMS stayed hidden from Claude in messages, the screen and a screenshot, and `fill_masked`
+typed it into a field).
 
 ## Licence
 

@@ -400,6 +400,15 @@ public final class AdbConnection implements Closeable {
         }
     }
 
+    /** `adb usb`: adbd restarts without its legacy TCP port (closes the stable port). */
+    public String usb() throws IOException {
+        try (Stream s = open("usb:", 15000)) {
+            return new String(s.readAll(15000), StandardCharsets.UTF_8).trim();
+        } catch (IOException e) {
+            return "restart requested (" + e.getMessage() + ")";
+        }
+    }
+
     /** `adb tcpip PORT`: adbd restarts listening on a legacy TCP port. */
     public String tcpip(int p) throws IOException {
         try (Stream s = open("tcpip:" + p, 15000)) {

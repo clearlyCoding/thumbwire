@@ -43,8 +43,8 @@ Tick each line; note the phone, Android version and what happened when something
       result shows only the placeholder.
 - [ ] `reveal_masked`: the phone shows *Allow once* / *Deny*. Allow returns the value; Deny and
       waiting 60 s return a refusal.
-- [ ] A banking app shows labels only (no screenshot). Set an app to *blocked* under
-      *Options › Privacy*: `screen` and `type_text` are refused there.
+- [ ] A banking app shows labels only (no screenshot). Set an app to *blocked* in the
+      *Privacy* card: `screen` and `type_text` are refused there.
 - [ ] A password field never shows its text, even with "show password" on.
 - [ ] *Copy logs* and the activity list contain no hidden values.
 

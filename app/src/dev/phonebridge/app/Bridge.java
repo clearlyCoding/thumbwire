@@ -268,7 +268,7 @@ public final class Bridge {
                 changed();
                 adb.enableStablePort(90000);
             }
-            prefs.edit().putBoolean("setup_done", true).apply();
+            prefs.edit().putBoolean("setup_done", true).putString("mode", "power").putBoolean("power_prompt_seen", true).apply();
             setupStep = "";
             changed();
             startAll();
@@ -339,6 +339,20 @@ public final class Bridge {
             while ((n = in.read(b)) > 0) o.write(b, 0, n);
             return o.toByteArray();
         }
+    }
+
+    /**
+     * Power mode off: Thumbwire stops using Wireless debugging. It closes the stable port, forgets
+     * the pairing (so nothing reconnects, and the boot receiver leaves Wireless debugging alone)
+     * and carries on in Standard mode. Thumbwire's own services stay on: their grants survive.
+     */
+    public void turnOffPowerMode() {
+        new Thread(() -> {
+            adb.forgetPairing();
+            prefs.edit().putString("mode", "standard").putBoolean("power_prompt_seen", true).apply();
+            Log.i(TAG, "Power mode turned off");
+            changed();
+        }, "power-off").start();
     }
 
     /** Android's own switch. Some Android 17 builds always report it to apps as off; see renderSetup. */

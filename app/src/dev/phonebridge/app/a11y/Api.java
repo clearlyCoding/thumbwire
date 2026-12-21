@@ -616,8 +616,8 @@ class Api {
             g.addStroke(new GestureDescription.StrokeDescription(ThumbwireA11yService.pathOf(s.getJSONArray("points")), start, dur));
             end = Math.max(end, start + dur);
         }
-        boolean ok = svc.runGesture(g.build(), end + 4000);
-        return new JSONObject().put("ok", ok);
+        String outcome = svc.runGesture(g.build(), end + 4000);
+        return new JSONObject().put("ok", outcome.equals("completed")).put("outcome", outcome);
     }
 
     private JSONObject global(JSONObject b) throws JSONException {
