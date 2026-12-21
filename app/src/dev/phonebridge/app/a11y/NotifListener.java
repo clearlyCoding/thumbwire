@@ -3,7 +3,7 @@ package dev.phonebridge.app.a11y;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 
-/** Thumbwire's notification listener: the notification list (Standard mode), buttons, replies, snooze and Do Not Disturb. */
+/** Thumbwire's notification listener: the notification list, buttons, replies, snooze and Do Not Disturb. */
 public class NotifListener extends NotificationListenerService {
     static volatile NotifListener instance;
     /** Called (on the main thread) whenever a notification is posted, updated or removed. */

@@ -136,12 +136,12 @@ class Api {
         return r == null || r.getPackageName() == null ? null : r.getPackageName().toString();
     }
 
-    // ------------------------------------------------------------------ keys (Standard mode)
+    // ------------------------------------------------------------------ keys
 
     /**
-     * Keys Standard mode presses without adb: global actions (back, home, recents, the shade, lock,
+     * Keys pressed through accessibility: global actions (back, home, recents, the shade, lock,
      * power menu, screenshot) and editing keys on the focused text field. Anything else answers
-     * unsupported=true, and the app reports that the key needs Power mode.
+     * unsupported=true, and the app reports that Android doesn't let apps press that key.
      */
     private JSONObject key(JSONObject b) throws Exception {
         String k = b.getString("key");
@@ -234,7 +234,7 @@ class Api {
         return true;
     }
 
-    // ------------------------------------------------------------------ unlock (Standard mode, best effort)
+    // ------------------------------------------------------------------ unlock (best effort)
 
     /**
      * Enters a PIN or password on the lock screen's bouncer: taps the keypad keys for a PIN (each
@@ -657,7 +657,7 @@ class Api {
 
     // ------------------------------------------------------------------ intents
 
-    /** Start an activity with this app's permissions (Standard mode, or when the adb shell lacks one). */
+    /** Start an activity with this app's permissions. */
     private JSONObject startIntent(JSONObject b) throws Exception {
         Intent i = dev.phonebridge.app.bridge.Intents.build(b);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);

@@ -2,7 +2,6 @@ package dev.phonebridge.app;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.provider.Settings;
 import android.util.Log;
 
 import org.json.JSONObject;
@@ -13,7 +12,6 @@ import java.io.InputStream;
 import java.security.SecureRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import dev.phonebridge.app.adb.AdbManager;
 import dev.phonebridge.app.bridge.Audit;
 import dev.phonebridge.app.a11y.InAppA11y;
 import dev.phonebridge.app.bridge.A11yRouter;
@@ -21,18 +19,16 @@ import dev.phonebridge.app.bridge.Companion;
 import dev.phonebridge.app.bridge.Device;
 import dev.phonebridge.app.bridge.McpServer;
 import dev.phonebridge.app.bridge.Notifs;
-import dev.phonebridge.app.bridge.Sh;
 import dev.phonebridge.app.bridge.Tools;
 import dev.phonebridge.app.bridge.Tunnel;
 
-/** Everything Thumbwire runs, in one place: adb link, companion, tools, MCP server, tunnel. */
+/** Everything Thumbwire runs, in one place: accessibility, tools, MCP server, tunnel. Thumbwire never uses adb. */
 public final class Bridge {
     public static final String TAG = "Thumbwire";
     private static Bridge instance;
 
     public final Context ctx;
     public final SharedPreferences prefs;
-    public final AdbManager adb;
     /** The 1.0 helper app, if the phone still has it. */
     public final Companion companion;
     /** Accessibility as the tools use it: Thumbwire's own service first, the 1.0 helper second. */
@@ -59,16 +55,38 @@ public final class Bridge {
         this.ctx = ctx;
         this.prefs = ctx.getSharedPreferences("bridge", Context.MODE_PRIVATE);
         if (!prefs.contains("token")) prefs.edit().putString("token", randomHex(24)).putString("ctoken", randomHex(24)).apply();
-        this.adb = new AdbManager(ctx);
+        forgetWirelessDebugging();
         this.companion = new Companion(companionPort(), prefs.getString("ctoken", ""));
         this.a11y = new A11yRouter(new InAppA11y(), companion);
-        this.dev = new Device(ctx, adb, a11y);
+        this.dev = new Device(ctx, a11y);
         this.notifs = new Notifs(dev);
         this.audit = new Audit(ctx.getFilesDir());
         this.tools = new Tools(ctx, dev, notifs, audit);
-        adb.setListener((s, m) -> changed());
         InAppA11y.setNotificationHook(this::notificationsChanged);
     }
+
+    /**
+     * Thumbwire 1.0 (and early 1.1 betas) paired with Wireless debugging. Thumbwire no longer uses
+     * it: delete the key that pairing authorized and the pairing state, once. The dashboard then
+     * suggests switching Wireless debugging off (see wasPaired).
+     */
+    private void forgetWirelessDebugging() {
+        SharedPreferences old = ctx.getSharedPreferences("adb", Context.MODE_PRIVATE);
+        java.io.File key = new java.io.File(ctx.getFilesDir(), "adbkey.pk8");
+        boolean had = old.getBoolean("paired", false) || key.exists();
+        if (!had && old.getAll().isEmpty()) return;
+        if (had) prefs.edit().putBoolean("was_paired", true).apply();
+        key.delete();
+        new java.io.File(ctx.getFilesDir(), "adbkey.pk8.tmp").delete();
+        old.edit().clear().commit();
+        ctx.deleteSharedPreferences("adb");
+        Log.i(TAG, "forgot 1.0's Wireless debugging pairing");
+    }
+
+    /** This phone was paired with Wireless debugging by an older Thumbwire, and the user hasn't dismissed the note about it. */
+    public boolean wasPaired() { return prefs.getBoolean("was_paired", false) && !prefs.getBoolean("was_paired_seen", false); }
+
+    public void dismissWasPaired() { prefs.edit().putBoolean("was_paired_seen", true).apply(); }
 
     private final java.util.concurrent.ScheduledExecutorService bg = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "notif-poll");
@@ -79,10 +97,10 @@ public final class Bridge {
 
     /**
      * A notification was posted or removed: refresh the history a moment later (coalesced), so
-     * short-lived notifications are recorded. Power mode keeps 1.0's 30-second polling over adb.
+     * short-lived notifications are recorded.
      */
     void notificationsChanged() {
-        if (dev.adbReady() || !pollQueued.compareAndSet(false, true)) return;
+        if (!pollQueued.compareAndSet(false, true)) return;
         bg.schedule(() -> {
             pollQueued.set(false);
             try {
@@ -143,10 +161,7 @@ public final class Bridge {
         sb.append("Time: ").append(new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US).format(new java.util.Date())).append("\n");
         sb.append("Setup done: ").append(setupDone()).append(", running: ").append(isRunning())
                 .append(", step: '").append(setupStep).append("', error: '").append(setupError).append("'\n");
-        sb.append("adb: ").append(adb.state()).append(" (").append(adb.message()).append("), wireless setting: ")
-                .append(adb.wirelessDebuggingSetting()).append(" (Android 17 may show 0 to apps), paired: ").append(adb.isPaired()).append("\n");
-        sb.append("Mode: ").append(prefs.getString("mode", adb.isPaired() ? "power (1.0)" : "?")).append(", accessibility: ")
-                .append(a11y.usingInApp() ? "on" : a11y.available() ? "1.0 helper" : "OFF").append(", notification access: ")
+        sb.append("Accessibility: ").append(a11y.usingInApp() ? "on" : a11y.available() ? "1.0 helper" : "OFF").append(", notification access: ")
                 .append(InAppA11y.listenerConnected() ? "on" : "off").append("\n");
         sb.append("Link: ").append(connectorUrl()).append("\n");
         sb.append("Tunnel error: ").append(tunnelError()).append("\n");
@@ -206,18 +221,10 @@ public final class Bridge {
         });
         tunnel.start();
         AtomicBoolean s = stop;
-        Thread mon = new Thread(() -> adb.monitor(s), "adb-monitor");
-        mon.setDaemon(true);
-        mon.start();
         Thread watch = new Thread(() -> {
             while (!s.get()) {
                 try {
-                    if (adb.state() == AdbManager.State.CONNECTED) {
-                        notifs.poll();
-                        ensureCompanion(false);
-                    } else if (a11y.notificationsAvailable()) {
-                        notifs.poll();
-                    }
+                    if (a11y.notificationsAvailable()) notifs.poll();
                 } catch (Exception e) {
                     Log.d(TAG, "watch: " + e);
                 }
@@ -241,124 +248,6 @@ public final class Bridge {
     // ------------------------------------------------------------------ setup
 
     public boolean setupDone() { return prefs.getBoolean("setup_done", false); }
-
-    /** After pairing: connect, install and switch on the companion, open the stable port. */
-    public void finishSetup() {
-        try {
-            setupError = "";
-            setupStep = "Connecting to Wireless debugging…";
-            changed();
-            // Right after pairing the phone can take a few seconds to advertise the connection port.
-            for (int attempt = 1; ; attempt++) {
-                try {
-                    adb.ensure();
-                    break;
-                } catch (Exception e) {
-                    if (attempt >= 3) throw e;
-                    Log.w(TAG, "setup connect attempt " + attempt + ": " + e.getMessage());
-                    Thread.sleep(3000);
-                }
-            }
-            setupStep = "Turning on Thumbwire's accessibility service and notification access…";
-            changed();
-            ensureCompanion(true);
-            boolean emulator = adb.sh("getprop ro.kernel.qemu", 10000).out.trim().equals("1");
-            if (adb.useStable() && !adb.stableAuthorized() && !emulator) {
-                setupStep = "If the phone asks 'Allow USB debugging?': tick 'Always allow' and tap Allow.";
-                changed();
-                adb.enableStablePort(90000);
-            }
-            prefs.edit().putBoolean("setup_done", true).putString("mode", "power").putBoolean("power_prompt_seen", true).apply();
-            setupStep = "";
-            changed();
-            startAll();
-        } catch (Exception e) {
-            setupError = e.getMessage() == null ? e.toString() : e.getMessage();
-            setupStep = "";
-            Log.w(TAG, "finishSetup", e);
-            changed();
-        }
-    }
-
-    private long lastCompanionCheck;
-
-    /**
-     * Power mode ("pair once"): switch on Thumbwire's own accessibility service and notification
-     * access through adb, after lifting Android's restricted-settings block for this app (a
-     * downloaded app is blocked from both on Android 13+). The grants survive reboots, so
-     * Wireless debugging can stay off afterwards. 1.0's separate helper app is no longer installed;
-     * a phone that still has it keeps using it until Thumbwire's own service is on.
-     */
-    public synchronized void ensureCompanion(boolean force) throws Exception {
-        if (!force && System.currentTimeMillis() - lastCompanionCheck < 300000) return;
-        lastCompanionCheck = System.currentTimeMillis();
-        if (force || !a11y.usingInApp() || !InAppA11y.listenerConnected()) {
-            String me = ctx.getPackageName();
-            adb.sh("cmd appops set " + me + " ACCESS_RESTRICTED_SETTINGS allow >/dev/null 2>&1", 15000);
-            String cur = adb.sh("settings get secure enabled_accessibility_services", 10000).out.trim();
-            if (!cur.contains(InAppA11y.SERVICE)) {
-                String v = (cur.isEmpty() || cur.equals("null")) ? InAppA11y.SERVICE : cur + ":" + InAppA11y.SERVICE;
-                adb.sh("settings put secure enabled_accessibility_services " + Sh.q(v) + "; settings put secure accessibility_enabled 1", 10000);
-            }
-            adb.sh("cmd notification allow_listener " + InAppA11y.LISTENER + " >/dev/null 2>&1; dumpsys deviceidle whitelist +" + me
-                    + " >/dev/null 2>&1", 15000);
-            // Android can take a while to bind a newly enabled service on a busy phone.
-            for (int i = 0; i < 60 && !a11y.usingInApp(); i++) sleep(500);
-            if (!a11y.usingInApp()) {
-                lastCompanionCheck = System.currentTimeMillis() - 240000; // look again in a minute
-                throw new IOException("Thumbwire's accessibility service didn't start. Turn it on in Settings > Accessibility.");
-            }
-        }
-        retireOldHelper();
-    }
-
-    /**
-     * 1.0's separate helper app isn't needed once Thumbwire's own service runs: switch its services
-     * off (the dashboard offers to uninstall it).
-     */
-    private void retireOldHelper() throws IOException {
-        if (!a11y.usingInApp()) return;
-        String now = adb.sh("settings get secure enabled_accessibility_services", 10000).out.trim();
-        if (!now.contains("dev.phonebridge.companion/")) return;
-        StringBuilder keep = new StringBuilder();
-        for (String part : now.split(":")) {
-            if (part.isEmpty() || part.startsWith("dev.phonebridge.companion/")) continue;
-            if (keep.length() > 0) keep.append(':');
-            keep.append(part);
-        }
-        adb.sh("settings put secure enabled_accessibility_services " + Sh.q(keep.toString()), 10000);
-        adb.sh("cmd notification disallow_listener dev.phonebridge.companion/dev.phonebridge.companion.NotifListener >/dev/null 2>&1", 10000);
-        Log.i(TAG, "switched off 1.0's helper app");
-    }
-
-    byte[] asset(String name) throws IOException {
-        try (InputStream in = ctx.getAssets().open(name)) {
-            ByteArrayOutputStream o = new ByteArrayOutputStream();
-            byte[] b = new byte[65536];
-            int n;
-            while ((n = in.read(b)) > 0) o.write(b, 0, n);
-            return o.toByteArray();
-        }
-    }
-
-    /**
-     * Power mode off: Thumbwire stops using Wireless debugging. It closes the stable port, forgets
-     * the pairing (so nothing reconnects, and the boot receiver leaves Wireless debugging alone)
-     * and carries on in Standard mode. Thumbwire's own services stay on: their grants survive.
-     */
-    public void turnOffPowerMode() {
-        new Thread(() -> {
-            adb.forgetPairing();
-            prefs.edit().putString("mode", "standard").putBoolean("power_prompt_seen", true).apply();
-            Log.i(TAG, "Power mode turned off");
-            changed();
-        }, "power-off").start();
-    }
-
-    /** Android's own switch. Some Android 17 builds always report it to apps as off; see renderSetup. */
-    public boolean developerOptionsOn() {
-        return Settings.Global.getInt(ctx.getContentResolver(), Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1;
-    }
 
     static void sleep(long ms) {
         try {

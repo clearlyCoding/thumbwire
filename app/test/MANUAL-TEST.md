@@ -4,8 +4,8 @@ Run these on a physical phone (Android 11 or newer; ideally one Pixel-style and 
 a release. Use Claude (claude.ai or the app) with the Thumbwire connector, or any MCP client.
 Tick each line; note the phone, Android version and what happened when something fails.
 
-## A. Fresh install, Standard mode
-- [ ] Install the APK from a file. Open Thumbwire, allow notifications, choose *Standard mode*.
+## A. Fresh install
+- [ ] Install the APK from a file. Open Thumbwire and allow notifications.
 - [ ] *Open Accessibility settings* lands on Thumbwire's entry (or the list). Switching it on shows
       Android's warning. If it says *Restricted setting*: *Open App info › ⋮ › Allow restricted
       settings* works, then the switch turns on. Note the exact wording on this phone.
@@ -13,10 +13,10 @@ Tick each line; note the phone, Android version and what happened when something
 - [ ] *Run in the background › Allow* shows Android's dialog; the step turns ✓. (Samsung: add to
       *Never sleeping apps*.)
 - [ ] *Start Thumbwire*: the dashboard shows *Ready for Claude* once the fixed address is set.
-- [ ] Developer options stay off throughout.
+- [ ] Developer options stay off throughout; nothing mentions Wireless debugging or pairing.
 
-## B. Tools in Standard mode
-- [ ] `phone_status` ends with "Standard mode; accessibility on; notification access on".
+## B. Tools
+- [ ] `phone_status` ends with "Thumbwire: accessibility on; notification access on".
 - [ ] `screen`, `screen mode=screenshot` (marks drawn), `tap` by id and by text, `scroll`, `swipe`.
 - [ ] `type_text` with accents and emoji; `press_key` back, home, recents, notifications,
       collapse, enter (in a search field), delete, volume_up, play_pause.
@@ -26,13 +26,16 @@ Tick each line; note the phone, Android version and what happened when something
       (asks for *Modify system settings*, then works); wifi off is refused without allow_risky.
 - [ ] `phone_data` contacts: Android asks on the phone; after *Allow*, the call works.
 - [ ] `files list Download` asks for *All files access*; after granting, read and write work.
-- [ ] `clipboard set` then `get`; `shell` says it needs Power mode.
+- [ ] `clipboard set` then `get`. `press_key tab` says Android doesn't let apps press it.
+- [ ] Slow steps: open a heavy app with `open_app` right after a restart; it's reported as open (or
+      the app in front is named) without an error. `tap text=…` on a screen still loading finds
+      the element within about 2 seconds.
 - [ ] Lock the phone. A tap wakes it; a swipe lock is dismissed; with a PIN, `unlock pin=…` works
       (or returns a clear failure on this phone's lock screen).
 
 ## C. Restart
-- [ ] Restart the phone and don't touch it. Within a few minutes `phone_status` answers through
-      the connector, and Wireless debugging is still off.
+- [ ] Restart the phone and unlock it. Within a few minutes `phone_status` answers through the
+      connector, on Wi-Fi and on mobile data alike.
 
 ## D. Privacy
 - [ ] Text yourself (or receive) "Your verification code is 482913". `notifications`,
@@ -48,14 +51,11 @@ Tick each line; note the phone, Android version and what happened when something
 - [ ] A password field never shows its text, even with "show password" on.
 - [ ] *Copy logs* and the activity list contain no hidden values.
 
-## E. Power mode
-- [ ] *Options › Add Power mode*: pairing through the notification works; the dashboard says
-      "Power mode: connected". `shell id` runs as shell (uid 2000); `device_setting wifi` can switch
-      (with allow_risky for off).
-- [ ] Turn Wireless debugging off: `phone_status` reports the link down; `screen`, `tap` and
-      `notifications` still work.
-
-## F. Update from 1.0
-- [ ] On a phone set up with 1.0 (Power mode, helper installed), install 1.1 over it. Within about
-      a minute, Thumbwire's own accessibility service is on and the helper's is off. The dashboard
-      offers *Remove the old helper*; Android asks to confirm; the tools keep working afterwards.
+## E. Update from 1.0 or an earlier 1.1 beta
+- [ ] On a phone that 1.0 (or beta 1/2) paired, install 1.1 over it. The dashboard shows *Thumbwire
+      no longer uses Wireless debugging*; *Open Developer options* opens them; *Done* hides the
+      note for good. *Copy logs* says nothing about adb.
+- [ ] With 1.0's helper app still installed and Thumbwire's own accessibility switch off: the tools
+      keep working through the helper (status, screen, tap, back/home), and the dashboard asks to
+      switch. After turning on Thumbwire's switch, *Remove the old helper* uninstalls it (Android
+      asks to confirm) and the tools keep working.

@@ -28,49 +28,30 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
 import dev.phonebridge.app.WakeActivity;
-import dev.phonebridge.app.adb.AdbConnection;
-import dev.phonebridge.app.adb.AdbManager;
 
 /**
- * Phone operations used by the tools. Each picks a route: Thumbwire's accessibility service or a
- * platform API (Standard mode), or adb through Wireless debugging (Power mode). While Power mode's
- * link is up, operations keep 1.0's adb routes; otherwise they take Standard mode's, and what only
- * adb can do fails with {@link NeedsPower} or {@link AdbDown}.
+ * Phone operations used by the tools, through Thumbwire's accessibility service (or 1.0's helper
+ * app while a phone still has it, see {@link A11yRouter}) and platform APIs. Thumbwire never uses
+ * adb or Wireless debugging.
  */
 public final class Device {
     public static class Locked extends IOException { Locked(String m) { super(m); } }
-
-    /** The operation needs Power mode (adb), which this phone isn't set up for. */
-    public static class NeedsPower extends IOException {
-        public NeedsPower(String what) {
-            super((what == null ? "This" : what) + " needs Power mode (adb through Wireless debugging), which this phone doesn't use. "
-                    + "The user can turn it on in Thumbwire › Options › Power mode.");
-        }
-    }
-
-    /** Power mode is set up, but its adb link is down right now. */
-    public static class AdbDown extends IOException {
-        AdbDown(String m) { super(m); }
-    }
 
     static final String NOTIF_OFF = "Thumbwire's notification access is off. The user can turn it on in Settings (search for "
             + "'Notification access') › Thumbwire.";
 
     final Context ctx;
-    public final AdbManager adb;
     /** Accessibility: Thumbwire's own service, or the 1.0 helper (see {@link A11yRouter}). */
     public final A11yApi companion;
     public final Object uiLock = new Object();
@@ -81,17 +62,10 @@ public final class Device {
     private final Map<String, String> labels = new HashMap<>();
     private long labelsAt;
 
-    public Device(Context ctx, AdbManager adb, A11yApi companion) {
+    public Device(Context ctx, A11yApi companion) {
         this.ctx = ctx;
-        this.adb = adb;
         this.companion = companion;
     }
-
-    /** Power mode is set up (Wireless debugging was paired). */
-    public boolean powerMode() { return adb.isPaired(); }
-
-    /** Power mode's adb link is up right now, so 1.0's adb routes apply. */
-    public boolean adbReady() { return adb.isPaired() && adb.state() == AdbManager.State.CONNECTED; }
 
     /** Thumbwire's accessibility service (or the 1.0 helper) is available. */
     public boolean useCompanion() { return companion != null && companion.available(); }
@@ -101,7 +75,7 @@ public final class Device {
         return new IOException(e.getMessage() == null ? e.toString() : e.getMessage());
     }
 
-    /** The error when the accessibility route failed (or is off) and there's no Power mode to fall back on. */
+    /** The error when the accessibility route failed, or the service is off. */
     static IOException noRoute(IOException a11yError) {
         return a11yError != null ? a11yError : new IOException(A11yRouter.OFF);
     }
@@ -113,67 +87,6 @@ public final class Device {
         } catch (JSONException ignored) {
         }
         return o;
-    }
-
-    /**
-     * After the accessibility route failed (err) or isn't available (err == null): returns if the
-     * caller should fall back to adb, else throws. A link that's down mustn't replace the real
-     * accessibility error, so with an error the fallback runs only while the link is up. Without
-     * accessibility at all, a paired phone still tries adb (it may reconnect).
-     */
-    private void adbFallbackOrThrow(IOException err) throws IOException {
-        if (adbReady()) return;
-        if (err != null || !powerMode()) throw noRoute(err);
-    }
-
-    private IOException down(IOException e) {
-        if (e instanceof AdbDown || adb.state() == AdbManager.State.CONNECTED) return e;
-        String m = e.getMessage() == null ? e.toString() : e.getMessage();
-        String h = adb.hint();
-        if (h != null) m = m.replace(h, "").trim(); // the state message, then the hint once
-        return new AdbDown("Power mode's adb link is down right now (" + m + ")." + (h != null ? " " + h : ""));
-    }
-
-    /** adb shell (Power mode). Throws {@link NeedsPower} on a phone without it, {@link AdbDown} while its link is down. */
-    public AdbConnection.ShellResult sh(String cmd, long timeoutMs) throws IOException {
-        if (!adb.isPaired()) throw new NeedsPower(null);
-        try {
-            return adb.sh(cmd, timeoutMs);
-        } catch (IOException e) {
-            throw down(e);
-        }
-    }
-
-    public String out(String cmd) throws IOException { return sh(cmd, 20000).out; }
-
-    public byte[] exec(String cmd, long timeoutMs) throws IOException {
-        if (!adb.isPaired()) throw new NeedsPower(null);
-        try {
-            return adb.exec(cmd, timeoutMs);
-        } catch (IOException e) {
-            throw down(e);
-        }
-    }
-
-    public String execWithInput(String cmd, byte[] input, long timeoutMs) throws IOException {
-        if (!adb.isPaired()) throw new NeedsPower(null);
-        try {
-            return adb.execWithInput(cmd, input, timeoutMs);
-        } catch (IOException e) {
-            throw down(e);
-        }
-    }
-
-    /** Several commands in one adb round trip. */
-    public Map<String, String> batch(LinkedHashMap<String, String> parts, long timeoutMs) throws IOException {
-        StringBuilder s = new StringBuilder();
-        for (Map.Entry<String, String> e : parts.entrySet())
-            s.append("echo '@@").append(e.getKey()).append("@@'; ( ").append(e.getValue()).append(" ) 2>&1; ");
-        String o = sh(s.toString(), timeoutMs).out;
-        Map<String, String> res = new HashMap<>();
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("@@(\\w+)@@\\n?(.*?)(?=@@\\w+@@|\\z)", java.util.regex.Pattern.DOTALL).matcher(o);
-        while (m.find()) res.put(m.group(1), m.group(2));
-        return res;
     }
 
     public int sdk() { return android.os.Build.VERSION.SDK_INT; }
@@ -188,12 +101,14 @@ public final class Device {
             d.getRealSize(p);
             if (p.x > 0 && p.y > 0) return new int[]{p.x, p.y};
         }
-        if (size == null) {
-            int[] s = Parse.wmSize(out("wm size"));
-            size = s != null ? s : new int[]{1080, 2400};
+        try {
+            android.graphics.Rect b = ((android.view.WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE))
+                    .getMaximumWindowMetrics().getBounds();
+            if (b.width() > 0 && b.height() > 0) return new int[]{b.width(), b.height()};
+        } catch (Exception ignored) {
         }
-        int rot = Parse.surfaceOrientation(out("dumpsys input | grep -m1 SurfaceOrientation"));
-        return (rot == 1 || rot == 3) ? new int[]{size[1], size[0]} : size.clone();
+        if (size == null) size = new int[]{1080, 2400};
+        return size.clone();
     }
 
     // ------------------------------------------------------------------ state
@@ -240,7 +155,7 @@ public final class Device {
         }
     }
 
-    /** Shows Android's prompt for runtime permissions (Standard mode asks when a tool first needs one). */
+    /** Shows Android's prompt for runtime permissions (asked when a tool first needs one). */
     public void askPermission(String... perms) {
         Intent i = new Intent(ctx, dev.phonebridge.app.PermissionActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra(dev.phonebridge.app.PermissionActivity.EXTRA_PERMISSIONS, perms);
@@ -273,18 +188,10 @@ public final class Device {
         }
     }
 
-    /** Turns the screen on: adb's WAKEUP key in Power mode; otherwise a wake lock, then a brief wake screen. */
+    /** Turns the screen on: a wake lock, then a brief wake screen. */
     @SuppressWarnings("deprecation")
     public void wake() throws IOException {
         if (awake()) return;
-        if (adbReady()) {
-            try {
-                sh("input keyevent KEYCODE_WAKEUP", 10000);
-            } catch (IOException ignored) {
-            }
-            for (int i = 0; i < 8 && !awake(); i++) sleep(100);
-            if (awake()) return;
-        }
         screenOn(8000); // long enough to get past the lock screen, which turns the screen off quickly
         for (int i = 0; i < 10 && !awake(); i++) sleep(100);
         if (!awake()) {
@@ -301,14 +208,6 @@ public final class Device {
 
     /** Dismisses a lock screen that has no PIN, pattern or password. */
     private void dismissInsecureKeyguard() throws IOException {
-        if (adbReady()) {
-            try {
-                sh("wm dismiss-keyguard", 10000);
-                sleep(600);
-                if (!keyguard()) return;
-            } catch (IOException ignored) {
-            }
-        }
         if (!useCompanion()) return;
         startOwn(WakeActivity.class, true);
         for (int i = 0; i < 40 && keyguard(); i++) sleep(100);
@@ -335,45 +234,34 @@ public final class Device {
         if (awake() && !keyguard()) readyUntil = System.currentTimeMillis() + 4000;
     }
 
-    /** The app in front: accessibility's window list (cheap), else adb's dumpsys (Power mode). */
+    /** The app in front, from accessibility's window list. */
     public Map<String, String> foreground() throws IOException {
-        IOException err = null;
-        if (useCompanion()) {
+        if (!useCompanion()) throw noRoute(null);
+        Map<String, String> m = new HashMap<>();
+        try {
+            JSONObject st = companion.req("GET", "/state", null, 5000);
+            for (String k : new String[]{"package", "window", "system_window"})
+                if (!st.optString(k).isEmpty()) m.put(k, st.optString(k));
+        } catch (IOException e) {
+            if (!String.valueOf(e.getMessage()).contains("no such endpoint")) throw e;
+        }
+        if (!m.containsKey("package")) {
+            // 1.0's helper has no /state: the package of the window it reads.
             try {
-                JSONObject st = companion.req("GET", "/state", null, 5000);
-                Map<String, String> m = new HashMap<>();
-                for (String k : new String[]{"package", "window", "system_window"})
-                    if (!st.optString(k).isEmpty()) m.put(k, st.optString(k));
-                return m;
+                String pkg = UiTree.fromCompanion(companion.req("GET", "/tree", null, 10000), false).focusPkg;
+                if (!pkg.isEmpty()) m.put("package", pkg);
             } catch (Exception e) {
-                err = io(e); // the 1.0 helper has no /state
+                throw io(e);
             }
         }
-        adbFallbackOrThrow(err);
-        return Parse.focus(out("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'"));
+        return m;
     }
 
     public String unlock(String pin) throws IOException {
         synchronized (uiLock) {
             readyUntil = 0;
-            if (adbReady()) {
-                if (!(Boolean) screenState().get("awake")) { sh("input keyevent KEYCODE_WAKEUP", 10000); sleep(700); }
-                sh("wm dismiss-keyguard", 10000);
-                sleep(800);
-                if (!(Boolean) screenState().get("keyguard")) return "unlocked";
-                if (pin == null || pin.isEmpty()) {
-                    int[] d = displaySize();
-                    sh("input swipe " + d[0] / 2 + " " + (int) (d[1] * 0.85) + " " + d[0] / 2 + " " + (int) (d[1] * 0.3) + " 250", 10000);
-                    sleep(800);
-                    return (Boolean) screenState().get("keyguard") ? "the phone needs the user's PIN, pattern or fingerprint" : "unlocked";
-                }
-                if (!pin.matches("[0-9A-Za-z]{4,32}")) throw new IllegalArgumentException("PIN/password must be 4-32 letters or digits");
-                sh("input text " + Sh.q(pin) + "; input keyevent KEYCODE_ENTER", 15000);
-                sleep(1200);
-                return (Boolean) screenState().get("keyguard") ? "still locked (wrong PIN, or a pattern/biometric is needed)" : "unlocked";
-            }
-            // Standard mode, best effort: wake; a lock screen without a PIN is dismissed; otherwise
-            // bring up the PIN screen and press the PIN's keys through accessibility.
+            // Best effort: wake; a lock screen without a PIN is dismissed; otherwise bring up the
+            // PIN screen and press the PIN's keys through accessibility.
             if (!useCompanion()) throw noRoute(null);
             PowerManager.WakeLock hold = screenOn(30000);
             try {
@@ -400,12 +288,12 @@ public final class Device {
         for (int i = 0; i < 25 && keyguard() && r.optBoolean("ok"); i++) sleep(200);
         if (!keyguard()) return "unlocked";
         if (!r.optBoolean("ok"))
-            return "couldn't enter the PIN: " + r.optString("error") + ". Without Power mode, Thumbwire unlocks by pressing the "
-                    + "keypad's keys, which doesn't work on every phone; ask the user to unlock it.";
+            return "couldn't enter the PIN: " + r.optString("error") + ". Thumbwire unlocks by pressing the keypad's keys, "
+                    + "which doesn't work on every phone; ask the user to unlock it.";
         return "still locked (wrong PIN, or a pattern/biometric is needed)";
     }
 
-    // ------------------------------------------------------------------ apps (PackageManager, no adb needed)
+    // ------------------------------------------------------------------ apps (PackageManager)
 
     public synchronized Map<String, String> launchableApps() {
         if (System.currentTimeMillis() - labelsAt < 120000 && !labels.isEmpty()) return labels;
@@ -501,35 +389,41 @@ public final class Device {
 
     public Map<String, Object> launch(String pkg) throws IOException {
         synchronized (uiLock) {
-            if (adbReady()) {
-                String comp = Parse.resolveActivity(out("cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER " + Sh.q(pkg)));
-                boolean started = false;
-                if (comp != null) {
-                    String r = sh("am start -n " + Sh.q(comp) + " -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000", 20000).text();
-                    started = !r.contains("Error") && !r.contains("does not exist");
-                }
-                if (!started) {
-                    String r = sh("monkey -p " + Sh.q(pkg) + " -c android.intent.category.LAUNCHER 1", 20000).text();
-                    if (r.contains("No activities found")) throw new IOException(pkg + " has no screen that can be opened");
-                }
-            } else {
-                Intent li = ctx.getPackageManager().getLaunchIntentForPackage(pkg);
-                if (li == null || li.getComponent() == null) throw new IOException(pkg + " has no screen that can be opened");
-                startActivity(obj("component", li.getComponent().flattenToString(), "action", Intent.ACTION_MAIN,
-                        "category", Intent.CATEGORY_LAUNCHER, "flags", 0x10200000));
-            }
-            long end = System.currentTimeMillis() + 6000;
-            String fg = null;
-            while (System.currentTimeMillis() < end) {
-                fg = foreground().get("package");
-                if (pkg.equals(fg)) break;
-                sleep(400);
+            Intent li = ctx.getPackageManager().getLaunchIntentForPackage(pkg);
+            if (li == null || li.getComponent() == null) throw new IOException(pkg + " has no screen that can be opened");
+            JSONObject spec = obj("component", li.getComponent().flattenToString(), "action", Intent.ACTION_MAIN,
+                    "category", Intent.CATEGORY_LAUNCHER, "flags", 0x10200000);
+            String before = foreground().get("package");
+            startActivity(spec);
+            String fg = waitForApp(pkg, before, 6000);
+            if (!pkg.equals(fg) && java.util.Objects.equals(fg, before)) {
+                // Nothing came up (a slow start, or Android dropped the request): ask once more; it
+                // only brings the app forward.
+                startActivity(spec);
+                fg = waitForApp(pkg, before, 8000);
             }
             Map<String, Object> m = new HashMap<>();
             m.put("opened", pkg.equals(fg));
             m.put("foreground", fg);
             return m;
         }
+    }
+
+    /**
+     * Waits for pkg in front. Stops early when another app settled in front instead (an app can
+     * open on a screen from another package, such as Settings' search).
+     */
+    private String waitForApp(String pkg, String before, long ms) throws IOException {
+        long end = System.currentTimeMillis() + ms;
+        String fg = null, prev = null;
+        while (System.currentTimeMillis() < end) {
+            fg = foreground().get("package");
+            if (pkg.equals(fg)) break;
+            if (fg != null && !fg.equals(before) && fg.equals(prev)) break;
+            prev = fg;
+            sleep(600);
+        }
+        return fg;
     }
 
     /** Starts an activity from Thumbwire itself; Android allows that from the background while its accessibility service is on. */
@@ -539,7 +433,7 @@ public final class Device {
         if (!r.optBoolean("ok")) throw new IOException(r.optString("error", "Android didn't start it"));
     }
 
-    /** open_intent without adb: activities through the accessibility service; broadcasts and services from Thumbwire. */
+    /** open_intent: activities through the accessibility service; broadcasts and services from Thumbwire. */
     public String sendIntent(String kind, JSONObject spec) throws Exception {
         if (kind.equals("start")) {
             startActivity(spec);
@@ -567,39 +461,22 @@ public final class Device {
 
     public UiTree.Screen dumpUi(boolean includeSystem) throws IOException {
         synchronized (uiLock) {
+            if (!useCompanion()) throw noRoute(null);
             UiTree.Screen scr = null;
-            String err = null;
-            if (useCompanion()) {
+            // An app that is still opening shows no elements for a moment: look again briefly
+            // before reporting an empty screen.
+            for (int attempt = 0; attempt < 3; attempt++) {
+                if (attempt > 0) sleep(700);
                 try {
                     scr = UiTree.fromCompanion(companion.req("GET", "/tree", null, 10000), includeSystem);
                 } catch (Exception e) {
-                    err = e.getMessage();
                     companion.forget();
+                    if (attempt == 2) throw io(e);
+                    continue;
                 }
+                if (!scr.elements.isEmpty()) break;
             }
-            if (scr == null) adbFallbackOrThrow(err != null ? new IOException(err) : null);
-            if (scr == null) {
-                int[] d = displaySize();
-                String path = "/data/local/tmp/phonebridge_ui.xml";
-                for (int attempt = 0; attempt < 3 && scr == null; attempt++) {
-                    boolean windows = attempt < 2;
-                    String o = sh("killall uiautomator >/dev/null 2>&1; rm -f " + path + "; uiautomator dump " + (windows ? "--windows " : "")
-                            + path + " >/dev/null 2>/data/local/tmp/pb_err; cat " + path + " 2>/dev/null || cat /data/local/tmp/pb_err", 40000).out;
-                    if (o.contains("<hierarchy") || o.contains("<displays")) {
-                        try {
-                            scr = UiTree.fromUiautomator(o, d[0], d[1], includeSystem);
-                        } catch (Exception e) {
-                            err = "could not parse the UI dump: " + e.getMessage();
-                        }
-                    } else {
-                        err = o.contains("could not get idle state")
-                                ? "the screen never became idle (an animation or video is running); use a screenshot instead"
-                                : (o.trim().isEmpty() ? "uiautomator returned nothing" : o.trim());
-                        sleep(400);
-                    }
-                }
-            }
-            if (scr == null) throw new IOException(err != null ? err : "could not read the screen");
+            if (scr == null) throw new IOException("could not read the screen");
             if (scr.focusPkg.isEmpty()) {
                 String fg = foreground().get("package");
                 if (fg != null) scr.focusPkg = fg;
@@ -631,9 +508,12 @@ public final class Device {
     /** boxes: device-coordinate areas painted black (passwords and masked values). */
     public Shot screenshot(int maxDim, int quality, List<UiTree.Element> marks, boolean grid, List<int[]> boxes) throws IOException {
         synchronized (uiLock) {
+            if (!useCompanion()) throw noRoute(null);
             boolean draw = (marks != null && !marks.isEmpty()) || grid || (boxes != null && !boxes.isEmpty());
             IOException err = null;
-            if (useCompanion() && (!draw || !adbReady())) {
+            // Android allows about one accessibility screenshot a second: a second try covers that.
+            for (int attempt = 0; attempt < 2; attempt++) {
+                if (attempt > 0) sleep(1100);
                 try {
                     A11yApi.Raw r = companion.raw("GET", "/screenshot?max=" + maxDim + "&q=" + (draw ? 92 : quality), null, 15000);
                     Shot s = new Shot();
@@ -661,27 +541,7 @@ public final class Device {
                     err = io(e);
                 }
             }
-            adbFallbackOrThrow(err);
-            byte[] png = exec("screencap -p", 30000);
-            Bitmap bmp = BitmapFactory.decodeByteArray(png, 0, png.length);
-            if (bmp == null) throw new IOException("screencap failed: " + new String(png, 0, Math.min(200, png.length), StandardCharsets.UTF_8));
-            Shot s = new Shot();
-            s.dw = bmp.getWidth();
-            s.dh = bmp.getHeight();
-            s.scale = Math.min(1f, (float) maxDim / Math.max(s.dw, s.dh));
-            Bitmap out = s.scale < 1f ? Bitmap.createScaledBitmap(bmp, Math.round(s.dw * s.scale), Math.round(s.dh * s.scale), true) : bmp;
-            out = out.copy(Bitmap.Config.ARGB_8888, true);
-            s.blank = isBlank(out);
-            drawBoxes(out, boxes, s.scale);
-            if (marks != null && !marks.isEmpty()) drawMarks(out, marks, s.scale);
-            if (grid) drawGrid(out, s.scale, s.dw, s.dh);
-            ByteArrayOutputStream o = new ByteArrayOutputStream();
-            out.compress(Bitmap.CompressFormat.JPEG, quality, o);
-            s.data = o.toByteArray();
-            s.w = out.getWidth();
-            s.h = out.getHeight();
-            shotScale = s.scale;
-            return s;
+            throw err;
         }
     }
 
@@ -766,7 +626,6 @@ public final class Device {
         return new JSONArray().put(new JSONArray().put(x).put(y));
     }
 
-    /** Runs strokes through accessibility; on failure falls back to adb (Power mode) or throws. */
     /** Set when a touch may or may not have landed; the tool's reply says so (see takeTouchNote). */
     private final ThreadLocal<String> touchNote = new ThreadLocal<>();
 
@@ -776,56 +635,52 @@ public final class Device {
         return n;
     }
 
-    private boolean touch(JSONArray strokes, String what) throws IOException {
-        IOException err = null;
-        if (useCompanion()) {
+    /** Runs strokes through accessibility, or throws. */
+    private void touch(JSONArray strokes, String what) throws IOException {
+        if (!useCompanion()) throw noRoute(null);
+        for (int attempt = 0; attempt < 2; attempt++) {
+            if (attempt > 0) sleep(400);
+            String outcome;
             try {
-                String outcome = gesture(strokes);
-                if (outcome.equals("completed")) return true;
-                if (!outcome.equals("not_dispatched")) {
-                    // Cancelled or no answer: it may have landed. Never repeat it through adb (a second
-                    // tap could send something twice); say so and let the screen tell.
-                    touchNote.set("(Android reported the " + what + " as interrupted, usually because the screen changed during it, "
-                            + "so it may or may not have landed. Check the screen before trying again.)");
-                    return true;
-                }
-                err = new IOException("Android didn't accept the " + what + " (the screen may be off or locked)");
+                outcome = gesture(strokes);
             } catch (Exception e) {
-                err = io(e);
+                throw io(e);
             }
+            if (outcome.equals("completed")) return;
+            if (!outcome.equals("not_dispatched")) {
+                // Cancelled or no answer: it may have landed. Never repeat it blindly (a second tap
+                // could send something twice); say so and let the screen tell.
+                touchNote.set("(Android reported the " + what + " as interrupted, usually because the screen changed during it, "
+                        + "so it may or may not have landed. Check the screen before trying again.)");
+                return;
+            }
+            // not_dispatched: nothing reached the screen, so trying once more is safe.
         }
-        adbFallbackOrThrow(err);
-        return false;
+        throw new IOException("Android didn't accept the " + what + " (the screen may be off or locked)");
     }
 
     public void tap(int x, int y) throws IOException {
         synchronized (uiLock) {
-            if (touch(new JSONArray().put(stroke(at(x, y), 60, 0)), "tap")) return;
-            sh("input tap " + x + " " + y, 15000);
+            touch(new JSONArray().put(stroke(at(x, y), 60, 0)), "tap");
         }
     }
 
     public void longPress(int x, int y, int ms) throws IOException {
         synchronized (uiLock) {
-            if (touch(new JSONArray().put(stroke(at(x, y), ms, 0)), "long press")) return;
-            sh("input swipe " + x + " " + y + " " + x + " " + y + " " + ms, 15000 + ms);
+            touch(new JSONArray().put(stroke(at(x, y), ms, 0)), "long press");
         }
     }
 
     public void doubleTap(int x, int y) throws IOException {
         synchronized (uiLock) {
-            if (touch(new JSONArray().put(stroke(at(x, y), 40, 0)).put(stroke(at(x, y), 40, 140)), "double tap")) return;
-            sh("(input tap " + x + " " + y + " &) ; sleep 0.12; input tap " + x + " " + y, 15000);
+            touch(new JSONArray().put(stroke(at(x, y), 40, 0)).put(stroke(at(x, y), 40, 140)), "double tap");
         }
     }
 
     public void swipe(int x1, int y1, int x2, int y2, int ms) throws IOException {
         synchronized (uiLock) {
-            if (!adbReady()) {
-                JSONArray pts = new JSONArray().put(new JSONArray().put(x1).put(y1)).put(new JSONArray().put(x2).put(y2));
-                if (touch(new JSONArray().put(stroke(pts, ms, 0)), "swipe")) return;
-            }
-            sh("input swipe " + x1 + " " + y1 + " " + x2 + " " + y2 + " " + ms, 15000 + ms);
+            JSONArray pts = new JSONArray().put(new JSONArray().put(x1).put(y1)).put(new JSONArray().put(x2).put(y2));
+            touch(new JSONArray().put(stroke(pts, ms, 0)), "swipe");
         }
     }
 
@@ -854,7 +709,7 @@ public final class Device {
         for (String[] x : k) KEYS.put(x[0], x[1]);
     }
 
-    /** Keys Standard mode presses through accessibility: global actions and editing keys on the focused field. */
+    /** Keys pressed through accessibility: global actions and editing keys on the focused field. */
     static final Set<String> A11Y_KEYS = new HashSet<>(Arrays.asList("back", "home", "recents", "app_switch", "notifications",
             "quick_settings", "collapse", "lock", "sleep", "power_menu", "screenshot", "enter", "delete", "backspace",
             "forward_delete", "copy", "paste", "cut", "select_all", "move_home", "move_end", "left", "right", "space"));
@@ -863,44 +718,14 @@ public final class Device {
         String n = name.trim().toLowerCase(Locale.ROOT).replace(' ', '_').replace('-', '_');
         synchronized (uiLock) {
             if (n.equals("lock") || n.equals("sleep") || n.equals("power")) readyUntil = 0;
-            if (!adbReady()) {
-                String r = keyStandard(n, Math.max(1, Math.min(times, 50)), longPress);
-                if (r != null) return r;
-                if (!powerMode()) throw new NeedsPower("The " + name + " key");
-            }
-            switch (n) {
-                case "notifications": return sh("cmd statusbar expand-notifications", 10000).text();
-                case "quick_settings": return sh("cmd statusbar expand-settings", 10000).text();
-                case "collapse": return sh("cmd statusbar collapse", 10000).text();
-                case "lock": return sh("input keyevent KEYCODE_SLEEP", 10000).text();
-                case "power_menu":
-                    if (useCompanion()) {
-                        try {
-                            companion.req("POST", "/global", new JSONObject().put("action", "power_dialog"), 5000);
-                            return "";
-                        } catch (Exception ignored) {
-                        }
-                    }
-                    return sh("input keyevent --longpress KEYCODE_POWER", 10000).text();
-                case "select_all":
-                    return sh("input keycombination KEYCODE_CTRL_LEFT KEYCODE_A", 10000).text();
-                default:
-                    break;
-            }
-            String code = KEYS.get(n);
-            if (code == null) {
-                String up = name.trim().toUpperCase(Locale.ROOT);
-                if (up.matches("\\d{1,3}")) code = up;
-                else if (up.matches("(KEYCODE_)?[A-Z0-9_]+")) code = up.startsWith("KEYCODE_") ? up : "KEYCODE_" + up;
-                else throw new IllegalArgumentException("unknown key " + name);
-            }
-            StringBuilder codes = new StringBuilder();
-            for (int i = 0; i < Math.max(1, Math.min(times, 50)); i++) codes.append(' ').append(code);
-            return sh("input keyevent " + (longPress ? "--longpress" : "") + codes, 20000).text();
+            String r = keyStandard(n, Math.max(1, Math.min(times, 50)), longPress);
+            if (r != null) return r;
+            throw new IOException("Android doesn't let apps press the " + name + " key. Tap the on-screen control for it instead "
+                    + "(read the screen), or use another tool: device_setting for brightness and the like, media for playback.");
         }
     }
 
-    /** A key without adb; null when Standard mode can't press this one. */
+    /** A key through accessibility or a platform API; null when Android offers apps no way to press this one. */
     private String keyStandard(String n, int times, boolean longPress) throws IOException {
         switch (n) {
             case "wake":
@@ -952,110 +777,84 @@ public final class Device {
         try {
             r = companion.req("POST", "/key", obj("key", n, "times", times), 15000);
         } catch (IOException e) {
-            if (String.valueOf(e.getMessage()).contains("no such endpoint")) return null; // the 1.0 helper
-            throw e;
+            if (!String.valueOf(e.getMessage()).contains("no such endpoint")) throw e;
+            return helperGlobal(n, times); // 1.0's helper: global actions only
         }
         if (r.optBoolean("ok")) return r.optString("note", "");
         if (r.optBoolean("unsupported")) return null;
         throw new IOException(r.optString("error", "the " + n + " key failed"));
     }
 
-    public boolean keyboardShown() throws IOException {
-        IOException err = null;
-        if (useCompanion()) {
-            try {
-                return companion.req("GET", "/state", null, 5000).optBoolean("keyboard");
-            } catch (Exception e) {
-                err = io(e);
-            }
+    /** 1.0's helper app has no /key, only global actions; null for keys it can't press. */
+    private String helperGlobal(String n, int times) throws IOException {
+        String action;
+        switch (n) {
+            case "back": case "home": case "recents": case "notifications": case "quick_settings": case "screenshot":
+                action = n;
+                break;
+            case "app_switch": action = "recents"; break;
+            case "power_menu": action = "power_dialog"; break;
+            case "lock": case "sleep": action = "lock_screen"; break;
+            default: return null;
         }
-        adbFallbackOrThrow(err);
-        return Parse.imeShown(out("dumpsys input_method | grep -E 'mInputShown|mIsInputViewShown|mWindowVisible'"));
+        for (int i = 0; i < times; i++) {
+            JSONObject r = companion.req("POST", "/global", obj("action", action), 5000);
+            if (!r.optBoolean("ok")) throw new IOException(r.optString("error", "Android didn't do " + n));
+            if (times > 1) sleep(250);
+        }
+        return "";
+    }
+
+    public boolean keyboardShown() throws IOException {
+        if (!useCompanion()) throw noRoute(null);
+        try {
+            return companion.req("GET", "/state", null, 5000).optBoolean("keyboard");
+        } catch (IOException e) {
+            if (!String.valueOf(e.getMessage()).contains("no such endpoint")) throw e;
+            return last != null && last.keyboard != null; // 1.0's helper: what the last screen read showed
+        }
     }
 
     /**
      * Types into the focused field. replace=true swaps the field's content for the text (an empty
-     * text clears it); replace=false adds it after what the field holds. currentLen sizes the
-     * key-based clearing used when the accessibility service isn't active (Power mode).
+     * text clears it); replace=false adds it after what the field holds.
      */
-    public String typeText(String text, boolean enter, boolean replace, int currentLen) throws IOException {
+    public String typeText(String text, boolean enter, boolean replace) throws IOException {
         synchronized (uiLock) {
             String method = null;
-            IOException err = null;
-            if (useCompanion() && (replace || !text.isEmpty())) {
-                try {
-                    JSONObject r = companion.req("POST", "/type", obj("text", text, "mode", replace ? "replace" : "append"), 15000);
-                    if (r.optBoolean("ok")) method = r.optString("method", "accessibility");
-                    else err = new IOException(r.optString("error", "the field refused the text"));
-                } catch (Exception e) {
-                    err = io(e);
-                }
-            }
-            if (method == null && (replace || !text.isEmpty())) adbFallbackOrThrow(err);
-            if (method == null && replace) {
-                clearByKeys(currentLen);
-                if (text.isEmpty()) method = "select-all + delete";
-            }
-            if (method == null && !text.isEmpty()) {
-                if (!text.contains("\n") && Sh.inputTextOk(text)) {
-                    for (String c : Sh.inputTextCommands(text)) sh(c, 30000);
-                    method = "input text";
-                }
-                if (method == null) {
-                    boolean ascii = true;
-                    for (String l : text.split("\n", -1)) if (!Sh.inputTextOk(l)) ascii = false;
-                    if (ascii) {
-                        String[] lines = text.split("\n", -1);
-                        for (int i = 0; i < lines.length; i++) {
-                            for (String c : Sh.inputTextCommands(lines[i])) sh(c, 30000);
-                            if (i < lines.length - 1) sh("input keycombination KEYCODE_SHIFT_LEFT KEYCODE_ENTER", 10000);
-                        }
-                        method = "input text + shift-enter per line";
+            if (replace || !text.isEmpty()) {
+                if (!useCompanion()) throw noRoute(null);
+                IOException err = null;
+                // A field that is still appearing can refuse the text for a moment: one more try.
+                for (int attempt = 0; attempt < 2 && method == null; attempt++) {
+                    if (attempt > 0) sleep(500);
+                    try {
+                        JSONObject r = companion.req("POST", "/type", obj("text", text, "mode", replace ? "replace" : "append"), 15000);
+                        if (r.optBoolean("ok")) method = r.optString("method", "accessibility");
+                        else err = new IOException(r.optString("error", "the field refused the text"));
+                    } catch (Exception e) {
+                        err = io(e);
                     }
                 }
-                if (method == null)
-                    throw new IOException("This text has characters (emoji, accents, other scripts) that plain adb can't type, and "
-                            + "Thumbwire's accessibility service isn't on. " + A11yRouter.OFF);
+                if (method == null) throw err;
             }
-            if (enter) {
-                if (adbReady()) sh("input keyevent KEYCODE_ENTER", 10000);
-                else if (keyStandard("enter", 1, false) == null) throw new NeedsPower("Pressing Enter here");
-            }
+            if (enter && keyStandard("enter", 1, false) == null)
+                throw new IOException("This field has no Enter action. Tap its send or search button instead (read the screen).");
             return method == null ? "nothing" : method;
         }
     }
 
-    /** Empties the focused field with key presses: select-all + delete, then deletes from the end. */
-    private void clearByKeys(int currentLen) throws IOException {
-        synchronized (uiLock) {
-            sh("input keycombination KEYCODE_CTRL_LEFT KEYCODE_A; input keyevent KEYCODE_DEL", 10000);
-            int n = Math.min(Math.max(currentLen + 5, 20), 300);
-            StringBuilder dels = new StringBuilder();
-            for (int i = 0; i < n; i++) dels.append(" KEYCODE_DEL");
-            sh("input keyevent KEYCODE_MOVE_END; input keyevent" + dels, 60000);
-        }
-    }
-
-    /** The notifications in the shade: adb's dump while Power mode's link is up (as in 1.0), else Thumbwire's listener. */
+    /** The notifications in the shade, from Thumbwire's notification listener (or 1.0's helper). */
     public List<Map<String, Object>> notificationList() throws IOException {
-        if (adbReady()) {
-            try {
-                return Parse.notifications(sh("dumpsys notification --noredact", 30000).out);
-            } catch (IOException ignored) {
-            }
+        if (companion == null || !companion.notificationsAvailable()) throw new IOException(NOTIF_OFF);
+        JSONObject r;
+        try {
+            r = companion.notif("GET", "/notifications", null, 10000);
+        } catch (Exception e) {
+            throw io(e);
         }
-        IOException err = null;
-        if (companion != null && companion.notificationsAvailable()) {
-            try {
-                JSONObject r = companion.notif("GET", "/notifications", null, 10000);
-                if (r.optBoolean("ok")) return Parse.listenerNotifications(r.optJSONArray("notifications"));
-                err = new IOException(NOTIF_OFF);
-            } catch (Exception e) {
-                err = io(e);
-            }
-        }
-        if (err != null || !powerMode()) throw err != null ? err : new IOException(NOTIF_OFF);
-        return Parse.notifications(sh("dumpsys notification --noredact", 30000).out);
+        if (!r.optBoolean("ok")) throw new IOException(NOTIF_OFF);
+        return Parse.listenerNotifications(r.optJSONArray("notifications"));
     }
 
     static void sleep(long ms) {

@@ -7,8 +7,8 @@ import android.os.Bundle;
 
 /**
  * Invisible, momentary activity: Android 10+ only lets the app in front read the clipboard, so
- * the clipboard tool starts this (over adb), it reads the clip once it has focus, hands the text
- * to {@link ClipReader} and closes. Protected by WRITE_SECURE_SETTINGS so only adb and this app can start it.
+ * the clipboard tool starts this, it reads the clip once it has focus, hands the text to
+ * {@link ClipReader} and closes. Not exported: only Thumbwire can start it.
  */
 public class ClipActivity extends Activity {
     private boolean done;

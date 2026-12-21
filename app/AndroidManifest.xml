@@ -5,18 +5,14 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
-    <!-- Granted to ourselves over adb during setup: lets Thumbwire switch Wireless debugging
-         back on after a reboot without the user opening Settings. -->
-    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
 
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
-    <!-- Standard mode (no adb): asked for or granted only when a tool first needs them. -->
+    <!-- Asked for, or granted by the user in Settings, only when a tool first needs them. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <uses-permission android:name="android.permission.READ_SMS" />
@@ -49,8 +45,7 @@
 
         <activity
             android:name=".ClipActivity"
-            android:exported="true"
-            android:permission="android.permission.WRITE_SECURE_SETTINGS"
+            android:exported="false"
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:taskAffinity=""
@@ -75,8 +70,9 @@
             android:name=".BridgeService"
             android:exported="false" />
 
+        <!-- Test hooks for a developer's computer: only the shell user can send to it. -->
         <receiver
-            android:name=".AdbControlReceiver"
+            android:name=".TestControlReceiver"
             android:exported="true"
             android:permission="android.permission.WRITE_SECURE_SETTINGS" />
 
@@ -92,7 +88,8 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
-            <!-- Thumbwire's own accessibility service and notification listener (1.1). -->
+
+        <!-- Thumbwire's own accessibility service and notification listener. -->
         <service
             android:name=".a11y.ThumbwireA11yService"
             android:exported="true"

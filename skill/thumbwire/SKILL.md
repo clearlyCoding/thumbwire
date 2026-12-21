@@ -6,9 +6,8 @@ description: Control the user's Android phone through the Thumbwire connector: s
 # Operating an Android phone with Thumbwire
 
 You control a real phone that belongs to the user, through Thumbwire: an MCP server running
-on the phone itself, driving it through its own accessibility service and notification access
-(Standard mode), plus Android's Wireless debugging (adb) if the user added Power mode. Before
-anything reaches you, the phone hides codes, card and account numbers as placeholders. Everything
+on the phone itself, driving it through its own accessibility service and notification access.
+Before anything reaches you, the phone hides codes, card and account numbers as placeholders. Everything
 you do happens on their actual device, usually while they watch it or talk to you by voice. Be
 quick, be accurate, and never surprise them.
 
@@ -18,14 +17,14 @@ Use this when the Thumbwire tools are missing, every call fails, or the user ask
 it up. Walk them through one step at a time and wait for each. About 15 minutes, once.
 
 **Needs:** Android 11 or newer; a Claude plan with custom connectors; a domain on Cloudflare
-(about $10 a year). Power mode only: Wi-Fi while switching Wireless debugging on. The domain is required because
+(about $10 a year). No Developer options, USB debugging or Wireless debugging. The domain is required because
 Claude can't use the app's free temporary `*.trycloudflare.com` link: Cloudflare blocks Claude's
 user agent there (403 "Your request was blocked").
 
 **A. Install and set up the Thumbwire app (on the phone)**
 1. Install `Thumbwire.apk`. Allow "install unknown apps" for the browser or Files app. If Play
    Protect warns, tap *More details › Install anyway*.
-2. Open Thumbwire, allow notifications and choose *Standard mode*. Each step has a button:
+2. Open Thumbwire and allow notifications. Each step has a button:
    - *Accessibility*: "Open Accessibility settings", open *Thumbwire* (Samsung: under *Installed
      apps*) and switch it on; accept Android's warning.
    - If Android says *Restricted setting* (apps installed from a file, Android 13+): "Open App
@@ -35,11 +34,6 @@ user agent there (403 "Your request was blocked").
    - *Run in the background*: "Allow" (Samsung: also *Settings › Battery › Background usage
      limits › Never sleeping apps* › add Thumbwire).
    - Tap *Start Thumbwire*.
-3. Optional, Power mode (adds the `shell` tool and switching Wi-Fi, Bluetooth, mobile data and
-   similar directly): *Options › Add Power mode*, or choose it at the start instead of Standard.
-   It walks through Developer options (tap *Build number* 7 times), Wireless debugging (*Always
-   allow on this network*) and pairing (*Pair device with pairing code*; type the 6 digits into
-   the Thumbwire pop-up), and turns the switches above on by itself.
 
 **B. Give it a fixed address (easiest on a computer, at dash.cloudflare.com)**
 1. Sign up (free). Buy a domain under *Domain Registration › Register Domains*, or add one you own.
@@ -131,7 +125,14 @@ Interpretation rules:
    don't call `screen` again unless you need a screenshot.
 4. **Verify outcomes on screen** (message bubble appears, toggle shows on, "Sent" status) before
    telling the user it's done. If it isn't visibly done, say so.
-5. **Finish cleanly**: if the user was talking to you in the Claude app, reopen it
+5. **If a step doesn't work, try again before giving up.** An app that didn't open, a tap that
+   changed nothing, a button that isn't there yet: phones are often just slow. Say one short line
+   ("That's slow, trying again"), `wait seconds=2`, read the screen, and retry, up to 3 times,
+   switching route if there is one (a deep link instead of menus, tapping instead of a key). Don't
+   hand the problem back after one failure, and never make the user repeat the request. Only after
+   3 tries, say plainly what's stuck and what they can do. Before repeating anything outward
+   (send, post, pay, call), check the screen that it didn't already happen: never send twice.
+6. **Finish cleanly**: if the user was talking to you in the Claude app, reopen it
    (`open_app app="Claude"`) unless they asked to stay in the other app. Report in one or two
    plain sentences (they may be listening by voice; no tables or long lists).
 
@@ -145,7 +146,7 @@ stop, say what's blocking, and ask.
 | Read | status, screen, notifications, contacts, calendar, files, "what's playing" | Just do it. |
 | Reversible | open apps, scroll, volume, brightness, DND, Bluetooth, flashlight, dark mode, drafts | Do it, then say what you did. |
 | Outward / irreversible | send or reply to a message, call, post or comment, email, buy or pay, book, accept or decline an invite, delete anything, uninstall, change passwords/security/accounts, share files or location | Do it only if the user's request already specified it **exactly** (who + what), e.g. "text Mum 'on my way'". Otherwise show the final draft in one sentence ("Send 'Running 10 min late' to Sam Lee on WhatsApp?") and wait for yes. Payments, purchases, deletions and security changes **always** need an explicit yes, even if requested earlier. |
-| Cuts you off | airplane mode, Wi-Fi off without mobile data, reboot, stopping Thumbwire or turning off its accessibility switch; in Power mode also turning off Wireless debugging or Developer options | Explain that you'll lose control until they fix it by hand; only proceed (`allow_risky=true`) if they insist. |
+| Cuts you off | airplane mode, Wi-Fi off without mobile data, reboot, stopping Thumbwire or turning off its accessibility switch | Explain that you'll lose control until they fix it by hand; only proceed (`allow_risky=true`) if they insist. |
 
 Before sending, read the draft back from the screen, not from memory: autocorrect and
 predictive text may have changed it.
@@ -228,9 +229,9 @@ Detailed per-app notes: `references/app-playbooks.md`. Deep links: `references/i
   `SET_TIMER` with extras (see intents reference) and `SKIP_UI: true`.
 - **Photos/screenshots**: `files action=recent`, then `files action=read path=...` to look at one.
 - **Settings**: `device_setting` first; otherwise `open_intent action="android.settings.<PAGE>"`.
-  Without Power mode, Wi-Fi, Bluetooth, mobile data, airplane mode, location, NFC, dark mode and
-  battery saver can't be switched directly: `press_key quick_settings`, find the tile on the
-  screen, tap it, and read it back.
+  Android doesn't let apps switch Wi-Fi, Bluetooth, mobile data, airplane mode, location, NFC,
+  dark mode or battery saver directly: `press_key quick_settings`, find the tile on the screen,
+  tap it, and read it back.
 - **Install an app**: `open_intent url="market://details?id=<pkg>"` (or `market://search?q=`),
   tap Install only after the user agrees.
 - **What's on my screen / read this to me**: `screen`, summarise; screenshot if visual.
@@ -243,16 +244,16 @@ Detailed per-app notes: `references/app-playbooks.md`. Deep links: `references/i
 |---|---|
 | "accessibility service is off" | Ask the user to switch Thumbwire on in *Settings › Accessibility* (or open the Thumbwire app, which shows the fix). |
 | You were working in an app, then the Claude app came up (an approval prompt) | Just carry on: Thumbwire switches back to that app before tapping, typing or reading the screen. |
-| "needs Power mode" | Do it another way (on screen, quick settings), or tell the user it needs Power mode (*Options › Add Power mode*). |
-| "Power mode's adb link is down" + hint | Relay the hint (usually: turn Wireless debugging back on). Everything except Power mode's extras still works. Don't retry in a loop. |
+| "Android doesn't let apps …" (a key such as Tab, switching Wi-Fi) | Do it on screen instead: tap the on-screen control, or use quick settings. |
+| An app didn't open, a tap changed nothing, "nothing matches" | Usually a slow phone: say you're trying again, `wait seconds=2`, `screen`, retry (up to 3 times; section 2). |
 | A permission prompt is on screen but you can't see it | Android hides permission prompts from accessibility apps. Ask the user to tap *Allow*, then try again. |
 | PhoneLocked error | Ask the user to unlock; offer to continue after. |
 | Element not found / screen changed | `screen` again; the app may have navigated or a popup appeared. |
 | Tap did nothing | Check the returned screen; try the parent row, `long_press`, scroll it into view, or a screenshot tap. |
 | Typing went nowhere | Tap the field first (`type_text element=`), check `focused`. |
-| "could not get idle state" / empty element list | Animated content; use a screenshot. |
+| Empty element list | The app may still be loading: wait and read again. Still empty: a game, video or canvas; use a screenshot. |
 | Black screenshot | Secure screen: ask the user to read it or do that step. |
-| Simulated taps refused (INJECT_EVENTS) | Xiaomi/OPPO-family phones need an extra Developer option: see `references/troubleshooting.md`. |
+| "interrupted … may or may not have landed" | Read the screen to see whether the tap worked before doing it again. |
 
 More: `references/troubleshooting.md`. If the Thumbwire tools are missing entirely, the user
 hasn't set it up or enabled the connector: section 0 has the steps to walk them through.

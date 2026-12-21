@@ -14,8 +14,7 @@ import java.util.Map;
 
 /**
  * Builds an {@link Intent} from the open_intent arguments (action, data, mime_type, category,
- * package, component, extras, flags), the same shape the adb path turns into an `am` command.
- * Used when Thumbwire starts the intent itself (Standard mode, or an adb permission denial).
+ * package, component, extras, flags), which Thumbwire then starts itself.
  */
 public final class Intents {
     private Intents() {}

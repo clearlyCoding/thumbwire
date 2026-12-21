@@ -20,32 +20,28 @@ Tell the user the one thing to do, in plain words. They are often not technical.
   Settings > Battery > Background usage limits > Never sleeping apps > add Thumbwire; on Xiaomi
   enable Autostart.
 - **Advanced Protection** (Android 16+): it blocks accessibility apps like Thumbwire. The user turns
-  it off (Settings > Security & privacy > Advanced Protection) or uses Power mode.
+  it off (Settings > Security & privacy > Advanced Protection) to use Thumbwire.
+- **Updated from 1.0 and the old helper app is still installed**: Thumbwire keeps working through
+  it, but its dashboard asks the user to turn on Thumbwire's own accessibility service and then
+  remove the helper. Thumbwire never uses Wireless debugging or USB debugging; the user can turn
+  Developer options off.
 
-## Power mode
-- **"Power mode's adb link is down"**: Wireless debugging is off. Android turns it off after every
-  reboot, when Wi-Fi disconnects or switches access point. Fix: Developer options > Wireless
-  debugging ON (or its quick-settings tile); Thumbwire reconnects within seconds and switches it
-  back on after a reboot on Wi-Fi networks marked "Always allow". Everything except the shell
-  tool and the radio switches keeps working meanwhile.
-- **"waiting for authorization"**: an "Allow USB debugging?" dialog is on the phone. Tick
-  "Always allow from this computer" and tap Allow.
-- **Not paired** (or pairing removed under Wireless debugging > Paired devices): open the Thumbwire
-  app and tap "Pair again".
+## Slow or flaky steps
+- **An app didn't open, a tap changed nothing, "nothing on screen matches"**: usually the phone is
+  slow. Thumbwire already waits and looks again for a couple of seconds. Tell the user briefly
+  that you're trying again, `wait seconds=2`, read the screen, and retry, up to 3 times. Check the
+  screen before repeating anything outward (send, post, pay): never do it twice.
+- **"interrupted … may or may not have landed"**: Android cut the tap short because the screen
+  changed. Read the screen to see whether it worked before trying again.
 
 ## Taps or typing don't work
-- **"INJECT_EVENTS" / SecurityException when tapping** (Power mode only):
-  - Xiaomi / Redmi / POCO (MIUI, HyperOS): Developer options > "USB debugging (Security
-    settings)" ON (needs a Mi account; may require a SIM).
-  - OPPO / realme / OnePlus (ColorOS, OxygenOS): Developer options > "Disable permission
-    monitoring" ON.
-- **Typing errors with emoji/accents** (Power mode without the accessibility service): switch
-  Thumbwire on in Accessibility, or in Power mode use Options > "Turn Thumbwire's switches back on".
+- **"Android doesn't let apps press the … key"** (Tab, Escape, arrows): tap the on-screen
+  control instead.
 - **Text went into the wrong place**: tap the field first (`type_text element=<id>`).
 
 ## Can't see the screen
-- **Empty element list / "could not get idle state"**: the app animates continuously (video,
-  game, live map). Use `screen mode=screenshot`.
+- **Empty element list**: the app may still be loading (wait and read again), or it draws its
+  own content (video, game, live map). Use `screen mode=screenshot`.
 - **Black screenshot**: the app forbids screen capture (FLAG_SECURE: banking, password fields,
   DRM video). Only the user can see it.
 - **Screen is off**: `press_key key=wake`. Locked with PIN: ask the user to unlock.
@@ -63,11 +59,10 @@ Tell the user the one thing to do, in plain words. They are often not technical.
 - RCS / WhatsApp / Telegram messages aren't in the SMS database: use notifications or the app.
 
 ## Apps behave differently
-- Some banking, payment and game apps refuse to open while Developer options or an accessibility
-  service is enabled. The user can turn Developer options off temporarily (that also disconnects
-  Thumbwire until turned back on).
+- Some banking, payment and game apps refuse to open while an accessibility service is enabled,
+  and some also check Developer options. Thumbwire doesn't need Developer options, so they can
+  stay off. For the accessibility check, the user can switch Thumbwire off while using that app.
 
 ## Check everything
 The Thumbwire app's top card shows the state of each part (accessibility, notification access,
-tunnel, and in Power mode Wireless debugging) with a button for the fix, and lists recent actions
-under "What Claude did recently".
+tunnel) with a button for the fix, and lists recent actions under "What Claude did recently".

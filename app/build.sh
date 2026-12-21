@@ -2,7 +2,6 @@
 # Build the Thumbwire app (single APK) with the plain Android SDK tools (no Gradle).
 # Needs: ANDROID_HOME (build-tools;35.0.1, platforms;android-35), a JDK, zip, and
 #   cloudflared built for Android in $CLOUDFLARED_DIR/<abi>/libcloudflared.so
-#   Conscrypt for Android 11 pairing (deps/fetch-conscrypt.sh downloads and checks it)
 # ABIS (default "arm64-v8a armeabi-v7a") picks which CPU types to include.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -25,23 +24,19 @@ if [ ! -f "$KS" ]; then
 fi
 OUT="${OUT:-build/thumbwire.apk}"
 
-CONSCRYPT_DIR="${CONSCRYPT_DIR:-deps/conscrypt}"
-[ -f "$CONSCRYPT_DIR/classes.jar" ] || deps/fetch-conscrypt.sh
-
 rm -rf build && mkdir -p build/classes build/dex build/apk/lib build/gen
 "$BT/aapt2" compile --dir res -o build/res.zip
 "$BT/aapt2" link -o build/base.apk -I "$JAR" --manifest AndroidManifest.xml -A assets --java build/gen \
   --min-sdk-version 30 --target-sdk-version 33 --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" build/res.zip
 find src build/gen -name '*.java' > build/sources.txt
-javac --release 11 -Xlint:-options -classpath "$JAR:$CONSCRYPT_DIR/classes.jar" -d build/classes @build/sources.txt
+javac --release 11 -Xlint:-options -classpath "$JAR" -d build/classes @build/sources.txt
 find build/classes -name '*.class' > build/classes.txt
-"$BT/d8" --release --min-api 30 --lib "$JAR" --output build/dex @build/classes.txt "$CONSCRYPT_DIR/classes.jar"
+"$BT/d8" --release --min-api 30 --lib "$JAR" --output build/dex @build/classes.txt
 cp build/base.apk build/unaligned.apk
 (cd build/dex && zip -q ../unaligned.apk classes.dex)
 for abi in $ABIS; do
   mkdir -p "build/apk/lib/$abi"
   cp "$CLOUDFLARED_DIR/$abi/libcloudflared.so" "build/apk/lib/$abi/"
-  cp "$CONSCRYPT_DIR/jni/$abi/libconscrypt_jni.so" "build/apk/lib/$abi/"
 done
 (cd build/apk && zip -q -r ../unaligned.apk lib)
 "$BT/zipalign" -f -p 4 build/unaligned.apk build/aligned.apk

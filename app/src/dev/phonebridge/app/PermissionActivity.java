@@ -5,7 +5,7 @@ import android.os.Bundle;
 
 /**
  * Invisible screen that asks Android for a runtime permission (contacts, call log, messages,
- * calendar) the first time a tool needs it in Standard mode, then closes. The tool tells Claude
+ * calendar) the first time a tool needs it, then closes. The tool tells Claude
  * to have the user tap Allow and try again.
  */
 public class PermissionActivity extends Activity {

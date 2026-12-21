@@ -1,12 +1,8 @@
-companion/build/
 dist/
-app/deps/conscrypt/
-app/deps/*.aar
 # signing keys never go in the repository
 *.keystore
 *.jks
 *.idsig
 # build outputs copied into the source tree
 app/build/
-app/assets/companion.apk
 cloudflared-android/

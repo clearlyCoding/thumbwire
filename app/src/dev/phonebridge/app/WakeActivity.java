@@ -7,7 +7,7 @@ import android.os.Handler;
 import android.os.Looper;
 
 /**
- * Invisible, momentary screen for Standard mode (no adb): turns the display on and, when asked,
+ * Invisible, momentary screen: turns the display on and, when asked,
  * asks Android to dismiss the lock screen. A lock screen without a PIN goes away; one with a PIN
  * shows its PIN pad, which the unlock tool then fills through accessibility. Closes itself.
  */

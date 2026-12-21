@@ -13,7 +13,7 @@ import android.provider.Settings;
 
 import dev.phonebridge.app.a11y.InAppA11y;
 
-/** What Standard mode needs from Android (its switches and optional permissions), and the Settings screen for each. */
+/** What Thumbwire needs from Android (its switches and optional permissions), and the Settings screen for each. */
 final class Grants {
     private Grants() {}
 

@@ -50,7 +50,6 @@ import dev.phonebridge.app.ClipActivity;
 import dev.phonebridge.app.ClipReader;
 import dev.phonebridge.app.Reveal;
 import dev.phonebridge.app.a11y.InAppA11y;
-import dev.phonebridge.app.adb.AdbConnection;
 
 /** The MCP tools. Specs (names, descriptions, schemas) come from assets/tools.json, shared with the Python bridge. */
 public final class Tools {
@@ -205,9 +204,6 @@ public final class Tools {
         } catch (Bad | IllegalArgumentException e) {
             status = "error";
             return safeFail(e.getMessage());
-        } catch (Device.NeedsPower | Device.AdbDown e) {
-            status = "error";
-            return safeFail(e.getMessage());
         } catch (IOException e) {
             status = "error";
             String m = e.getMessage() == null ? e.toString() : e.getMessage();
@@ -251,7 +247,6 @@ public final class Tools {
             case "phone_data": return phoneData(a);
             case "clipboard": return clipboard(a);
             case "wait": return waitFor(a);
-            case "shell": return shell(a);
             default: return fail("Unknown tool " + name);
         }
     }
@@ -405,12 +400,6 @@ public final class Tools {
         android.content.ContentResolver cr = ctx.getContentResolver();
         WifiManager wm = (WifiManager) ctx.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
         String ssid = null;
-        if (dev.adbReady()) {
-            try {
-                ssid = Parse.wifi(dev.out("cmd wifi status 2>/dev/null | head -4")).get("ssid");
-            } catch (Exception ignored) {
-            }
-        }
         s.append("Wi-Fi: ").append(wm != null && wm.isWifiEnabled() ? "on" : "off").append(ssid != null ? ", connected to " + ssid : "")
                 .append("; internet via ").append(internetVia())
                 .append("; airplane mode ").append(Settings.Global.getInt(cr, Settings.Global.AIRPLANE_MODE_ON, 0) == 1 ? "on" : "off")
@@ -442,9 +431,7 @@ public final class Tools {
         }
         StatFs fs = new StatFs(Environment.getDataDirectory().getPath());
         s.append("Storage: ").append(gb(fs.getAvailableBytes())).append(" free of ").append(gb(fs.getTotalBytes())).append('\n');
-        s.append("Thumbwire: ").append(dev.powerMode() ? "Power mode (adb " + (dev.adbReady() ? "connected" : "down: " + dev.adb.message()) + ")"
-                        : "Standard mode")
-                .append("; accessibility ").append(dev.useCompanion() ? "on" : "OFF")
+        s.append("Thumbwire: accessibility ").append(dev.useCompanion() ? "on" : "OFF")
                 .append("; notification access ").append(dev.companion.notificationsAvailable() ? "on" : "OFF");
         return ok(s.toString());
     }
@@ -637,9 +624,15 @@ public final class Tools {
     }
 
     Object[] pick(String text, Integer index, boolean exact) throws Exception {
-        UiTree.Screen scr = dev.dumpUi(false);
-        List<Object[]> m = scr.find(text, exact);
-        if (m.isEmpty()) throw new Bad("Nothing on screen matches \"" + text + "\".\n" + fmt(scr, 60, null));
+        UiTree.Screen scr = null;
+        List<Object[]> m = new ArrayList<>();
+        // The screen may still be loading or changing: look a few times before saying it isn't there.
+        for (int attempt = 0; attempt < 3 && m.isEmpty(); attempt++) {
+            if (attempt > 0) Device.sleep(800);
+            scr = dev.dumpUi(false);
+            m = scr.find(text, exact);
+        }
+        if (m.isEmpty()) throw new Bad("Nothing on screen matches \"" + text + "\" (looked 3 times over 2 seconds).\n" + fmt(scr, 60, null));
         if (index != null) {
             if (index < 0 || index >= m.size()) throw new Bad("index " + index + " out of range: " + m.size() + " matches");
             return m.get(index);
@@ -723,11 +716,16 @@ public final class Tools {
         UiTree.Element target = null;
         if (!a.isNull("element")) target = uncover(resolve(a.getInt("element")));
         else if (str(a, "field") != null) {
-            UiTree.Screen scr = dev.dumpUi(false);
-            List<Object[]> c = scr.find(a.getString("field"), false);
-            for (Object[] m : c) if (((UiTree.Element) m[1]).flags.contains("edit")) { target = (UiTree.Element) m[1]; break; }
-            if (target == null && !c.isEmpty()) target = (UiTree.Element) c.get(0)[1];
-            if (target == null) return fail("No text field matching \"" + a.getString("field") + "\".\n" + fmt(scr, 50, null));
+            UiTree.Screen scr = null;
+            // The field may still be appearing (a screen that is loading): look a few times.
+            for (int attempt = 0; attempt < 3 && target == null; attempt++) {
+                if (attempt > 0) Device.sleep(800);
+                scr = dev.dumpUi(false);
+                List<Object[]> c = scr.find(a.getString("field"), false);
+                for (Object[] m : c) if (((UiTree.Element) m[1]).flags.contains("edit")) { target = (UiTree.Element) m[1]; break; }
+                if (target == null && !c.isEmpty()) target = (UiTree.Element) c.get(0)[1];
+            }
+            if (target == null) return fail("No text field matching \"" + a.getString("field") + "\" (looked 3 times over 2 seconds).\n" + fmt(scr, 50, null));
         } else {
             UiTree.Screen scr = dev.dumpUi(false);
             for (UiTree.Element e : scr.elements) if (e.flags.contains("edit") && e.flags.contains("focused")) { target = e; break; }
@@ -742,10 +740,8 @@ public final class Tools {
                 }
             }
         }
-        int curLen = 0;
         if (target != null) {
             if (!target.hiddenBy.isEmpty()) target = uncover(target);
-            curLen = target.text.length();
             if (!target.flags.contains("focused")) {
                 dev.tap(target.cx(), target.cy());
                 Device.sleep(500);
@@ -757,7 +753,7 @@ public final class Tools {
         boolean append = a.has("append") ? bool(a, "append", false) : (a.has("clear") && !bool(a, "clear", true));
         boolean submit = bool(a, "submit", false);
         if (maskedAs != null) append = false;
-        String method = dev.typeText(text, submit, !append, curLen);
+        String method = dev.typeText(text, submit, !append);
         String shown = maskedAs != null ? maskedAs : text.length() <= 60 ? text : text.substring(0, 57) + "…";
         String msg = (text.isEmpty() ? "Cleared the field" : (maskedAs != null ? "Filled " : "Typed ") + (maskedAs != null ? shown : "\"" + shown + "\"")
                 + " (" + text.length() + " chars, " + (append ? "after the existing text" : "replacing the field's content") + ")") + " via " + method
@@ -935,47 +931,22 @@ public final class Tools {
             if (!hex) flags.put("0x10000000");
         }
         JSONObject extras = a.optJSONObject("extras");
-        if (!dev.adbReady()) {
-            JSONObject spec = new JSONObject().put("action", action).put("data", data).put("mime_type", str(a, "mime_type"))
-                    .put("category", str(a, "category")).put("package", str(a, "package")).put("component", str(a, "component"))
-                    .put("extras", extras == null ? new JSONObject() : extras).put("flags", flags);
-            String r;
-            try {
-                r = dev.sendIntent(kind, spec);
-            } catch (IOException | SecurityException | IllegalStateException | android.content.ActivityNotFoundException e) {
-                String m = e.getMessage() == null ? e.toString() : e.getMessage();
-                Matcher denied = Pattern.compile("requires ([\\w.]+)").matcher(m);
-                if (m.contains("Permission Denial") && denied.find())
-                    return fail("Android refused: Thumbwire lacks " + denied.group(1) + ". Open the app and use its screen instead.");
-                if (m.contains("No Activity found") || m.contains("unable to resolve") || m.contains("no such service"))
-                    return fail("No app handles that intent (" + m + "). The action, component or extras may be wrong.");
-                return fail("Android refused the intent: " + m);
-            }
-            return ok(bool(a, "observe", kind.equals("start")) ? observe(1000, r, null) : r);
+        JSONObject spec = new JSONObject().put("action", action).put("data", data).put("mime_type", str(a, "mime_type"))
+                .put("category", str(a, "category")).put("package", str(a, "package")).put("component", str(a, "component"))
+                .put("extras", extras == null ? new JSONObject() : extras).put("flags", flags);
+        String r;
+        try {
+            r = dev.sendIntent(kind, spec);
+        } catch (IOException | SecurityException | IllegalStateException | android.content.ActivityNotFoundException e) {
+            String m = e.getMessage() == null ? e.toString() : e.getMessage();
+            Matcher denied = Pattern.compile("requires ([\\w.]+)").matcher(m);
+            if (m.contains("Permission Denial") && denied.find())
+                return fail("Android refused: Thumbwire lacks " + denied.group(1) + ". Open the app and use its screen instead.");
+            if (m.contains("No Activity found") || m.contains("unable to resolve") || m.contains("no such service"))
+                return fail("No app handles that intent (" + m + "). The action, component or extras may be wrong.");
+            return fail("Android refused the intent: " + m);
         }
-        String cmd = Sh.am(kind, action, data, str(a, "mime_type"), str(a, "category"), str(a, "package"), str(a, "component"), extras, flags);
-        String out = dev.sh(cmd, 25000).text().trim();
-        Matcher denied = Pattern.compile("Permission Denial[^\\n]*requires ([\\w.]+)").matcher(out);
-        boolean isDenied = denied.find();
-        if (isDenied && kind.equals("start") && dev.useCompanion()) {
-            try {
-                JSONObject spec = new JSONObject().put("action", action).put("data", data).put("mime_type", str(a, "mime_type"))
-                        .put("category", str(a, "category")).put("package", str(a, "package")).put("component", str(a, "component"))
-                        .put("extras", extras == null ? new JSONObject() : extras);
-                if (dev.companion.req("POST", "/start", spec, 15000).optBoolean("ok")) {
-                    String m = "Started through Thumbwire itself (the adb shell lacks " + denied.group(1) + ").";
-                    return ok(bool(a, "observe", true) ? observe(1000, m, null) : m);
-                }
-            } catch (Exception e) {
-                out += "\n(starting it through Thumbwire failed too: " + e.getMessage() + ")";
-            }
-        }
-        if (Pattern.compile("Error[^\\n]*|unable to resolve[^\\n]*|Exception[^\\n]*|does not exist[^\\n]*", Pattern.CASE_INSENSITIVE).matcher(out).find()) {
-            if (isDenied) return fail("Android refused: the adb shell lacks " + denied.group(1) + " on this phone. Open the app and use its screen instead.");
-            return fail("Android refused the intent: " + (out.length() > 600 ? out.substring(0, 600) : out) + "\nNo app handles it, or the component/extra is wrong.");
-        }
-        String msg = out.isEmpty() ? "Intent sent." : out;
-        return ok(bool(a, "observe", kind.equals("start")) ? observe(1000, msg, null) : msg);
+        return ok(bool(a, "observe", kind.equals("start")) ? observe(1000, r, null) : r);
     }
 
     // ------------------------------------------------------------------ notifications
@@ -1020,11 +991,9 @@ public final class Tools {
         if (action.equals("snooze")) {
             if (key == null) return fail("Give the notification key.");
             int min = a.optInt("minutes", 60);
-            if (!dev.adbReady() && dev.companion.notificationsAvailable()) {
-                JSONObject r = dev.companion.notif("POST", "/notification", new JSONObject().put("key", key).put("action", "snooze").put("minutes", min), 15000);
-                return r.optBoolean("ok") ? ok("Snoozed for " + min + " min.") : fail("Could not snooze it: " + r.optString("error"));
-            }
-            return ok("Snoozed for " + min + " min. " + dev.sh("cmd notification snooze --for " + (min * 60000L) + " " + Sh.q(key), 15000).text().trim());
+            if (!dev.companion.notificationsAvailable()) return fail("Snoozing needs Thumbwire's notification access. " + Device.NOTIF_OFF);
+            JSONObject r = dev.companion.notif("POST", "/notification", new JSONObject().put("key", key).put("action", "snooze").put("minutes", min), 15000);
+            return r.optBoolean("ok") ? ok("Snoozed for " + min + " min.") : fail("Could not snooze it: " + r.optString("error"));
         }
         long now = System.currentTimeMillis();
         notifs.poll();
@@ -1064,9 +1033,9 @@ public final class Tools {
         return ok(s.toString() + otpNote(items));
     }
 
-    /** Android 15+ hides detected one-time codes from notification listeners (Standard mode reads notifications through one). */
+    /** Android 15+ hides detected one-time codes from notification listeners (Thumbwire reads notifications through one). */
     String otpNote(List<Map<String, Object>> items) {
-        if (dev.adbReady() || Build.VERSION.SDK_INT < 35) return "";
+        if (Build.VERSION.SDK_INT < 35) return "";
         for (Map<String, Object> n : items) {
             String blob = n.get("title") + " " + n.get("text") + " " + n.get("big_text");
             if (blob.toLowerCase(Locale.ROOT).contains("content hidden"))
@@ -1083,47 +1052,7 @@ public final class Tools {
     // ------------------------------------------------------------------ media
 
     JSONObject media(JSONObject a) throws Exception {
-        String action = a.getString("action");
-        if (!dev.adbReady()) return mediaStandard(a, action);
-        if (action.equals("status")) {
-            List<String> out = new ArrayList<>();
-            for (Map<String, String> m : Parse.mediaSessions(dev.out("dumpsys media_session"))) {
-                String st = m.getOrDefault("state", "");
-                if ("true".equals(m.get("active")) || st.equals("playing") || st.equals("paused") || st.equals("buffering"))
-                    out.add(dev.label(m.get("package")) + ": " + st + " — " + m.getOrDefault("description", "unknown title"));
-            }
-            return ok(out.isEmpty() ? "Nothing is playing." : String.join("\n", out));
-        }
-        if (action.equals("play_search")) {
-            String q = str(a, "query");
-            if (q == null) return fail("Give query.");
-            String pkg = null;
-            if (str(a, "app") != null) {
-                List<String[]> m = dev.matchApp(a.getString("app"));
-                if (!m.isEmpty()) pkg = m.get(0)[0];
-            }
-            dev.ensureReady(false);
-            String cmd = Sh.am("start", "android.media.action.MEDIA_PLAY_FROM_SEARCH", null, null, null, pkg, null,
-                    new JSONObject().put("query", q).put("android.intent.extra.focus", "vnd.android.cursor.item/*"), new JSONArray().put("0x10000000"));
-            String out = dev.sh(cmd, 20000).text().trim();
-            return ok("Asked " + (pkg == null ? "the default player" : pkg) + " to play '" + q + "'. " + out, observe(2500, "", null));
-        }
-        String k;
-        switch (action) {
-            case "play": k = "play"; break;
-            case "pause": k = "pause"; break;
-            case "toggle": k = "play-pause"; break;
-            case "next": k = "next"; break;
-            case "previous": k = "previous"; break;
-            default: k = "stop";
-        }
-        AdbConnection.ShellResult r = dev.sh("cmd media_session dispatch " + k, 15000);
-        if (r.code != 0 || r.text().contains("Error")) {
-            String code = k.equals("play-pause") ? "KEYCODE_MEDIA_PLAY_PAUSE" : "KEYCODE_MEDIA_" + k.toUpperCase(Locale.ROOT);
-            dev.sh("input keyevent " + code, 10000);
-        }
-        Device.sleep(800);
-        return ok("Sent " + action + ".");
+        return mediaStandard(a, a.getString("action"));
     }
 
     JSONObject mediaStandard(JSONObject a, String action) throws Exception {
@@ -1173,70 +1102,7 @@ public final class Tools {
     JSONObject files(JSONObject a) throws Exception {
         String action = a.getString("action");
         int limit = Math.max(1, Math.min(a.optInt("limit", 40), 500));
-        if (!dev.adbReady() && (!dev.powerMode() || Environment.isExternalStorageManager())) return filesStandard(a, action, limit);
-        if (action.equals("recent")) {
-            String[] dirs = str(a, "path") != null ? new String[]{a.getString("path")}
-                    : new String[]{"/sdcard/DCIM/Camera", "/sdcard/Pictures/Screenshots", "/sdcard/DCIM/Screenshots", "/sdcard/Download", "/sdcard/Pictures", "/sdcard/Movies"};
-            StringBuilder cmd = new StringBuilder();
-            for (String d : dirs) cmd.append("for f in $(ls -t ").append(Sh.q(safePath(d))).append(" 2>/dev/null | head -n ").append(limit)
-                    .append("); do p=").append(Sh.q(safePath(d))).append("/$f; [ -f \"$p\" ] && echo \"$(stat -c '%Y %s' \"$p\") $p\"; done; ");
-            List<String[]> rows = new ArrayList<>();
-            for (String line : dev.out(cmd.toString()).split("\n")) {
-                String[] p = line.trim().split(" ", 3);
-                if (p.length == 3 && p[0].matches("\\d+")) rows.add(p);
-            }
-            rows.sort((x, y) -> Long.compare(Long.parseLong(y[0]), Long.parseLong(x[0])));
-            if (rows.isEmpty()) return ok("No files found in the usual folders.");
-            SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US);
-            StringBuilder s = new StringBuilder("Newest first (date, path, size):\n");
-            for (String[] r : rows.subList(0, Math.min(limit, rows.size())))
-                s.append(f.format(new Date(Long.parseLong(r[0]) * 1000))).append("  ").append(r[2]).append("  ").append(r[1]).append("B\n");
-            return ok(s.toString());
-        }
-        if (str(a, "path") == null && !action.equals("find")) return fail("Give path.");
-        String p = str(a, "path") != null ? safePath(a.getString("path")) : "/sdcard";
-        switch (action) {
-            case "list": return ok(dev.sh("ls -lAp " + Sh.q(p) + " 2>&1 | head -n " + (limit + 1), 20000).text());
-            case "find": {
-                String pat = a.optString("pattern", "*");
-                String o = dev.sh("find " + Sh.q(p) + " -iname " + Sh.q(pat) + " 2>/dev/null | head -n " + limit, 60000).out.trim();
-                return ok(o.isEmpty() ? "No matches." : o);
-            }
-            case "info": return ok(dev.sh("stat " + Sh.q(p) + " 2>&1", 15000).text());
-            case "read": {
-                String sz = dev.out("stat -c %s " + Sh.q(p) + " 2>&1").trim();
-                if (!sz.matches("\\d+")) return fail("Can't read " + p + ": " + sz);
-                long size = Long.parseLong(sz);
-                String lower = p.toLowerCase(Locale.ROOT);
-                for (String ext : IMAGE_EXT) {
-                    if (lower.endsWith(ext)) {
-                        if (size > 40L * 1024 * 1024) return fail("Image is too large to view (over 40 MB).");
-                        return imageResult(dev.exec("cat " + Sh.q(p), 120000), p, size);
-                    }
-                }
-                byte[] data = dev.exec("head -c 200000 " + Sh.q(p), 60000);
-                for (int i = 0; i < Math.min(4096, data.length); i++) if (data[i] == 0) return ok(p + " is a binary file (" + size + " bytes); it can't be shown as text.");
-                return ok(new String(data, StandardCharsets.UTF_8) + (size > 200000 ? "\n…(first 200000 of " + size + " bytes)" : ""));
-            }
-            case "mkdir": return ok(dev.sh("mkdir -p " + Sh.q(p) + " && echo created " + Sh.q(p), 15000).text());
-            case "write": {
-                String text = str(a, "text");
-                if (text == null) return fail("Give text.");
-                boolean exists = dev.out("[ -e " + Sh.q(p) + " ] && echo yes").trim().equals("yes");
-                if (exists && !bool(a, "overwrite", false)) return fail(p + " already exists. Pass overwrite=true to replace it (check with the user).");
-                byte[] b = text.getBytes(StandardCharsets.UTF_8);
-                dev.execWithInput("sh -c " + Sh.q("cat > " + Sh.q(p)), b, 60000);
-                return ok("Wrote " + b.length + " bytes to " + p + ".");
-            }
-            case "delete": {
-                if (!bool(a, "allow_risky", false)) return fail(Safety.refusal("destructive", "deletes " + p));
-                String norm = p.replaceAll("/+$", "");
-                if (norm.equals("/sdcard") || norm.equals("/storage/emulated/0") || norm.equals("/sdcard/DCIM") || norm.equals("/sdcard/Download") || norm.isEmpty())
-                    return fail("Refusing to delete a top-level folder.");
-                return ok(dev.sh("rm -r " + Sh.q(p) + " && echo deleted " + Sh.q(p), 30000).text());
-            }
-            default: return fail("unknown action " + action);
-        }
+        return filesStandard(a, action, limit);
     }
 
     static boolean isImage(String p) {
@@ -1283,11 +1149,11 @@ public final class Tools {
         return r.toString();
     }
 
-    /** files without adb: shared storage only, through "All files access". */
+    /** files: shared storage, through "All files access". */
     JSONObject filesStandard(JSONObject a, String action, int limit) throws Exception {
         if (!Environment.isExternalStorageManager())
             return fail("Reading and writing files needs Thumbwire's 'All files access'. Ask the user to allow it: Settings › Apps › "
-                    + "Special app access › All files access › Thumbwire (or use Power mode).");
+                    + "Special app access › All files access › Thumbwire.");
         String root = Environment.getExternalStorageDirectory().getPath();
         SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US);
         if (action.equals("recent")) {
@@ -1377,12 +1243,12 @@ public final class Tools {
         }
     }
 
-    /** Maps /sdcard/... to shared storage; anything else needs Power mode. */
-    static String shared(String p, String root) throws Device.NeedsPower {
+    /** Maps /sdcard/... to shared storage; Thumbwire reaches nothing else. */
+    static String shared(String p, String root) {
         if (p.equals("/sdcard") || p.startsWith("/sdcard/")) return root + p.substring(7);
         if (p.equals(root) || p.startsWith(root + "/")) return p;
         if (p.startsWith("/storage/self/primary")) return root + p.substring(21);
-        throw new Device.NeedsPower("Reaching files outside shared storage (" + p + ")");
+        throw new IllegalArgumentException("Thumbwire can only reach the phone's shared storage (/sdcard/…), not " + p + ".");
     }
 
     static boolean deleteTree(File f) {
@@ -1413,36 +1279,29 @@ public final class Tools {
     List<Map<String, String>> query(String uri, String[] cols, String where, String sort) throws Exception {
         String perm = permFor(uri);
         boolean granted = perm == null || ctx.checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED;
-        if (!dev.adbReady() && !(dev.powerMode() && !granted)) {
-            if (!granted) {
-                dev.askPermission(perm);
-                String what = perm.endsWith("CONTACTS") ? "contacts" : perm.endsWith("CALL_LOG") ? "the call log"
-                        : perm.endsWith("SMS") ? "text messages" : "the calendar";
-                throw new Bad("Thumbwire needs the user's permission to read " + what + ". Android is asking on the phone now: ask the "
-                        + "user to tap Allow, then try again. (If Android says it's a restricted setting, the user first allows "
-                        + "restricted settings for Thumbwire in its App info.)");
-            }
-            List<Map<String, String>> rows = new ArrayList<>();
-            try (Cursor c = ctx.getContentResolver().query(Uri.parse(uri), cols, where, null, sort)) {
-                if (c == null) throw new Bad("Android returned nothing for " + uri + ".");
-                while (c.moveToNext()) {
-                    Map<String, String> row = new HashMap<>();
-                    for (String col : cols) {
-                        int k = c.getColumnIndex(col);
-                        if (k >= 0 && !c.isNull(k)) row.put(col, c.getString(k));
-                    }
-                    rows.add(row);
-                }
-            } catch (SecurityException e) {
-                throw new Bad("Android didn't allow reading this: " + e.getMessage());
-            }
-            return rows;
+        if (!granted) {
+            dev.askPermission(perm);
+            String what = perm.endsWith("CONTACTS") ? "contacts" : perm.endsWith("CALL_LOG") ? "the call log"
+                    : perm.endsWith("SMS") ? "text messages" : "the calendar";
+            throw new Bad("Thumbwire needs the user's permission to read " + what + ". Android is asking on the phone now: ask the "
+                    + "user to tap Allow, then try again. (If Android says it's a restricted setting, the user first allows "
+                    + "restricted settings for Thumbwire in its App info.)");
         }
-        AdbConnection.ShellResult r = dev.sh(Sh.contentQuery(uri, cols, where, sort), 30000);
-        String t = r.text();
-        if (t.contains("Permission Denial") || t.contains("SecurityException"))
-            throw new Bad("Android did not allow reading this from adb on this phone (" + t.trim().split("\n")[0] + "). Open the app instead.");
-        return Sh.contentRows(r.out, cols);
+        List<Map<String, String>> rows = new ArrayList<>();
+        try (Cursor c = ctx.getContentResolver().query(Uri.parse(uri), cols, where, null, sort)) {
+            if (c == null) throw new Bad("Android returned nothing for " + uri + ".");
+            while (c.moveToNext()) {
+                Map<String, String> row = new HashMap<>();
+                for (String col : cols) {
+                    int k = c.getColumnIndex(col);
+                    if (k >= 0 && !c.isNull(k)) row.put(col, c.getString(k));
+                }
+                rows.add(row);
+            }
+        } catch (SecurityException e) {
+            throw new Bad("Android didn't allow reading this: " + e.getMessage());
+        }
+        return rows;
     }
 
     JSONObject phoneData(JSONObject a) throws Exception {
@@ -1455,8 +1314,8 @@ public final class Tools {
                 String where = "(mimetype='vnd.android.cursor.item/phone_v2' OR mimetype='vnd.android.cursor.item/email_v2')";
                 if (q != null) {
                     String digits = q.replaceAll("\\D", "");
-                    String cond = "display_name LIKE " + Sh.sqlLike(q);
-                    if (digits.length() >= 4) cond += " OR data1 LIKE " + Sh.sqlLike(digits.substring(Math.max(0, digits.length() - 7)));
+                    String cond = "display_name LIKE " + Sql.like(q);
+                    if (digits.length() >= 4) cond += " OR data1 LIKE " + Sql.like(digits.substring(Math.max(0, digits.length() - 7)));
                     where += " AND (" + cond + ")";
                 }
                 Map<String, String[]> people = new LinkedHashMap<>();
@@ -1481,7 +1340,7 @@ public final class Tools {
                 long since = now - a.optInt("days", 30) * 86400000L;
                 String[] cols = {"number", "name", "type", "date", "duration"};
                 String where = "date > " + since;
-                if (q != null) where += " AND (name LIKE " + Sh.sqlLike(q) + " OR number LIKE " + Sh.sqlLike(q.replaceAll("[^0-9+]", "").isEmpty() ? q : q.replaceAll("[^0-9+]", "")) + ")";
+                if (q != null) where += " AND (name LIKE " + Sql.like(q) + " OR number LIKE " + Sql.like(q.replaceAll("[^0-9+]", "").isEmpty() ? q : q.replaceAll("[^0-9+]", "")) + ")";
                 List<Map<String, String>> rows = query("content://call_log/calls", cols, where, "date DESC");
                 if (rows.isEmpty()) return ok("No calls in that period.");
                 String[] kinds = {"?", "incoming", "outgoing", "MISSED", "voicemail", "rejected", "blocked", "answered elsewhere"};
@@ -1497,7 +1356,7 @@ public final class Tools {
                 long since = now - a.optInt("days", 30) * 86400000L;
                 String[] cols = {"address", "body", "date", "type", "read"};
                 String where = "date > " + since;
-                if (q != null) where += " AND (address LIKE " + Sh.sqlLike(q.replaceAll("[^0-9+]", "").isEmpty() ? q : q.replaceAll("[^0-9+]", "")) + " OR body LIKE " + Sh.sqlLike(q) + ")";
+                if (q != null) where += " AND (address LIKE " + Sql.like(q.replaceAll("[^0-9+]", "").isEmpty() ? q : q.replaceAll("[^0-9+]", "")) + " OR body LIKE " + Sql.like(q) + ")";
                 List<Map<String, String>> rows = query("content://sms", cols, where, "date DESC");
                 if (rows.isEmpty()) return ok("No SMS in that period" + (q != null ? " matching that." : "."));
                 StringBuilder s = new StringBuilder();
@@ -1528,7 +1387,7 @@ public final class Tools {
         }
     }
 
-    // ------------------------------------------------------------------ clipboard / wait / shell
+    // ------------------------------------------------------------------ clipboard / wait
 
     JSONObject clipboard(JSONObject a) throws Exception {
         if (a.getString("action").equals("set")) {
@@ -1540,16 +1399,11 @@ public final class Tools {
             return ok("Clipboard set. Paste it with a long press on a field, or press_key paste.");
         }
         // Reading: Android 10+ allows it only to the app in front, so show an invisible activity for a moment.
+        if (!dev.useCompanion()) return fail("Reading the clipboard needs Thumbwire's accessibility service. " + A11yRouter.OFF);
         long token = ClipReader.begin();
-        if (dev.adbReady()) {
-            AdbConnection.ShellResult r = dev.sh("am start -n " + ctx.getPackageName() + "/.ClipActivity -f 0x10010000", 15000);
-            if (r.code != 0 || r.text().contains("Error")) return fail("Could not read the clipboard: " + r.text().trim());
-        } else {
-            if (!dev.useCompanion()) return fail("Reading the clipboard needs Thumbwire's accessibility service. " + A11yRouter.OFF);
-            dev.startOwn(ClipActivity.class, false);
-        }
+        dev.startOwn(ClipActivity.class, false);
         try {
-            String text = ClipReader.await(token, 6000);
+            String text = ClipReader.await(token, 12000);
             if (text.isEmpty()) return ok("The clipboard is empty (or holds something that is not text).");
             return ok("Clipboard text:\n" + text);
         } catch (Exception e) {
@@ -1577,15 +1431,5 @@ public final class Tools {
             if (System.currentTimeMillis() > deadline) return ok("Timed out waiting.", "Screen now:\n" + (scr != null ? fmt(scr, 180, null) : "(unreadable)"));
             Device.sleep(1500);
         }
-    }
-
-    JSONObject shell(JSONObject a) throws Exception {
-        String cmd = a.getString("command");
-        String[] c = Safety.classify(cmd);
-        if (!c[0].equals("ok") && !bool(a, "allow_risky", false)) return fail(Safety.refusal(c[0], c[1]));
-        long t = (long) (Math.max(1, Math.min(a.optDouble("timeout_s", 30), 300)) * 1000);
-        AdbConnection.ShellResult r = dev.sh(cmd, t);
-        String out = r.out + (r.err.trim().isEmpty() ? "" : (r.out.isEmpty() ? "" : "\n") + "[stderr] " + r.err.trim());
-        return ok(out.trim().isEmpty() ? "exit " + r.code + " (no output)" : "exit " + r.code + "\n" + out);
     }
 }
