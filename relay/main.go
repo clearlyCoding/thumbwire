@@ -38,6 +38,9 @@ type Config struct {
 	Email     string // optional contact for Let's Encrypt
 	DataDir   string
 	DevListen string
+	Listen    string // HTTPS address (default :443)
+	CertFile  string // optional: your own certificate instead of Let's Encrypt
+	KeyFile   string
 	MaxPhones int
 }
 
@@ -57,6 +60,9 @@ func main() {
 	flag.StringVar(&cfg.Email, "email", "", "optional contact address for Let's Encrypt")
 	flag.StringVar(&cfg.DataDir, "data", "/var/lib/thumbwire-relay", "directory for certificates and the block list")
 	flag.StringVar(&cfg.DevListen, "dev-listen", "", "testing only: serve plain HTTP on this address instead of HTTPS")
+	flag.StringVar(&cfg.Listen, "listen", ":443", "HTTPS address")
+	flag.StringVar(&cfg.CertFile, "cert", "", "certificate file (PEM) to use instead of Let's Encrypt; needs -key")
+	flag.StringVar(&cfg.KeyFile, "key", "", "private key file (PEM) for -cert")
 	flag.IntVar(&cfg.MaxPhones, "max-phones", 20000, "most phones connected at once")
 	flag.Parse()
 
@@ -85,6 +91,14 @@ func main() {
 		srv.Addr = cfg.DevListen
 		logger.Printf("thumbwire-relay %s (testing, plain HTTP) on %s", version, cfg.DevListen)
 		go func() { errc <- srv.ListenAndServe() }()
+	} else if cfg.CertFile != "" || cfg.KeyFile != "" {
+		if cfg.CertFile == "" || cfg.KeyFile == "" {
+			logger.Fatal("-cert and -key go together")
+		}
+		srv.Addr = cfg.Listen
+		srv.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+		logger.Printf("thumbwire-relay %s for %s (own certificate) on %s", version, cfg.Domain, cfg.Listen)
+		go func() { errc <- srv.ListenAndServeTLS(cfg.CertFile, cfg.KeyFile) }()
 	} else {
 		m := &autocert.Manager{
 			Prompt:     autocert.AcceptTOS,
@@ -92,7 +106,7 @@ func main() {
 			Cache:      autocert.DirCache(filepath.Join(cfg.DataDir, "certs")),
 			Email:      cfg.Email,
 		}
-		srv.Addr = ":443"
+		srv.Addr = cfg.Listen
 		srv.TLSConfig = m.TLSConfig()
 		srv.TLSConfig.MinVersion = tls.VersionTLS12
 		// Port 80: Let's Encrypt's checks, and a redirect to HTTPS for everything else.
