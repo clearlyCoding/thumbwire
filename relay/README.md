@@ -45,7 +45,14 @@ to that phone, and its answers come back.
      | sudo bash -s -- relay.yourdomain.com abuse@yourdomain.com
    ```
 
-   Until 1.1 is released, add `THUMBWIRE_REF=v1.1` before `bash`: `… | sudo THUMBWIRE_REF=v1.1 bash -s -- …`.
+   Until 1.1 is released, the relay is on the `v1.1` branch, so use this instead:
+
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/clearlyCoding/thumbwire/v1.1/relay/install.sh \
+     | sudo THUMBWIRE_REF=v1.1 bash -s -- relay.yourdomain.com abuse@yourdomain.com
+   ```
+
+   No SSH client? Most hosts have a browser console for the server where you can paste it.
    The script builds the relay from this repository with a checksum-verified Go, installs it as a
    locked-down systemd service, turns on automatic security updates and the firewall, and keeps
    the relay's log for 14 days. At the end, it checks `https://relay.yourdomain.com/healthz`.
@@ -94,3 +101,5 @@ reconnect by themselves. Your uptime monitor tells you.
 - For local testing, `thumbwire-relay -dev-listen 127.0.0.1:8080 -data /tmp/relay` serves plain
   HTTP; the app accepts plain-HTTP relays only on the phone itself (`127.0.0.1`) or the
   emulator's host (`10.0.2.2`).
+- To use your own certificate instead of Let's Encrypt: `-cert fullchain.pem -key key.pem`
+  (and `-listen` for another address than `:443`).
