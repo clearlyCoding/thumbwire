@@ -54,6 +54,11 @@ What's new, how the public relay at relay.thumbwire.com works and what protects 
      | sudo THUMBWIRE_REF=v1.1 bash -s -- relay.yourdomain.com abuse@yourdomain.com
    ```
 
+   **Behind a reverse proxy** (such as Caddy serving HTTPS for the domain on the same server): add
+   `RELAY_PROXY_LISTEN=127.0.0.1:8080` after `sudo`, on every run, updates included. The relay then
+   listens only on that loopback address and leaves ports 80 and 443 to the proxy, which must
+   forward the domain's HTTPS to it and set `X-Forwarded-For`.
+
    No SSH client? Most hosts have a browser console for the server where you can paste it.
    The script builds the relay from this repository with a checksum-verified Go, installs it as a
    locked-down systemd service, turns on automatic security updates and the firewall, and keeps

@@ -2,13 +2,16 @@
 # Installs, or updates, the Thumbwire relay on a fresh Ubuntu (22.04 or newer) or Debian (12 or
 # newer) server, amd64 or arm64. Run as root:
 #
-#   curl -fsSL https://raw.githubusercontent.com/clearlyCoding/thumbwire/main/relay/install.sh \
-#     | sudo bash -s -- relay.example.com abuse@example.com
+#   curl -fsSL https://raw.githubusercontent.com/clearlyCoding/thumbwire/v1.1/relay/install.sh \
+#     | sudo THUMBWIRE_REF=v1.1 bash -s -- relay.example.com abuse@example.com
 #
 # It builds the relay from source with a pinned, checksum-verified Go, runs it as an unprivileged
 # systemd service with HTTPS from Let's Encrypt, turns on automatic security updates and the
 # firewall (SSH, 80, 443), and keeps the relay's log for 14 days. Run it again to update.
 # THUMBWIRE_REF=<branch or tag> builds another version (default: main).
+# RELAY_PROXY_LISTEN=127.0.0.1:8080 runs the relay behind a reverse proxy on the same server (such as
+# Caddy) that serves HTTPS for the domain and forwards to that loopback address: the relay then
+# doesn't bind 80 or 443 itself. Give it on every run, updates included.
 set -euo pipefail
 
 DOMAIN=${1:-}
@@ -23,6 +26,17 @@ fi
 command -v apt-get >/dev/null || { echo "this script supports Ubuntu and Debian" >&2; exit 1; }
 
 REF=${THUMBWIRE_REF:-main}
+PROXY=${RELAY_PROXY_LISTEN:-}
+if [ -n "$PROXY" ]; then
+  [[ "$PROXY" =~ ^(127\.[0-9]+\.[0-9]+\.[0-9]+|\[::1\]|localhost):[0-9]+$ ]] \
+    || { echo "RELAY_PROXY_LISTEN must be a loopback address such as 127.0.0.1:8080" >&2; exit 2; }
+  EXTRA="-proxy-listen $PROXY"
+  CAPS=""
+else
+  EXTRA=""
+  CAPS="AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE"
+fi
 REPO=https://github.com/clearlyCoding/thumbwire.git
 GO_VERSION=1.27.5
 case "$(uname -m)" in
@@ -80,12 +94,11 @@ Wants=network-online.target
 [Service]
 User=thumbwire-relay
 Group=thumbwire-relay
-ExecStart=/usr/local/bin/thumbwire-relay -domain $DOMAIN -abuse $ABUSE -data $DATA
+ExecStart=/usr/local/bin/thumbwire-relay -domain $DOMAIN -abuse $ABUSE -data $DATA $EXTRA
 Restart=always
 RestartSec=2
 LimitNOFILE=65536
-AmbientCapabilities=CAP_NET_BIND_SERVICE
-CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+$CAPS
 NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths=$DATA
@@ -132,11 +145,17 @@ sleep 3
 systemctl --no-pager --lines=5 status thumbwire-relay | sed -n '1,12p' || true
 
 say "Check"
+if [ -n "$PROXY" ]; then
+  echo "Behind a reverse proxy: the relay answers on http://$PROXY/healthz:"
+  curl -fsS --max-time 10 "http://$PROXY/healthz" || echo "(no answer yet: see journalctl -u thumbwire-relay)"
+  echo
+  echo "Point the proxy's HTTPS site for $DOMAIN at $PROXY (it must set X-Forwarded-For)."
+fi
 echo "DNS for $DOMAIN: $(getent ahostsv4 "$DOMAIN" | awk '{print $1; exit}') (should be this server's address)"
 # The first HTTPS request makes the relay fetch its certificate from Let's Encrypt.
 if curl -fsS --max-time 60 "https://$DOMAIN/healthz"; then
   echo
-  echo "Done: https://$DOMAIN/ is up. In Thumbwire on each phone: Options › Thumbwire relay › $DOMAIN › Use this relay."
+  echo "Done: https://$DOMAIN/ is up. In Thumbwire on each phone: Settings and help › Options › How Claude reaches this phone › Thumbwire relay › $DOMAIN › Use this relay."
 else
   echo "HTTPS isn't answering yet. Check that $DOMAIN points to this server (DNS only, not proxied) and that"
   echo "ports 80 and 443 are open in your provider's firewall too, then: journalctl -u thumbwire-relay -n 50"
