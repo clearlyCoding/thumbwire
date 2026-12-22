@@ -35,7 +35,7 @@ import dev.phonebridge.app.bridge.UiTree;
 
 /** Setup wizard and dashboard. Plain views so the APK stays small and builds without Gradle. */
 public class MainActivity extends Activity {
-    static final int INK = 0xff15181d, MUTED = 0xff5b6472, OK = 0xff00a05a, ACCENT = 0xff0a5cff, WARN = 0xffd97a00, BG = 0xffffffff, CARD = 0xfff3f5f8;
+    static final int INK = Brut.WHITE, MUTED = Brut.DIM, OK = Brut.ACCENT, ACCENT = Brut.ACCENT, WARN = Brut.WARN, BG = Brut.NAVY, CARD = Brut.CARD;
     private Bridge b;
     private LinearLayout root;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -57,6 +57,10 @@ public class MainActivity extends Activity {
     EditText field(String key, String hint, String initial) {
         EditText e = new EditText(this);
         e.setHint(hint);
+        e.setTextColor(Brut.WHITE);
+        e.setHintTextColor(Brut.DIM);
+        e.setTypeface(Brut.body);
+        e.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Brut.WHITE));
         String d = drafts.get(key);
         e.setText(d != null ? d : initial);
         e.addTextChangedListener(new android.text.TextWatcher() {
@@ -88,12 +92,16 @@ public class MainActivity extends Activity {
             return;
         }
         b.setOnChange(() -> ui.post(this::render));
+        Brut.load(this);
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(BG);
+        if (getActionBar() != null) getActionBar().hide();
         ScrollView sv = new ScrollView(this);
         sv.setBackgroundColor(BG);
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        int p = dp(18);
-        root.setPadding(p, dp(28), p, dp(40));
+        int p = dp(22);
+        root.setPadding(p, dp(30), p, dp(44));
         sv.addView(root);
         setContentView(sv);
         if (b.prefs.getBoolean("welcomed", false) && android.os.Build.VERSION.SDK_INT >= 33
@@ -122,51 +130,45 @@ public class MainActivity extends Activity {
         t.setText(s);
         t.setTextSize(sp);
         t.setTextColor(color);
-        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setLineSpacing(0, 1.15f);
+        t.setTypeface(bold ? Brut.heavy : Brut.body);
+        t.setLineSpacing(0, 1.18f);
         return t;
     }
 
-    Button button(String s, boolean primary, View.OnClickListener l) {
-        Button bt = new Button(this);
-        bt.setText(s);
-        bt.setAllCaps(false);
-        bt.setTextSize(big ? 20 : 16);
-        bt.setTextColor(primary ? Color.WHITE : INK);
-        GradientDrawable g = new GradientDrawable();
-        g.setCornerRadius(dp(big ? 16 : 10));
-        g.setColor(primary ? ACCENT : 0xffe6eaf0);
-        bt.setBackground(g);
-        bt.setMinHeight(dp(big ? 64 : 48));
-        if (big) bt.setPadding(dp(16), dp(12), dp(16), dp(12));
+    TextView button(String s, boolean primary, View.OnClickListener l) {
+        Brut.PushButton bt = new Brut.PushButton(this, s, primary, big);
         bt.setOnClickListener(l);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(10);
+        lp.topMargin = dp(big ? 16 : 10);
         bt.setLayoutParams(lp);
         return bt;
     }
 
     LinearLayout card(String mark, int markColor, String title, String body) {
+        return card(mark, markColor, title, body, false);
+    }
+
+    LinearLayout card(String mark, int markColor, String title, String body, boolean dashed) {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable g = new GradientDrawable();
-        g.setCornerRadius(dp(14));
-        g.setColor(CARD);
-        c.setBackground(g);
-        c.setPadding(dp(16), dp(14), dp(16), dp(16));
+        int d = dp(3);
+        c.setBackground(new Brut.Box(CARD, Brut.WHITE, Brut.px(this, 2.5f), dashed ? 0 : Brut.BLUE, dashed ? 0 : d, dp(14), dashed));
+        c.setPadding(dp(18), dp(16), dp(18) + (dashed ? 0 : d), dp(18) + (dashed ? 0 : d));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(12);
+        lp.topMargin = dp(16);
         c.setLayoutParams(lp);
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView m = text(mark, 20, markColor, true);
-        m.setPadding(0, 0, dp(10), 0);
-        head.addView(m);
-        head.addView(text(title, 18, INK, true));
+        if (mark != null) {
+            TextView m = text(mark, 20, markColor, true);
+            m.setPadding(0, 0, dp(10), 0);
+            head.addView(m);
+        }
+        head.addView(text(title, 18, INK, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         c.addView(head);
         if (body != null) {
             TextView t = text(body, 15, MUTED, false);
-            t.setPadding(0, dp(6), 0, 0);
+            t.setPadding(0, dp(8), 0, 0);
             c.addView(t);
         }
         return c;
@@ -198,34 +200,86 @@ public class MainActivity extends Activity {
         } else super.onBackPressed();
     }
 
-    TextView title(String s) {
-        TextView t = text(s, 28, INK, true);
-        t.setPadding(0, dp(8), 0, dp(10));
-        return t;
+    /** A two-line headline: the first line white, the second in the accent blue. */
+    void headline(String white, String blue) {
+        TextView a = text(white, 38, Brut.WHITE, true);
+        a.setLineSpacing(0, 1.0f);
+        a.setLetterSpacing(-0.02f);
+        a.setPadding(0, dp(18), 0, 0);
+        root.addView(a);
+        if (blue != null) {
+            TextView b2 = text(blue, 38, Brut.ACCENT, true);
+            b2.setLineSpacing(0, 1.0f);
+            b2.setLetterSpacing(-0.02f);
+            root.addView(b2);
+        }
     }
 
     TextView body(String s) {
-        TextView t = text(s, 19, INK, false);
-        t.setLineSpacing(0, 1.25f);
-        t.setPadding(0, dp(4), 0, dp(4));
+        TextView t = text(s, 18, Brut.WHITE, false);
+        t.setLineSpacing(0, 1.3f);
+        t.setPadding(0, dp(6), 0, dp(4));
         return t;
     }
 
     TextView small(String s) {
-        TextView t = text(s, 15, MUTED, false);
-        t.setPadding(0, dp(10), 0, 0);
+        TextView t = text(s, 15, Brut.DIM, false);
+        t.setPadding(0, dp(12), 0, 0);
         return t;
     }
 
     TextView link(String s, View.OnClickListener l) {
-        TextView t = text(s, 18, ACCENT, false);
-        t.setPadding(0, dp(18), 0, dp(6));
+        TextView t = text(s, 17, Brut.WHITE, true);
+        t.setPaintFlags(t.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
+        t.setPadding(0, dp(20), 0, dp(6));
         t.setOnClickListener(l);
         return t;
     }
 
-    void stepLabel(int n, int of) {
-        root.addView(text("Step " + n + " of " + of, 16, MUTED, true));
+    View tagRow(String... tags) {
+        Brut.Flow f = new Brut.Flow(this, dp(10), dp(12));
+        f.setPadding(0, dp(18), 0, dp(4));
+        for (String t : tags) f.addView(Brut.tag(this, t));
+        return f;
+    }
+
+    View stepTag(int n, int of) {
+        LinearLayout row = new LinearLayout(this);
+        row.addView(Brut.tag(this, "STEP " + n + " OF " + of));
+        return row;
+    }
+
+    /** The logo tile and the name, at the top of the welcome and home screens. */
+    View brand() {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        android.widget.ImageView logo = new android.widget.ImageView(this);
+        logo.setImageResource(R.drawable.logo_tile);
+        logo.setContentDescription("Thumbwire logo");
+        row.addView(logo, new LinearLayout.LayoutParams(dp(56), dp(56)));
+        TextView name = text("Thumbwire", 26, Brut.WHITE, true);
+        name.setPadding(dp(14), 0, 0, 0);
+        name.setLetterSpacing(-0.01f);
+        row.addView(name);
+        return row;
+    }
+
+    /** A numbered instruction line; `extra` (such as the switch) sits at its right. */
+    View numbered(int n, String s, View extra) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.TOP);
+        row.setPadding(0, dp(8), 0, dp(8));
+        TextView num = text(n + ".", 18, Brut.ACCENT, true);
+        num.setMinWidth(dp(28));
+        row.addView(num);
+        row.addView(text(s, 18, Brut.WHITE, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        if (extra != null) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.leftMargin = dp(12);
+            lp.gravity = Gravity.CENTER_VERTICAL;
+            row.addView(extra, lp);
+        }
+        return row;
     }
 
     void openAccessibility() {
@@ -235,10 +289,10 @@ public class MainActivity extends Activity {
 
     /** Android 13+ blocks these switches for apps installed from a file until the user unlocks them once. */
     LinearLayout restrictedHelp() {
-        LinearLayout c = card("?", WARN, "Was the switch grey, or did it say \"Restricted setting\"?",
+        LinearLayout c = card(null, 0, "Was the switch grey, or did it say \"Restricted setting\"?",
                 "That's normal for apps that don't come from the Play Store. Unlock Thumbwire once:\n"
                         + "1. Tap \"Unlock Thumbwire\".\n2. Tap the three dots ⋮ at the top right.\n"
-                        + "3. Tap \"Allow restricted settings\" and confirm.\n4. Come back here and try again.");
+                        + "3. Tap \"Allow restricted settings\" and confirm.\n4. Come back here and try again.", true);
         c.addView(button("Unlock Thumbwire", false, v -> openFirst(Grants.appInfo(this))));
         return c;
     }
@@ -246,28 +300,41 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ first-time setup
 
     void renderWizard() {
-        boolean a11y = Grants.accessibility(this), notif = Grants.notifications(this), batt = Grants.battery(this);
+        boolean a11y = Grants.accessibility(this);
         if (!b.prefs.getBoolean("welcomed", false)) {
-            root.addView(title("Let Claude help with your phone"));
-            root.addView(body("Thumbwire lets Claude, the AI assistant, see your screen and do things on your phone when you ask: "
-                    + "read your messages, open apps, change settings."));
-            root.addView(body("Setting it up takes about five minutes. You can pause it at any time."));
-            root.addView(button("Start", true, v -> {
+            root.addView(brand());
+            headline("You lead.", "Claude helps.");
+            TextView bold = text("Don't tap. Just say it.", 22, Brut.WHITE, true);
+            bold.setPadding(0, dp(22), 0, 0);
+            root.addView(bold);
+            TextView dim = text("You ask, Claude does the tapping.", 18, Brut.DIM, false);
+            dim.setPadding(0, dp(6), 0, 0);
+            root.addView(dim);
+            root.addView(tagRow("You stay in charge", "Free, MIT", "Android 11+"));
+            TextView go = button("Let Claude help", true, v -> {
                 b.prefs.edit().putBoolean("welcomed", true).apply();
                 if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
                     requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
                 render();
-            }));
+            });
+            ((LinearLayout.LayoutParams) go.getLayoutParams()).topMargin = dp(30);
+            root.addView(go);
+            TextView later = link("Not right now", v -> finish());
+            later.setGravity(Gravity.CENTER_HORIZONTAL);
+            root.addView(later);
             footer();
             return;
         }
         if (!a11y) {
-            stepLabel(1, 4);
-            root.addView(title("Turn on Thumbwire"));
+            root.addView(stepTag(1, 4));
+            headline("Turn on", "Thumbwire.");
             if (advancedProtection) root.addView(advancedProtectionCard());
-            root.addView(body("Your phone will open its Accessibility settings.\n"
-                    + "1. Tap Thumbwire" + (Grants.samsung() ? " (on Samsung, tap \"Installed apps\" first)" : "") + ".\n"
-                    + "2. Turn the switch on, then tap Allow.\n3. Come back to this app."));
+            TextView intro = body("Your phone will open its Accessibility settings.");
+            intro.setPadding(0, dp(18), 0, dp(4));
+            root.addView(intro);
+            root.addView(numbered(1, "Tap Thumbwire" + (Grants.samsung() ? " (on Samsung, tap \"Installed apps\" first)" : "") + ".", null));
+            root.addView(numbered(2, "Turn the switch on, then tap Allow.", new Brut.DemoSwitch(this)));
+            root.addView(numbered(3, "Come back to this app.", null));
             root.addView(small("Your phone warns that Thumbwire can see and control the screen. That's what lets Claude help you."));
             root.addView(button("Open settings", true, v -> openAccessibility()));
             if (android.os.Build.VERSION.SDK_INT >= 33 && b.prefs.getInt("a11y_tries", 0) > 0) root.addView(restrictedHelp());
@@ -275,12 +342,39 @@ public class MainActivity extends Activity {
             footer();
             return;
         }
+        boolean notif = Grants.notifications(this), batt = Grants.battery(this);
         if (!notif && !b.prefs.getBoolean("skip_notif", false)) {
-            stepLabel(2, 4);
-            root.addView(title("Let Thumbwire see your notifications"));
-            root.addView(body("So Claude can read and answer your messages when you ask.\n"
-                    + "1. Tap \"Open settings\".\n2. Turn Thumbwire on, then tap Allow.\n3. Come back to this app."));
-            root.addView(button("Open settings", true, v -> {
+            renderSteps(2);
+            return;
+        }
+        if (!batt && !b.prefs.getBoolean("skip_battery", false)) {
+            renderSteps(3);
+            return;
+        }
+        // All set: start Thumbwire and go on to connecting Claude.
+        b.prefs.edit().putBoolean("setup_done", true).apply();
+        BridgeService.start(this, BridgeService.ACTION_START);
+        renderSteps(4);
+    }
+
+    /** The four steps, the current one solid blue, with its action under the list. */
+    void renderSteps(int current) {
+        headline("Four steps.", "All on the phone.");
+        boolean notif = Grants.notifications(this), batt = Grants.battery(this);
+        String[] names = {"Turn on Thumbwire", "Allow notifications", "Keep Thumbwire running", "Connect Claude"};
+        boolean[] done = {Grants.accessibility(this), notif, batt, false};
+        boolean[] skipped = {false, !notif && b.prefs.getBoolean("skip_notif", false), !batt && b.prefs.getBoolean("skip_battery", false), false};
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(0, dp(14), 0, 0);
+        for (int i = 0; i < 4; i++) list.addView(stepRow(i + 1, names[i], done[i] && i + 1 != current, i + 1 == current, skipped[i] && i + 1 != current));
+        list.setPadding(0, dp(14), 0, dp(14));
+        root.addView(list);
+
+        if (current == 2) {
+            root.addView(body("So Claude can read and answer your messages when you ask. Tap the button, turn Thumbwire on, "
+                    + "tap Allow, then come back here."));
+            root.addView(button("Allow notifications", true, v -> {
                 b.prefs.edit().putInt("notif_tries", b.prefs.getInt("notif_tries", 0) + 1).apply();
                 openFirst(Grants.notificationScreen(this), new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
             }));
@@ -289,15 +383,9 @@ public class MainActivity extends Activity {
                 b.prefs.edit().putBoolean("skip_notif", true).apply();
                 render();
             }));
-            root.addView(link("Settings and help", v -> openMore()));
-            footer();
-            return;
-        }
-        if (!batt && !b.prefs.getBoolean("skip_battery", false)) {
-            stepLabel(3, 4);
-            root.addView(title("Keep Thumbwire running"));
+        } else if (current == 3) {
             root.addView(body("So Claude can reach your phone even when you're not using it. Tap the button, then tap Allow."));
-            root.addView(button("Allow", true, v -> openFirst(Grants.batteryPrompt(this),
+            root.addView(button("Keep it running", true, v -> openFirst(Grants.batteryPrompt(this),
                     new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))));
             if (Grants.samsung()) root.addView(small("On Samsung phones, also: Settings › Battery › Background usage limits › "
                     + "Never sleeping apps › add Thumbwire."));
@@ -305,21 +393,42 @@ public class MainActivity extends Activity {
                 b.prefs.edit().putBoolean("skip_battery", true).apply();
                 render();
             }));
-            root.addView(link("Settings and help", v -> openMore()));
-            footer();
-            return;
+        } else {
+            connectSteps();
         }
-        // All set: start Thumbwire and go on to connecting Claude.
-        b.prefs.edit().putBoolean("setup_done", true).apply();
-        BridgeService.start(this, BridgeService.ACTION_START);
-        renderConnect();
+        TextView foot = text("Your thumbs can take the day off.", 16, Brut.DIM, true);
+        foot.setGravity(Gravity.CENTER_HORIZONTAL);
+        foot.setPadding(0, dp(26), 0, 0);
+        root.addView(foot);
+        root.addView(link("Settings and help", v -> openMore()));
+        footer();
+    }
+
+    View stepRow(int n, String name, boolean done, boolean current, boolean skipped) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        int d = dp(3);
+        row.setBackground(new Brut.Box(current ? Brut.BLUE : Brut.CARD, Brut.WHITE, Brut.px(this, 2.5f), Brut.BLUE, d, dp(14), false));
+        row.setPadding(dp(14), dp(12), dp(14) + d, dp(12) + d);
+        row.addView(new Brut.StepCircle(this, n, done, current, skipped));
+        TextView t = text(name, 18, skipped ? Brut.DIM : Brut.WHITE, true);
+        t.setPadding(dp(14), 0, 0, 0);
+        row.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        if (skipped) row.addView(text("Skipped", 14, Brut.DIM, false));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(12);
+        row.setLayoutParams(lp);
+        return row;
     }
 
     // ------------------------------------------------------------------ connect Claude
 
     void renderConnect() {
-        stepLabel(4, 4);
-        root.addView(title("Connect Claude"));
+        renderSteps(4);
+    }
+
+    /** Step 4: the link, Claude's connector settings, and waiting for Claude to connect. */
+    void connectSteps() {
         String url = b.connectorUrl();
         boolean up = b.linkUp();
         // A relay, or the user's own Cloudflare address. (A temporary trycloudflare link is no use: Cloudflare blocks Claude there.)
@@ -329,14 +438,18 @@ public class MainActivity extends Activity {
                 String err = b.tunnelError();
                 if (err != null) root.addView(small("Still trying: " + err + "\nCheck that your phone is online. Thumbwire keeps trying."));
             } else {
-                root.addView(body("1. Tap \"Copy my link\"."));
+                TextView intro = body("Now tell Claude about your phone:");
+                intro.setPadding(0, dp(18), 0, dp(2));
+                root.addView(intro);
+                root.addView(numbered(1, "Tap \"Copy my link\".", null));
+                root.addView(numbered(2, "Tap \"Open Claude\". Sign in if Claude asks.", null));
+                root.addView(numbered(3, "Tap \"Add custom connector\" (it may be behind a + button). Type Thumbwire as the name, "
+                        + "paste your link, and tap Add.", null));
+                root.addView(numbered(4, "Tap Thumbwire in the list and set its tools to \"Always allow\", so Claude doesn't stop to "
+                        + "ask every time.", null));
                 root.addView(button("Copy my link", true, v -> copyLink(url)));
-                root.addView(body("2. Tap \"Open Claude\". Sign in if Claude asks."));
                 root.addView(button("Open Claude", false, v -> openClaudeConnectors()));
-                root.addView(body("3. Tap \"Add custom connector\" (it may be behind a + button). Type Thumbwire as the name, "
-                        + "paste your link, and tap Add.\n"
-                        + "4. Tap Thumbwire in the list and set its tools to \"Always allow\", so Claude doesn't stop to ask every time."));
-                LinearLayout w = card("…", ACCENT, "Waiting for Claude", "This screen changes by itself as soon as Claude connects.");
+                LinearLayout w = card(null, 0, "Waiting for Claude…", "This screen moves on by itself as soon as Claude connects.");
                 root.addView(w);
                 root.addView(small("Your link: " + url + "\nKeep it private: anyone with it can use your phone."));
             }
@@ -346,8 +459,6 @@ public class MainActivity extends Activity {
                     + "Options."));
         }
         root.addView(link("I've already connected Claude", v -> b.markClaudeConnected(true)));
-        root.addView(link("Settings and help", v -> openMore()));
-        footer();
     }
 
     void copyLink(String url) {
@@ -378,22 +489,29 @@ public class MainActivity extends Activity {
         boolean running = b.isRunning();
         boolean a11y = b.a11y.availableNow(); // never a network call on the main thread
         boolean up = b.linkUp();
+        root.addView(brand());
         if (!running) {
-            status(WARN, "Thumbwire is paused", "Claude can't use your phone until you turn Thumbwire back on.");
+            root.addView(statusTag("PAUSED"));
+            headline("Thumbwire is paused.", "Claude can't use your phone.");
             root.addView(button("Turn Thumbwire on", true, v -> BridgeService.start(this, BridgeService.ACTION_START)));
         } else if (!a11y) {
-            status(WARN, "Thumbwire is switched off", "Thumbwire's switch in your phone's settings is off. Turn it back on so "
-                    + "Claude can see and tap your screen.");
+            root.addView(statusTag("SWITCHED OFF"));
+            headline("Thumbwire is off.", "Turn it back on.");
+            root.addView(body("Thumbwire's switch in your phone's settings is off, so Claude can't see or tap your screen."));
             root.addView(button("Turn it on", true, v -> openAccessibility()));
             if (advancedProtection) root.addView(advancedProtectionCard());
             else if (android.os.Build.VERSION.SDK_INT >= 33) root.addView(restrictedHelp());
         } else if (!up) {
-            status(WARN, "Waiting for the internet", "Thumbwire connects by itself as soon as your phone is online.");
+            root.addView(statusTag("OFFLINE"));
+            headline("Waiting for the internet.", "It connects by itself.");
             String err = b.tunnelError();
             if (err != null) root.addView(small(err));
         } else {
-            status(OK, "Thumbwire is on", "Ask Claude to do things on your phone, like \"Read my latest messages\" or "
-                    + "\"Turn up the volume\".");
+            root.addView(statusTag("ON"));
+            headline("Thumbwire is on.", "Just ask Claude.");
+            TextView ex = text("Say things like \"Read my latest messages\", \"Open Maps\" or \"Turn up the volume\".", 18, Brut.DIM, false);
+            ex.setPadding(0, dp(14), 0, 0);
+            root.addView(ex);
             root.addView(button("Open Claude", true, v -> openClaudeApp()));
             if (!Grants.notifications(this)) root.addView(small("Claude can't read your notifications. You can turn that on "
                     + "in Settings and help."));
@@ -442,33 +560,31 @@ public class MainActivity extends Activity {
         footer();
     }
 
-    /** The one big status at the top of the home screen. */
-    void status(int color, String head, String sub) {
+    /** The small state label above the home headline. */
+    View statusTag(String s) {
         LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(16), 0, dp(8));
-        TextView dot = text("●", 40, color, true);
-        dot.setPadding(0, 0, dp(14), 0);
-        row.addView(dot);
-        row.addView(text(head, 28, INK, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        root.addView(row);
-        root.addView(body(sub));
+        row.setPadding(0, dp(26), 0, 0);
+        TextView t = Brut.tag(this, "● " + s);
+        row.addView(t);
+        return row;
     }
 
     void footer() {
-        TextView made = text("Thumbwire, by " + Credits.AUTHOR + ". Not made by Anthropic or Google.", 13, MUTED, false);
-        made.setPadding(0, dp(28), 0, 0);
+        TextView made = text("Thumbwire, by " + Credits.AUTHOR + ". Not made by Anthropic or Google.", 13, Brut.DIM, false);
+        made.setPadding(0, dp(30), 0, 0);
         root.addView(made);
     }
 
     // ------------------------------------------------------------------ settings and help
 
     void renderMore() {
-        root.addView(button("‹ Back", false, v -> {
+        TextView back = link("‹ Back", v -> {
             showMore = false;
             render();
-        }));
-        root.addView(text("Settings and help", 26, INK, true));
+        });
+        back.setPadding(0, 0, 0, dp(4));
+        root.addView(back);
+        headline("Settings", "and help.");
         String url = b.connectorUrl();
         LinearLayout lc = card("→", ACCENT, "Your link for Claude", url == null ? "The link appears here once Thumbwire is connected."
                 : "Add it in Claude: Settings › Connectors › Add custom connector. Then set Thumbwire to \"Always allow\". "
@@ -495,12 +611,14 @@ public class MainActivity extends Activity {
 
         LinearLayout o = card("⚙", MUTED, "Options", null);
         CheckBox boot = new CheckBox(this);
+        boot.setButtonTintList(android.content.res.ColorStateList.valueOf(ACCENT));
         boot.setText("Start when the phone starts");
         boot.setTextColor(INK);
         boot.setChecked(b.prefs.getBoolean("autostart", true));
         boot.setOnCheckedChangeListener((v, on) -> b.prefs.edit().putBoolean("autostart", on).apply());
         o.addView(boot);
         CheckBox awake = new CheckBox(this);
+        awake.setButtonTintList(android.content.res.ColorStateList.valueOf(ACCENT));
         awake.setText("Answer instantly while the screen is off (uses a little more battery)");
         awake.setTextColor(INK);
         awake.setChecked(b.prefs.getBoolean("keep_awake", true));
@@ -680,8 +798,9 @@ public class MainActivity extends Activity {
             row.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             if (!on) {
                 Runnable act = (Runnable) r[2];
-                Button bt = button("Allow", false, v -> act.run());
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(92), ViewGroup.LayoutParams.WRAP_CONTENT);
+                TextView bt = button("Allow", false, v -> act.run());
+                bt.setSingleLine(true);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 lp.leftMargin = dp(8);
                 bt.setLayoutParams(lp);
                 row.addView(bt);
@@ -701,6 +820,7 @@ public class MainActivity extends Activity {
                 {"mask_ids", "ID numbers (SSN, SIN)", "1"}, {"mask_emails", "Email addresses", "0"}, {"mask_phones", "Phone numbers", "0"}};
         for (String[] o : opts) {
             CheckBox cb = new CheckBox(this);
+            cb.setButtonTintList(android.content.res.ColorStateList.valueOf(ACCENT));
             cb.setText(o[1]);
             cb.setTextColor(INK);
             cb.setChecked(t.policy.option(o[0], o[2].equals("1")));
@@ -734,7 +854,7 @@ public class MainActivity extends Activity {
                     new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             AppPolicy.Level cur = e.getValue();
             String name = installed.containsKey(pkg) ? installed.get(pkg) : pkg;
-            Button bt = button(AppPolicy.describe(cur), false, v -> {
+            TextView bt = button(AppPolicy.describe(cur), false, v -> {
                 AppPolicy.Level[] levels = {AppPolicy.Level.NORMAL, AppPolicy.Level.LABELS, AppPolicy.Level.BLOCKED};
                 String[] names = {"Normal: masking only", "Labels only: buttons and field names, no text or screenshots",
                         "Blocked: Claude sees nothing of it"};
@@ -746,7 +866,8 @@ public class MainActivity extends Activity {
                         })
                         .setNegativeButton("Cancel", null).show();
             });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(130), ViewGroup.LayoutParams.WRAP_CONTENT);
+            bt.setSingleLine(true);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.leftMargin = dp(8);
             bt.setLayoutParams(lp);
             row.addView(bt);

@@ -78,17 +78,19 @@ calls the app unrecognised, tap *More details › Install anyway*.
 
 ### 2. Follow the steps in the app
 
-Open Thumbwire and tap *Start*. It shows one step per screen, each with one button that opens the
-right setting, and moves on by itself when the step is done:
+Open Thumbwire and tap *Let Claude help*. Step 1 has its own screen; then a list of the four steps
+shows where you are, with the current step's button under it. Each button opens the right setting,
+and the app moves on by itself when a step is done:
 
 1. **Turn on Thumbwire:** tap *Open settings*, tap *Thumbwire* (on Samsung, under *Installed
    apps*), switch it on and tap *Allow*. Android warns that the app can see and control the
    screen: that's what lets Claude use the phone. If the switch is grey or Android says
    "Restricted setting" (Android 13 and newer, for apps installed from a file), the app shows how
    to unlock it: *Unlock Thumbwire*, then *⋮* (top right) › *Allow restricted settings*.
-2. **Notifications:** switch Thumbwire on, so Claude can read and answer them. Can be skipped.
-3. **Keep Thumbwire running:** tap *Allow*. On Samsung, also add Thumbwire under *Settings ›
-   Battery › Background usage limits › Never sleeping apps*. Can be skipped.
+2. **Allow notifications:** tap *Allow notifications* and switch Thumbwire on, so Claude can read
+   and answer them. Can be skipped.
+3. **Keep Thumbwire running:** tap *Keep it running*, then *Allow*. On Samsung, also add Thumbwire
+   under *Settings › Battery › Background usage limits › Never sleeping apps*. Can be skipped.
 4. **Connect Claude:** see step 4 below.
 
 ### 3. Give it an address

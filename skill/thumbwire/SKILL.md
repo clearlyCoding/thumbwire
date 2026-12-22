@@ -1,6 +1,6 @@
 ---
 name: thumbwire
-description: Control the user's Android phone through the Thumbwire connector: screen, taps, typing, apps, notifications, settings, messages, calls, media. Use for any request about their phone.
+description: Use for anything the user wants done or found on their Android phone, even unasked: open apps, maps and directions, messages, calls, settings, media. Acts through the Thumbwire connector.
 ---
 
 # Operating an Android phone with Thumbwire
@@ -25,16 +25,16 @@ for Claude by Cloudflare (403 "Your request was blocked").
 **A. Install and set up the Thumbwire app (on the phone)**
 1. Install `Thumbwire.apk`. Allow "install unknown apps" for the browser or Files app. If Play
    Protect warns, tap *More details › Install anyway*.
-2. Open Thumbwire and tap *Start*. One step per screen, each with one button:
+2. Open Thumbwire and tap *Let Claude help*. Four steps, each with one button:
    - *Turn on Thumbwire*: "Open settings", tap *Thumbwire* (Samsung: under *Installed apps*),
      switch it on and accept Android's warning.
    - If the switch is grey or Android says *Restricted setting* (apps installed from a file,
      Android 13+): the app shows "Unlock Thumbwire"; then *⋮* (top right) › *Allow restricted
      settings*, confirm, and switch it on again. The *⋮* option appears only after Android has
      blocked the switch once.
-   - *Notifications*: "Open settings" and switch Thumbwire on (can be skipped).
-   - *Keep Thumbwire running*: "Allow" (Samsung: also *Settings › Battery › Background usage
-     limits › Never sleeping apps* › add Thumbwire; can be skipped).
+   - *Allow notifications*: tap it and switch Thumbwire on (can be skipped).
+   - *Keep Thumbwire running*: "Keep it running", then "Allow" (Samsung: also *Settings › Battery ›
+     Background usage limits › Never sleeping apps* › add Thumbwire; can be skipped).
    - *Connect Claude* comes last: part C.
 
 **B. Give it an address**
@@ -110,6 +110,10 @@ Before touching the phone, rewrite the request in your head as:
 | Risk | Read-only, reversible, or outward/irreversible? (section 3) | outward, so the target must be certain |
 
 Interpretation rules:
+- **Any phone request is yours to do, by default.** "Open my Gmail", "show me Maps", "I need to get to
+  my sister's house" (her address from contacts, then directions in Maps), "text Sam I'm late", "turn
+  it down": the user doesn't have to mention the phone or Thumbwire, and you don't ask how. Start
+  right away. You can always reach any app yourself: `open_app`, or home and the app drawer.
 - **Use context before asking.** The conversation, the current screen (`screen`), recent
   notifications (`notifications`), contacts (`phone_data kind=contacts`) and installed apps
   (`list_apps`) usually answer "who", "which app" and "what's 'that'".

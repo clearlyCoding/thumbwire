@@ -6,15 +6,16 @@ Tick each line; note the phone, Android version and what happened when something
 
 ## A. Fresh install (as someone who has never used it)
 - [ ] Hand the phone to someone non-technical with only "set up Thumbwire". Note where they hesitate.
-- [ ] Install the APK from a file. Open Thumbwire: the welcome screen; *Start* asks to allow
-      notifications.
+- [ ] Install the APK from a file. Open Thumbwire: the welcome screen ("You lead. Claude helps.");
+      *Let Claude help* asks to allow notifications; *Not right now* closes the app.
 - [ ] Step 1, *Turn on Thumbwire*: *Open settings* lands on Thumbwire's entry (or the list).
       Switching it on shows Android's warning. Coming back without success shows the *Unlock
       Thumbwire* card; *Unlock Thumbwire › ⋮ › Allow restricted settings* works, then the switch
       turns on. Note the exact wording on this phone. Back in Thumbwire, step 2 shows by itself.
-- [ ] Step 2, notifications: *Open settings* opens Thumbwire's own switch; turn it on. Step 3 shows.
-- [ ] Step 3, *Keep Thumbwire running › Allow* shows Android's dialog. (Samsung: add to *Never
-      sleeping apps*.) *Skip for now* also moves on.
+- [ ] The four-step list: step 1 has a check, step 2 is blue. *Allow notifications* opens Thumbwire's
+      own switch; turn it on, press Back: you're back in Thumbwire, on step 3.
+- [ ] *Keep it running* shows Android's dialog over Thumbwire; *Allow* returns to Thumbwire on step 4.
+      (Samsung: add to *Never sleeping apps*.) *Skip for now* also moves on.
 - [ ] Step 4, *Connect Claude*: with a relay built in, the link appears within seconds. *Copy my
       link* and *Open Claude* work; after adding the connector in Claude, the screen changes to
       *Thumbwire is on* by itself.
