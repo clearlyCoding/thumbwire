@@ -10,6 +10,8 @@ import android.content.Intent;
  *   am broadcast -n dev.phonebridge.app/.TestControlReceiver -a dev.phonebridge.START
  *   am broadcast -n dev.phonebridge.app/.TestControlReceiver -a dev.phonebridge.LOCAL_URL
  *   am broadcast -n dev.phonebridge.app/.TestControlReceiver -a dev.phonebridge.STATUS
+ *   am broadcast -n dev.phonebridge.app/.TestControlReceiver -a dev.phonebridge.RELAY --es host ws://127.0.0.1:8080
+ *       (an empty host switches back to Cloudflare)
  */
 public class TestControlReceiver extends BroadcastReceiver {
     @Override
@@ -26,9 +28,16 @@ public class TestControlReceiver extends BroadcastReceiver {
                 case "dev.phonebridge.LOCAL_URL":
                     setResultData(b.localUrl());
                     break;
+                case "dev.phonebridge.RELAY": {
+                    String host = intent.getStringExtra("host");
+                    if (host == null || host.trim().isEmpty()) b.setLink("cloudflare", null);
+                    else b.setLink("relay", host.trim());
+                    setResultData("link=" + b.linkMode() + " relay=" + b.relayHost());
+                    break;
+                }
                 case "dev.phonebridge.STATUS":
                     setResultData("running=" + b.isRunning() + " setup=" + b.setupDone() + " accessibility=" + b.a11y.available()
-                            + " url=" + b.connectorUrl());
+                            + " link=" + b.linkMode() + " up=" + b.linkUp() + " url=" + b.connectorUrl() + " error=" + b.tunnelError());
                     break;
                 default:
                     setResultData("unknown action");

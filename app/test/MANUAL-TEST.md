@@ -59,3 +59,15 @@ Tick each line; note the phone, Android version and what happened when something
       keep working through the helper (status, screen, tap, back/home), and the dashboard asks to
       switch. After turning on Thumbwire's switch, *Remove the old helper* uninstalls it (Android
       asks to confirm) and the tools keep working.
+
+## F. Relay
+- [ ] With a relay running (`relay/README.md`): *Options › How Claude reaches this phone › Thumbwire
+      relay*, enter its address, *Use this relay*. Within seconds the dashboard says *Ready for
+      Claude* and the link is `https://<relay>/p/<id>/<secret>/mcp`.
+- [ ] Add that link as Claude's connector; "What's on my screen?" works, by text and by voice.
+- [ ] Switch Wi-Fi off (mobile data on): the link keeps working within a few seconds. Switch back.
+- [ ] Restart the phone and unlock it: the same link works again without touching the app.
+- [ ] `sudo systemctl restart thumbwire-relay` on the server: the phone reconnects by itself.
+- [ ] `sudo thumbwire-relay block <link>`: Claude gets "blocked"; the app shows it. `unblock`
+      restores it.
+- [ ] *My own Cloudflare address* switches back to the tunnel; the relay option can be chosen again.

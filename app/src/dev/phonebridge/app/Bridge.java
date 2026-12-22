@@ -19,10 +19,14 @@ import dev.phonebridge.app.bridge.Companion;
 import dev.phonebridge.app.bridge.Device;
 import dev.phonebridge.app.bridge.McpServer;
 import dev.phonebridge.app.bridge.Notifs;
+import dev.phonebridge.app.bridge.RelayClient;
 import dev.phonebridge.app.bridge.Tools;
 import dev.phonebridge.app.bridge.Tunnel;
 
-/** Everything Thumbwire runs, in one place: accessibility, tools, MCP server, tunnel. Thumbwire never uses adb. */
+/**
+ * Everything Thumbwire runs, in one place: accessibility, tools, MCP server, and the link Claude
+ * reaches it through (a Thumbwire relay, or a Cloudflare tunnel). Thumbwire never uses adb.
+ */
 public final class Bridge {
     public static final String TAG = "Thumbwire";
     private static Bridge instance;
@@ -39,6 +43,8 @@ public final class Bridge {
     public final Tools tools;
     private McpServer server;
     private Tunnel tunnel;
+    private RelayClient relay;
+    private android.net.ConnectivityManager.NetworkCallback netCallback;
     private AtomicBoolean stop;
     public volatile String setupStep = "";
     public volatile String setupError = "";
@@ -139,13 +145,82 @@ public final class Bridge {
     }
 
     public String connectorUrl() {
-        Tunnel t = tunnel;
-        String base = t != null ? t.url : null;
+        String base;
+        RelayClient r = relay;
+        if (r != null) base = r.base != null ? r.base : prefs.getString("relay_base", null);
+        else {
+            Tunnel t = tunnel;
+            base = t != null ? t.url : null;
+        }
         return base == null ? null : base.replaceAll("/+$", "") + "/" + token() + "/mcp";
     }
 
+    /** Claude can reach the phone right now: the relay accepted it, or the tunnel is up. */
+    public boolean linkUp() {
+        RelayClient r = relay;
+        if (r != null) return r.connected;
+        Tunnel t = tunnel;
+        return t != null && t.url != null;
+    }
+
+    // ------------------------------------------------------------------ how Claude reaches the phone
+
+    /** The relay this phone uses: the one the user set, else the app's default (assets/relay.json; may be empty). */
+    public String relayHost() {
+        String h = prefs.getString("relay_host", null);
+        return h != null ? h : defaultRelay();
+    }
+
+    String defaultRelay() {
+        try {
+            return new JSONObject(new String(asset("relay.json"), java.nio.charset.StandardCharsets.UTF_8)).optString("default_host", "").trim();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** "relay" or "cloudflare". Unset: the relay when there is one and no Cloudflare address was set up. */
+    public String linkMode() {
+        String m = prefs.getString("link", null);
+        if (m != null) return m;
+        return !relayHost().isEmpty() && prefs.getString("cf_token", null) == null ? "relay" : "cloudflare";
+    }
+
+    public boolean usingRelay() { return linkMode().equals("relay") && !relayHost().isEmpty(); }
+
+    public void setLink(String mode, String host) {
+        SharedPreferences.Editor e = prefs.edit().putString("link", mode);
+        if (host != null) e.putString("relay_host", host);
+        if (mode.equals("relay")) e.remove("relay_base");
+        e.apply();
+        // Only the link restarts: Thumbwire's own server keeps answering requests in progress.
+        if (isRunning()) new Thread(() -> {
+            synchronized (Bridge.this) {
+                if (server == null) return;
+                stopLink();
+                startLink();
+            }
+            changed();
+        }, "relink").start();
+    }
+
+    byte[] asset(String name) throws IOException {
+        try (InputStream in = ctx.getAssets().open(name)) {
+            ByteArrayOutputStream o = new ByteArrayOutputStream();
+            byte[] b = new byte[65536];
+            int n;
+            while ((n = in.read(b)) > 0) o.write(b, 0, n);
+            return o.toByteArray();
+        }
+    }
+
     public String localUrl() { return "http://127.0.0.1:" + port() + "/" + token() + "/mcp"; }
-    public String tunnelError() { return tunnel != null ? tunnel.lastError : null; }
+    public String tunnelError() {
+        RelayClient r = relay;
+        if (r != null) return r.connected ? null : r.lastError;
+        if (usingRelay() && isRunning()) return tunnelFallbackError;
+        return tunnel != null ? tunnel.lastError : null;
+    }
 
     /** A support report for "Copy logs": state, link (secret removed), requests, recent actions, app log. */
     public String diagnostics() {
@@ -163,11 +238,14 @@ public final class Bridge {
                 .append(", step: '").append(setupStep).append("', error: '").append(setupError).append("'\n");
         sb.append("Accessibility: ").append(a11y.usingInApp() ? "on" : a11y.available() ? "1.0 helper" : "OFF").append(", notification access: ")
                 .append(InAppA11y.listenerConnected() ? "on" : "off").append("\n");
-        sb.append("Link: ").append(connectorUrl()).append("\n");
-        sb.append("Tunnel error: ").append(tunnelError()).append("\n");
+        sb.append("Link: ").append(connectorUrl()).append(" (").append(usingRelay() ? "relay " + relayHost() : "Cloudflare")
+                .append(linkUp() ? ", up" : ", down").append(")\n");
+        sb.append("Link error: ").append(tunnelError()).append("\n");
         Tunnel t = tunnel;
-        sb.append("\n--- Tunnel (cloudflared) output ---\n");
-        if (t != null) for (String l : t.recentOutput()) sb.append(l).append('\n');
+        if (t != null) {
+            sb.append("\n--- Tunnel (cloudflared) output ---\n");
+            for (String l : t.recentOutput()) sb.append(l).append('\n');
+        }
         McpServer sv = server;
         sb.append("\n--- Requests to this phone (newest last) ---\n").append(sv != null ? sv.requestLogText() : "(server not running)\n");
         sb.append("\n--- Recent actions ---\n");
@@ -209,17 +287,7 @@ public final class Bridge {
         } catch (Exception ignored) {}
         server = new McpServer(port(), token(), tools);
         server.start();
-        tunnel = new Tunnel(ctx, port(), prefs.getString("cf_token", null), prefs.getString("cf_url", null), u -> {
-            if (u != null) {
-                String full = connectorUrl();
-                String prev = prefs.getString("announced_url", null);
-                if (prev != null && !prev.equals(full) && prefs.getString("cf_token", null) == null)
-                    Notify.urlChanged(ctx);
-                prefs.edit().putString("announced_url", full).apply();
-            }
-            changed();
-        });
-        tunnel.start();
+        startLink();
         AtomicBoolean s = stop;
         Thread watch = new Thread(() -> {
             while (!s.get()) {
@@ -236,14 +304,107 @@ public final class Bridge {
         changed();
     }
 
+    /** The link Claude reaches the phone through: the relay, or a Cloudflare tunnel. */
+    private void startLink() {
+        tunnelFallbackError = null;
+        if (usingRelay()) startRelay();
+        else {
+            tunnel = new Tunnel(ctx, port(), prefs.getString("cf_token", null), prefs.getString("cf_url", null), u -> {
+                if (u != null) {
+                    String full = connectorUrl();
+                    String prev = prefs.getString("announced_url", null);
+                    if (prev != null && !prev.equals(full) && prefs.getString("cf_token", null) == null)
+                        Notify.urlChanged(ctx);
+                    prefs.edit().putString("announced_url", full).apply();
+                }
+                changed();
+            });
+            tunnel.start();
+        }
+    }
+
+    private void stopLink() {
+        if (tunnel != null) tunnel.shutdown();
+        if (relay != null) relay.stop();
+        if (netCallback != null) {
+            try {
+                ctx.getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(netCallback);
+            } catch (Exception ignored) {
+            }
+            netCallback = null;
+        }
+        tunnel = null;
+        relay = null;
+    }
+
     public synchronized void stopAll() {
         if (stop != null) stop.set(true);
-        if (tunnel != null) tunnel.shutdown();
+        stopLink();
         if (server != null) server.shutdown();
-        tunnel = null;
         server = null;
         changed();
     }
+
+    private void startRelay() {
+        String version = McpServer.version == null ? "1.1" : McpServer.version;
+        // The key lives in Android's keystore; creating it the first time can take a moment, so it
+        // happens on the relay's own thread, not here.
+        RelayClient.Signer signer = new RelayClient.Signer() {
+            private RelayKeys keys;
+
+            private synchronized RelayKeys keys() throws Exception {
+                if (keys == null) keys = new RelayKeys();
+                return keys;
+            }
+
+            @Override
+            public byte[] publicKey() throws Exception { return keys().publicKey(); }
+
+            @Override
+            public byte[] sign(byte[] data) throws Exception { return keys().sign(data); }
+        };
+        try {
+            relay = new RelayClient(relayHost(), signer, port(), version, (connected, base, error) -> {
+                if (connected && base != null && !base.equals(prefs.getString("relay_base", null)))
+                    prefs.edit().putString("relay_base", base).apply();
+                Log.i(TAG, "relay: " + (connected ? "connected " : "down ") + (error != null ? error : ""));
+                changed();
+            });
+        } catch (Exception e) {
+            Log.w(TAG, "relay", e);
+            tunnelFallbackError = "Couldn't use the relay: " + e.getMessage();
+            return;
+        }
+        relay.start();
+        // A new network (Wi-Fi to mobile data, and back) silently breaks the old connection: reconnect at once.
+        netCallback = new android.net.ConnectivityManager.NetworkCallback() {
+            private android.net.Network current;
+
+            @Override
+            public void onAvailable(android.net.Network n) {
+                if (current != null && !current.equals(n)) reconnectRelay();
+                current = n;
+            }
+
+            @Override
+            public void onLost(android.net.Network n) {
+                if (n.equals(current)) reconnectRelay();
+            }
+        };
+        try {
+            ctx.getSystemService(android.net.ConnectivityManager.class).registerDefaultNetworkCallback(netCallback);
+        } catch (Exception e) {
+            netCallback = null;
+        }
+    }
+
+    private void reconnectRelay() {
+        RelayClient r = relay;
+        if (r != null) r.reconnectNow();
+    }
+
+    /** Set when the relay couldn't even start (no usable key, a bad address). */
+    volatile String tunnelFallbackError;
 
     // ------------------------------------------------------------------ setup
 

@@ -10,9 +10,13 @@ Tell the user the one thing to do, in plain words. They are often not technical.
   app; its top card says what is wrong. Tap Start if it is stopped.
 - **Claude says "Couldn't sign in" / "Couldn't reach" and the link ends in trycloudflare.com**:
   Cloudflare blocks Claude's requests to temporary trycloudflare links (403 for the `Claude-User`
-  user agent). The phone's log shows the first request answered and nothing after. Fix: set up a
-  fixed address (app > Options > Fixed address: a Cloudflare tunnel on the user's own domain,
+  user agent). The phone's log shows the first request answered and nothing after. Fix: use a
+  Thumbwire relay (app > Options > How Claude reaches this phone > Thumbwire relay) or a fixed
+  address (same place > My own Cloudflare address: a Cloudflare tunnel on the user's own domain,
   with Security > Settings > Block AI bots set to "Do not block").
+- **"The phone isn't connected to the relay right now"** (from a relay link): Thumbwire on the phone
+  is stopped, the phone is offline, or the relay is down. Open Thumbwire: its top card says which.
+  Relay links don't change unless the user taps New link or switches relay.
 - **The connector link changed** (the quick tunnel restarted, e.g. after a reboot): in the app tap
   "Copy link", then replace the link in Claude's settings. A fixed address avoids this.
 - **Thumbwire got killed**: battery optimisation. Thumbwire > Optional permissions > "Run in the

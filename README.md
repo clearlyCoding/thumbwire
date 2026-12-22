@@ -12,17 +12,17 @@ across apps.
 
 It is one Android app, with no computer, cable or root, and no Developer options: you turn on two
 switches in Settings. It uses Android's accessibility service and notification access, runs an
-MCP server on the phone, and reaches Claude through a Cloudflare Tunnel on your own domain. Before
-anything leaves the phone, it hides one-time codes, card numbers and similar values. Thumbwire
-never uses adb, USB debugging or Wireless debugging.
+MCP server on the phone, and reaches Claude through a Thumbwire relay (no setup) or a Cloudflare
+Tunnel on your own domain. Before anything leaves the phone, it hides one-time codes, card numbers
+and similar values. Thumbwire never uses adb, USB debugging or Wireless debugging.
 
 ```
 Claude (app or claude.ai)
   │  HTTPS, through Anthropic's servers
   ▼
-Cloudflare, on your domain
-  │  Cloudflare Tunnel
-  ▼
+a Thumbwire relay (relay/)            or   Cloudflare, on your own domain
+  │  the phone's own WebSocket              │  Cloudflare Tunnel
+  ▼                                         ▼
 Thumbwire app: MCP server on 127.0.0.1:8765, masking every result
   └─ its accessibility service and notification listener
 ```
@@ -58,13 +58,16 @@ It checks the screen first, so nothing is sent twice.
 
 - Android 11 or newer.
 - A Claude plan that supports custom connectors.
-- A free Cloudflare account and a domain on Cloudflare (from about $10 a year). Claude can't use
-  Cloudflare's free temporary `trycloudflare.com` links, because Cloudflare blocks Claude's
-  requests to them.
+- An address Claude can reach, one of:
+  - **a Thumbwire relay** someone you trust runs (see [`relay/`](relay/README.md) to run your own),
+    with nothing to set up; or
+  - **your own domain on Cloudflare** (from about $10 a year) with a free Cloudflare account. Claude
+    can't use Cloudflare's free temporary `trycloudflare.com` links, because Cloudflare blocks
+    Claude's requests to them.
 
 ## Quick start
 
-About 15 minutes, once. Steps 1 and 2 happen on the phone. Step 3 is easiest on a computer.
+About 5 minutes with a relay, or 15 with your own domain. Steps 1 and 2 happen on the phone.
 
 ### 1. Install the app
 
@@ -88,7 +91,14 @@ Open Thumbwire and allow notifications. Each step has a button that opens the ri
    Battery › Background usage limits › Never sleeping apps*.
 5. Tap *Start Thumbwire*.
 
-### 3. Give it a fixed address on Cloudflare
+### 3. Give it an address
+
+**With a Thumbwire relay:** in Thumbwire, open *Options › How Claude reaches this phone*, tap
+*Thumbwire relay*, enter the relay's address (for example `relay.example.com`) and tap *Use this
+relay*. Within seconds the app shows *Ready for Claude*. Go on to step 4. The relay's operator can
+see what passes through it, so use only a relay you trust.
+
+**With your own domain on Cloudflare** (easiest on a computer):
 
 **Tip:** let Claude do this step with you. On a computer, open dash.cloudflare.com in Chrome, then
 copy this whole section into [Claude in Chrome](https://support.claude.com/en/articles/12012173-get-started-with-claude-in-chrome)
@@ -106,7 +116,8 @@ At [dash.cloudflare.com](https://dash.cloudflare.com):
    is running, so add the route there instead: *Routes › Add route › Published application*.
    Enter subdomain `phone`, your domain, type *HTTP* and URL `127.0.0.1:8765`. Cloudflare creates
    the DNS record for you.
-5. In Thumbwire, open *Options › Fixed address*. Paste the install command, type
+5. In Thumbwire, open *Options › How Claude reaches this phone*, tap *My own Cloudflare address*,
+   paste the install command, type
    `phone.yourdomain.com` and tap *Save fixed address*. Within a minute the app shows *Ready for
    Claude*, and the tunnel turns *Healthy* in Cloudflare.
 
@@ -194,8 +205,12 @@ private data, get root, or get past the lock screen without a PIN you give.
   *Options › New link* replaces it; then update the connector in Claude.
 - **The tunnel token is secret too.** Whoever has it can attach their own connector to your
   tunnel. If it leaks, issue a new token in Cloudflare and paste it into the app.
+- **A relay sees the traffic.** Requests and answers, screen contents included, pass through the
+  relay's server in readable form. The Thumbwire relay doesn't record contents, but use only a relay
+  run by someone you trust, or run your own (`relay/`). The phone's address there comes from a key
+  in the phone's secure keystore, which never leaves the phone.
 - Thumbwire's server listens only on `127.0.0.1`. From outside, the phone is reachable only
-  through your tunnel and its secret link.
+  through your relay or tunnel, and its secret link.
 - **Safety rails.** Claude is told to ask before anything outward or irreversible (sending,
   posting, buying, deleting). Thumbwire itself refuses to turn on airplane mode, turn off Wi-Fi or
   delete files unless you explicitly insist after hearing the consequence.
@@ -241,6 +256,9 @@ CLOUDFLARED_DIR=$PWD/cloudflared-android app/build.sh  # the app, as app/build/t
 
 - The app is plain Java, built by `app/build.sh` with aapt2, javac, d8 and apksigner. It doesn't
   use Gradle.
+- The relay (`relay/`) is a small Go program: `go test ./...` there, and `app/test/relay-e2e.sh`
+  runs the app's relay client against a real relay on one computer. `relay/README.md` explains how
+  to run one.
 - The masking rules are plain Java with a corpus test you can run on a computer:
   `javac -d /tmp/rt app/src/dev/phonebridge/app/bridge/{MaskVault,Redactor}.java app/test/RedactorTest.java && java -cp /tmp/rt RedactorTest app/test/redaction_corpus.json`
 - 1.0's separate helper app (`dev.phonebridge.companion`) is gone from 1.1; its source is in the

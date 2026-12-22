@@ -42,6 +42,7 @@ public class MainActivity extends Activity {
     private final Runnable tick = new Runnable() {
         public void run() {
             if (!uiState().equals(shownState)) render();
+            else if (recentBox != null && !b.audit.stamp().equals(shownAudit) && !typing()) fillRecent(recentBox);
             ui.postDelayed(this, 2000);
         }
     };
@@ -174,6 +175,7 @@ public class MainActivity extends Activity {
         if (typing()) return; // rebuilding now would close the keyboard; the next tick catches up
         shownState = uiState();
         root.removeAllViews();
+        recentBox = null;
         root.addView(text("Thumbwire", 30, INK, true));
         TextView sub = text("Lets Claude use this phone: read the screen, tap, type, open apps, read notifications and change settings.", 16, MUTED, false);
         sub.setPadding(0, dp(6), 0, dp(6));
@@ -202,8 +204,8 @@ public class MainActivity extends Activity {
      */
     String uiState() {
         return b.setupDone() + "|" + b.isRunning() + "|" + notificationsAllowed() + "|" + b.wasPaired()
-                + "|" + b.connectorUrl() + "|" + b.tunnelError()
-                + "|" + b.audit.stamp() + "|" + b.prefs.getBoolean("autostart", true) + b.prefs.getBoolean("keep_awake", true)
+                + "|" + b.connectorUrl() + "|" + b.tunnelError() + "|" + b.linkUp() + "|" + b.linkMode() + "|" + b.relayHost()
+                + "|" + b.prefs.getBoolean("autostart", true) + b.prefs.getBoolean("keep_awake", true)
                 + "|" + b.prefs.getString("cf_url", "") + "|" + b.prefs.getString("cf_token", "").length()
                 + "|" + Grants.accessibility(this) + "|" + b.a11y.usingInApp() + "|" + Grants.notifications(this)
                 + "|" + Grants.battery(this) + "|" + Grants.writeSettings(this) + "|" + Grants.allFiles() + "|" + Grants.oldHelper(this)
@@ -334,11 +336,13 @@ public class MainActivity extends Activity {
         boolean running = b.isRunning();
         String url = b.connectorUrl();
         boolean a11y = b.a11y.availableNow(), notif = Grants.notifications(this); // never a network call on the main thread
-        boolean ok = running && a11y && url != null;
+        boolean up = b.linkUp(), relay = b.usingRelay();
+        boolean ok = running && a11y && up && url != null;
         String body;
         if (!running) body = "Tap Start to let Claude use this phone again.";
         else if (!a11y) body = "Thumbwire's accessibility service is off, so Claude can't see or touch the screen.";
-        else if (url == null) body = "Starting the secure tunnel…" + (b.tunnelError() != null ? "\n" + b.tunnelError() : "");
+        else if (!up) body = (relay ? "Connecting to the relay…" : "Starting the secure tunnel…")
+                + (b.tunnelError() != null ? "\n" + b.tunnelError() : "");
         else body = "Claude can use this phone through the link below.";
         if (running && a11y && !notif) body += "\nNotification access is off, so Claude can't read notifications.";
         LinearLayout s = card("●", ok ? OK : WARN, ok ? "Ready for Claude" : (running ? (a11y ? "Starting…" : "Needs attention") : "Stopped"), body);
@@ -350,7 +354,7 @@ public class MainActivity extends Activity {
         root.addView(s);
         if (advancedProtection) root.addView(advancedProtectionCard());
 
-        LinearLayout c = card("→", ACCENT, "Connect Claude", url == null ? "The link appears here once the tunnel is up."
+        LinearLayout c = card("→", ACCENT, "Connect Claude", url == null ? "The link appears here once the connection is up."
                 : "1. Copy the link.\n2. On claude.ai, open the connector settings (Customize > Connectors, or Settings > Connectors) and choose Add custom connector. Name it \"Thumbwire\" and paste the link.\n"
                 + "3. In a chat, turn on Thumbwire in the tools menu. For voice mode, set the connector's tools to \"Always allow\".\n"
                 + "Keep the link private: anyone with it can control this phone.");
@@ -427,24 +431,38 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "New link created. Update it in Claude.", Toast.LENGTH_LONG).show();
         }));
         o.addView(button("Copy logs (to send for help)", false, v -> copyLogs()));
-        o.addView(fixedAddress());
+        o.addView(linkChoice());
         root.addView(o);
 
+        LinearLayout a = card("≡", MUTED, "What Claude did recently", null);
+        recentBox = new LinearLayout(this);
+        recentBox.setOrientation(LinearLayout.VERTICAL);
+        a.addView(recentBox);
+        fillRecent(recentBox);
+        root.addView(a);
+        TextView foot = text("Stop everything instantly: tap Stop, or turn off Thumbwire in Accessibility. Thumbwire only listens on "
+                + "this phone; Claude reaches it through the secret link above.", 13, MUTED, false);
+        foot.setPadding(0, dp(16), 0, 0);
+        root.addView(foot);
+    }
+
+    /** The recent-actions list. Refreshed on its own (not by redrawing the screen), so taps elsewhere aren't swallowed while Claude works. */
+    private LinearLayout recentBox;
+    private String shownAudit;
+
+    void fillRecent(LinearLayout box) {
+        shownAudit = b.audit.stamp();
+        box.removeAllViews();
         List<String> recent = b.audit.tail(12);
-        LinearLayout a = card("≡", MUTED, "What Claude did recently", recent.isEmpty() ? "Nothing yet." : null);
+        if (recent.isEmpty()) box.addView(text("Nothing yet.", 14, MUTED, false));
         java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US);
         for (String line : recent) {
             try {
                 org.json.JSONObject j = new org.json.JSONObject(line);
-                a.addView(text(f.format(new java.util.Date(j.getLong("t"))) + "  " + j.getString("tool") + "  " + j.getString("status"), 13, MUTED, false));
+                box.addView(text(f.format(new java.util.Date(j.getLong("t"))) + "  " + j.getString("tool") + "  " + j.getString("status"), 13, MUTED, false));
             } catch (Exception ignored) {
             }
         }
-        root.addView(a);
-        TextView foot = text("Stop everything instantly: tap Stop, or turn off Thumbwire in Accessibility. Thumbwire only listens on "
-                + "this phone; Claude reaches it through an encrypted Cloudflare tunnel at the secret link above.", 13, MUTED, false);
-        foot.setPadding(0, dp(16), 0, 0);
-        root.addView(foot);
     }
 
     /** Optional grants for the tools. */
@@ -567,6 +585,66 @@ public class MainActivity extends Activity {
             new android.app.AlertDialog.Builder(this).setTitle("What Claude saw last").setView(sv).setPositiveButton("Close", null).show();
         }));
         return c;
+    }
+
+    /**
+     * How Claude reaches the phone: a Thumbwire relay (no setup), or the user's own Cloudflare
+     * address. Switching restarts the link; the link (URL) changes with it.
+     */
+    View linkChoice() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, dp(14), 0, 0);
+        boolean relay = b.linkMode().equals("relay");
+        box.addView(text("How Claude reaches this phone", 15, INK, true));
+        box.addView(button((relay ? "● " : "○ ") + "Thumbwire relay (no setup)", false, v -> {
+            if (b.relayHost().isEmpty() && drafts.get("relay_host") == null) {
+                b.prefs.edit().putString("link", "relay").apply();
+                render();
+                Toast.makeText(this, "Enter the relay's address below, then tap Use this relay.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            b.setLink("relay", null);
+            render();
+        }));
+        box.addView(button((relay ? "○ " : "● ") + "My own Cloudflare address", false, v -> {
+            b.setLink("cloudflare", null);
+            render();
+        }));
+        if (relay) {
+            box.addView(text("The relay gives this phone an address, so no domain or Cloudflare account is needed. Requests and "
+                    + "answers pass through the relay's server, so only use a relay whose operator you trust.", 13, MUTED, false));
+            EditText host = field("relay_host", "relay.example.com", b.relayHost());
+            host.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+            host.setTextSize(13);
+            box.addView(host);
+            box.addView(button("Use this relay", false, v -> {
+                String h = host.getText().toString().trim().replaceAll("^(https?|wss?)://", "").replaceAll("/+$", "");
+                try {
+                    dev.phonebridge.app.bridge.RelayClient.relayUri(h.isEmpty() ? "x" : (h.startsWith("10.0.2.2") || h.startsWith("127.0.0.1")
+                            || h.startsWith("localhost") ? "ws://" + h : h));
+                } catch (IllegalArgumentException e) {
+                    Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show();
+                    return;
+                }
+                if (h.isEmpty()) {
+                    Toast.makeText(this, "Enter the relay's address.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                drafts.remove("relay_host");
+                host.clearFocus();
+                ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(host.getWindowToken(), 0);
+                lastFieldActivity = 0;
+                boolean local = h.startsWith("10.0.2.2") || h.startsWith("127.0.0.1") || h.startsWith("localhost");
+                b.setLink("relay", local ? "ws://" + h : h);
+                if (!b.isRunning()) BridgeService.start(this, BridgeService.ACTION_START);
+                Toast.makeText(this, "Using the relay. Your link changes: update it in Claude.", Toast.LENGTH_LONG).show();
+                render();
+            }));
+        } else {
+            box.addView(fixedAddress());
+        }
+        return box;
     }
 
     View fixedAddress() {

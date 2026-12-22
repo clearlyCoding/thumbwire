@@ -81,7 +81,7 @@ public class BridgeService extends Service {
             while (alive) {
                 String text;
                 if (!b.isRunning()) text = b.setupDone() ? "Stopped" : "Setting up…";
-                else if (b.a11y.available()) text = b.connectorUrl() != null ? "Ready for Claude" : "Starting the secure link…";
+                else if (b.a11y.available()) text = b.linkUp() ? "Ready for Claude" : (b.usingRelay() ? "Connecting to the relay…" : "Starting the secure link…");
                 else text = "Accessibility is off: open Thumbwire";
                 if (!text.equals(lastText)) {
                     getSystemService(NotificationManager.class).notify(Notify.ID_RUN, Notify.running(this, text));

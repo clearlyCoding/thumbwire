@@ -1,0 +1,4 @@
+{
+ "_about": "The Thumbwire relay new installs use when the user has no Cloudflare address of their own. Empty: none yet, so the app sets up Cloudflare as before; the user can still enter a relay under Options.",
+ "default_host": ""
+}
