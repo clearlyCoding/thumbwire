@@ -7,14 +7,17 @@ commits it contains on the `v1.1` branch. The relay server has its own notes in
 
 **Updating to 1.1 changes Thumbwire's tool descriptions, so Claude asks for approval again**, even
 for tools set to *Always allow*. In Claude's connector settings, open Thumbwire and set its tools to
-*Always allow* once more; the app shows a reminder.
+*Always allow* once more.
+
+**Updating from a version that used your own Cloudflare address moves the phone to the relay**, so
+its link changes: Thumbwire opens on *Connect Claude* with the new link to paste into Claude.
 
 ## The Thumbwire relay (new in the 1.1 betas)
 
 The relay is how Claude reaches a Thumbwire phone without the phone's owner buying a domain or
 setting up Cloudflare. It is a small open-source server in this repository (`relay/`), with its own
 changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
-`relay.thumbwire.com`.
+`relay.thumbwire.com`, and from beta10 it is the only way Thumbwire reaches Claude.
 
 - **How it works with the app.** Thumbwire on the phone keeps one connection open *out* to the
   relay; nothing on the internet can connect *in* to the phone. Claude sends its requests to the
@@ -36,7 +39,35 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   The server itself is hardened, with automatic security updates, a firewall and a locked-down
   service. Abuse reports go to the contact on the relay's home page.
 
-## 1.1.0 beta8, December 22, 2026
+## 1.1.0 (beta10), December 22, 2026, 22:12 (commit cb0ea85)
+
+The last version of Thumbwire 1: the production-ready app, with every tool available to everyone.
+
+- **The relay is the only way in.** The "My own Cloudflare address" option, the box for another
+  relay's address, the tunnel code and the bundled Cloudflare program are gone. The app has no
+  native code any more: about 240 KB instead of 19.5 MB, one APK for every phone.
+- **Phones set up with a Cloudflare address move to the relay once.** The old settings are
+  forgotten and Thumbwire opens on *Connect Claude* with the new link. Phones already on the relay
+  keep their link.
+- **No one-time notes on the home screen after updating** (the reminders about approving again,
+  Wireless debugging and the old helper app).
+- The README has no Cloudflare setup and no testing notes; the skill, the manual checklist and the
+  relay guide follow. The third-party notices list only what the app ships (the Inter typeface).
+
+## 1.1.0 beta9, December 22, 2026, 21:50 (commit 287a428)
+
+- **The public relay at `relay.thumbwire.com` is the default.** New installs, and phones without
+  their own Cloudflare address, connect through it with no setup.
+- Checked live: the app's relay code connected through `relay.thumbwire.com`, and requests sent the
+  way Claude sends them reached it and came back (a normal request, a 3 MB answer, ten at once, and
+  a wrong link refused).
+
+## Relay install script update, December 22, 2026, 21:38 (commit c4c19d1)
+
+The relay's install script can set the relay up behind a reverse proxy on the same server
+(`RELAY_PROXY_LISTEN`). Relay server only; in no app build.
+
+## 1.1.0 beta8, December 22, 2026, 21:35 (commit 9c73a0a)
 
 - **New look, as approved.** Deep navy screens, thick white outlines, hard offset shadows and
   bright blue buttons that sink into their shadow when pressed, in the Inter typeface (bundled;
@@ -159,5 +190,6 @@ No new app build.
 - f03194c's own date (00:40) is earlier than the GitHub commit it sits on (03:29). It was written
   before the repository existed and placed on top of GitHub's first commit when pushed.
 - beta5 was committed at 16:41 and built at 17:12, after an emulator check; same code.
+- beta8, beta9 and beta10 were built within minutes of their commits.
 - Versions before the GitHub launch (the "Phone Bridge" prototypes) were never in this repository
   and are not covered.
