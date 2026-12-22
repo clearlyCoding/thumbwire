@@ -3,30 +3,31 @@
 Tell the user the one thing to do, in plain words. They are often not technical.
 
 ## The phone is not reachable
-- **"Thumbwire's accessibility service is off"**: Settings > Accessibility > Thumbwire ON (Samsung:
+- **"Thumbwire is switched off"** (accessibility is off): Settings > Accessibility > Thumbwire ON (Samsung:
   Accessibility > Installed apps > Thumbwire). Greyed out or "Restricted setting": Settings > Apps >
   Thumbwire > ⋮ > Allow restricted settings, then switch it on again.
 - **The bridge isn't running** (the connector itself errors or times out): open the Thumbwire
-  app; its top card says what is wrong. Tap Start if it is stopped.
+  app; its home screen says what is wrong. Tap "Turn Thumbwire on" if it is paused.
 - **Claude says "Couldn't sign in" / "Couldn't reach" and the link ends in trycloudflare.com**:
   Cloudflare blocks Claude's requests to temporary trycloudflare links (403 for the `Claude-User`
   user agent). The phone's log shows the first request answered and nothing after. Fix: use a
-  Thumbwire relay (app > Options > How Claude reaches this phone > Thumbwire relay) or a fixed
+  Thumbwire relay (app > Settings and help > Options > How Claude reaches this phone > Thumbwire relay) or a fixed
   address (same place > My own Cloudflare address: a Cloudflare tunnel on the user's own domain,
   with Security > Settings > Block AI bots set to "Do not block").
 - **"The phone isn't connected to the relay right now"** (from a relay link): Thumbwire on the phone
-  is stopped, the phone is offline, or the relay is down. Open Thumbwire: its top card says which.
+  is paused, the phone is offline, or the relay is down. Open Thumbwire: its home screen says which.
   Relay links don't change unless the user taps New link or switches relay.
-- **The connector link changed** (the quick tunnel restarted, e.g. after a reboot): in the app tap
-  "Copy link", then replace the link in Claude's settings. A fixed address avoids this.
-- **Thumbwire got killed**: battery optimisation. Thumbwire > Optional permissions > "Run in the
+- **The connector link changed** (the quick tunnel restarted, e.g. after a reboot): in the app,
+  Settings and help > "Copy link", then replace the link in Claude's settings. A relay or a fixed
+  address avoids this.
+- **Thumbwire got killed**: battery optimisation. Thumbwire > Settings and help > Optional permissions > "Run in the
   background" > Allow (or Settings > Apps > Thumbwire > Battery > Unrestricted). On Samsung also
   Settings > Battery > Background usage limits > Never sleeping apps > add Thumbwire; on Xiaomi
   enable Autostart.
 - **Advanced Protection** (Android 16+): it blocks accessibility apps like Thumbwire. The user turns
   it off (Settings > Security & privacy > Advanced Protection) to use Thumbwire.
 - **Updated from 1.0 and the old helper app is still installed**: Thumbwire keeps working through
-  it, but its dashboard asks the user to turn on Thumbwire's own accessibility service and then
+  it, but its home screen asks the user to turn on Thumbwire's own accessibility service and then
   remove the helper. Thumbwire never uses Wireless debugging or USB debugging; the user can turn
   Developer options off.
 
@@ -68,5 +69,6 @@ Tell the user the one thing to do, in plain words. They are often not technical.
   stay off. For the accessibility check, the user can switch Thumbwire off while using that app.
 
 ## Check everything
-The Thumbwire app's top card shows the state of each part (accessibility, notification access,
-tunnel) with a button for the fix, and lists recent actions under "What Claude did recently".
+The Thumbwire app's home screen says whether Claude can use the phone ("Thumbwire is on") or
+what is wrong, with a button for the fix. Settings and help lists the optional permissions and
+recent actions ("What Claude did recently").

@@ -65,7 +65,10 @@ to that phone, and its answers come back.
 
 ## Connect phones
 
-In Thumbwire on each phone: *Options › How Claude reaches this phone › Thumbwire relay*, enter
+To make your relay the default for the copies of Thumbwire you hand out, set `default_host` in
+`app/assets/relay.json` to `relay.yourdomain.com` and build the app: those phones then connect by
+themselves, with no setup. On a phone that already has Thumbwire: *Settings and help › Options ›
+How Claude reaches this phone › Thumbwire relay*, enter
 `relay.yourdomain.com` and tap *Use this relay*. The app shows the phone's new link; paste it into
 Claude's connector settings (replacing the old link).
 

@@ -76,29 +76,31 @@ On the phone, download `Thumbwire.apk` from the
 it. When Android asks, allow your browser or Files app to install unknown apps. If Play Protect
 calls the app unrecognised, tap *More details › Install anyway*.
 
-### 2. Turn on Thumbwire's switches
+### 2. Follow the steps in the app
 
-Open Thumbwire and allow notifications. Each step has a button that opens the right screen.
+Open Thumbwire and tap *Start*. It shows one step per screen, each with one button that opens the
+right setting, and moves on by itself when the step is done:
 
-1. **Accessibility:** tap *Open Accessibility settings*, open *Thumbwire* (on Samsung, under
-   *Installed apps*) and switch it on. Android warns that the app can see and control the screen:
-   that's what lets Claude use the phone.
-2. **If Android says "Restricted setting"** (Android 13 and newer, for apps installed from a
-   file): tap *Open App info*, then *⋮* (top right) › *Allow restricted settings*, confirm, and
-   go back to step 1. The *⋮* option appears only after Android has blocked step 1 once.
-3. **Notification access:** tap *Open notification access* and switch Thumbwire on.
-4. **Run in the background:** tap *Allow*. On Samsung, also add Thumbwire under *Settings ›
-   Battery › Background usage limits › Never sleeping apps*.
-5. Tap *Start Thumbwire*.
+1. **Turn on Thumbwire:** tap *Open settings*, tap *Thumbwire* (on Samsung, under *Installed
+   apps*), switch it on and tap *Allow*. Android warns that the app can see and control the
+   screen: that's what lets Claude use the phone. If the switch is grey or Android says
+   "Restricted setting" (Android 13 and newer, for apps installed from a file), the app shows how
+   to unlock it: *Unlock Thumbwire*, then *⋮* (top right) › *Allow restricted settings*.
+2. **Notifications:** switch Thumbwire on, so Claude can read and answer them. Can be skipped.
+3. **Keep Thumbwire running:** tap *Allow*. On Samsung, also add Thumbwire under *Settings ›
+   Battery › Background usage limits › Never sleeping apps*. Can be skipped.
+4. **Connect Claude:** see step 4 below.
 
 ### 3. Give it an address
 
-**With a Thumbwire relay:** in Thumbwire, open *Options › How Claude reaches this phone*, tap
-*Thumbwire relay*, enter the relay's address (for example `relay.example.com`) and tap *Use this
-relay*. Within seconds the app shows *Ready for Claude*. Go on to step 4. The relay's operator can
-see what passes through it, so use only a relay you trust.
+**With a Thumbwire relay** (the normal way): if your copy of Thumbwire comes with a relay built
+in, there's nothing to do here; the app's *Connect Claude* step shows your link within seconds.
+Otherwise open *Settings and help › Options › How Claude reaches this phone*, tap *Thumbwire relay*,
+enter the relay's address (for example `relay.example.com`) and tap *Use this relay*. The relay's
+operator can see what passes through it, so use only a relay you trust. To build Thumbwire with
+your own relay as the default, set `default_host` in `app/assets/relay.json`.
 
-**With your own domain on Cloudflare** (easiest on a computer):
+**With your own domain on Cloudflare** (advanced; easiest on a computer):
 
 **Tip:** let Claude do this step with you. On a computer, open dash.cloudflare.com in Chrome, then
 copy this whole section into [Claude in Chrome](https://support.claude.com/en/articles/12012173-get-started-with-claude-in-chrome)
@@ -116,22 +118,25 @@ At [dash.cloudflare.com](https://dash.cloudflare.com):
    is running, so add the route there instead: *Routes › Add route › Published application*.
    Enter subdomain `phone`, your domain, type *HTTP* and URL `127.0.0.1:8765`. Cloudflare creates
    the DNS record for you.
-5. In Thumbwire, open *Options › How Claude reaches this phone*, tap *My own Cloudflare address*,
-   paste the install command, type
-   `phone.yourdomain.com` and tap *Save fixed address*. Within a minute the app shows *Ready for
-   Claude*, and the tunnel turns *Healthy* in Cloudflare.
+5. In Thumbwire, open *Settings and help › Options › How Claude reaches this phone*, tap *My own
+   Cloudflare address*, paste the install command, type `phone.yourdomain.com` and tap *Save
+   fixed address*. Within a minute the link appears, and the tunnel turns *Healthy* in Cloudflare.
 
 ### 4. Connect Claude
 
-1. In Thumbwire, tap *Copy link*. The link looks like `https://phone.yourdomain.com/<secret>/mcp`.
-2. On claude.ai, open the connector settings (*Customize › Connectors*; on older layouts,
-   *Settings › Connectors*) and choose *Add custom connector*. Name it `Thumbwire`, paste the link
+1. On Thumbwire's *Connect Claude* screen, tap *Copy my link*, then *Open Claude*. The link looks
+   like `https://relay.example.com/p/<id>/<secret>/mcp` (or `https://phone.yourdomain.com/<secret>/mcp`).
+2. On claude.ai, in the connector settings (*Customize › Connectors*; on older layouts,
+   *Settings › Connectors*), choose *Add custom connector*. Name it `Thumbwire`, paste the link
    and add it without sign-in, leaving the OAuth fields empty.
 3. Open the Thumbwire connector in the same settings and set its tools to *Always allow*.
    Otherwise Claude asks you to approve every action, and voice mode stops each time. Claude
    decides this, not Thumbwire: a connector can't approve itself. If an update changes
    Thumbwire's tools, Claude asks again; the app then shows a note.
 4. In a chat, turn on *Thumbwire* in the tools menu and ask *"What's on my screen?"*
+
+As soon as Claude connects, Thumbwire's screen changes to *Thumbwire is on*. Later, the link is
+under *Settings and help › Your link for Claude*.
 
 ### 5. Add the skill (optional)
 
@@ -145,16 +150,17 @@ plugin* (on the older layout, *Customize › Skills › + › Upload a skill*). 
 
 - **After a restart**, Thumbwire starts by itself once you unlock the phone.
 - **Away from Wi-Fi**, it keeps working on mobile data.
-- **To stop everything**, tap *Stop* in the app, or switch Thumbwire off in *Accessibility*.
+- **To stop everything**, tap *Pause Thumbwire* in the app, or switch Thumbwire off in
+  *Accessibility*.
 - **Updated from 1.0?** 1.0 paired Wireless debugging and switched on USB debugging. 1.1 doesn't
-  use either: it deletes its pairing key, and a note on the dashboard suggests switching them off
+  use either: it deletes its pairing key, and a note on the home screen suggests switching them off
   (turning off Developer options does both). If your phone still has 1.0's helper app, the
-  dashboard asks you to turn on Thumbwire's own accessibility service, then to remove the helper;
+  home screen asks you to turn on Thumbwire's own accessibility service, then to remove the helper;
   the helper keeps things working until you do.
-- **What Claude did** is listed in the app under *What Claude did recently*, with a note when
-  values were hidden.
-- **If something is wrong**, the app's top card says what and offers the fix.
-  *Options › Copy logs* copies a report you can share; your link's secret is removed from it.
+- **What Claude did** is listed under *Settings and help › What Claude did recently*, with a
+  note when values were hidden.
+- **If something is wrong**, the home screen says what and offers the fix.
+  *Settings and help › Copy logs* copies a report you can share; your link's secret is removed.
 
 ## Privacy
 
@@ -203,7 +209,7 @@ private data, get root, or get past the lock screen without a PIN you give.
 ## Security
 
 - **The link is the key.** Anyone who has it can control the phone. Keep it private.
-  *Options › New link* replaces it; then update the connector in Claude.
+  *Settings and help › New link* replaces it; then update the connector in Claude.
 - **The tunnel token is secret too.** Whoever has it can attach their own connector to your
   tunnel. If it leaks, issue a new token in Cloudflare and paste it into the app.
 - **A relay sees the traffic.** Requests and answers, screen contents included, pass through the
@@ -229,7 +235,7 @@ private data, get root, or get past the lock screen without a PIN you give.
 | Claude says Android doesn't let apps do something (switch Wi-Fi, press Tab) | That's Android's rule for every app. Claude does it on screen through quick settings instead. |
 | Claude asks for approval on every action, or voice actions fail right after you approve | Set the Thumbwire connector's tools to *Always allow* (step 4.3). Claude asks again after an update that changes the tools. Approving brings the Claude app to the front; Thumbwire then switches back to the app Claude was working in before acting. |
 | Voice mode stops when Claude opens another app | The Claude app ends its voice session when another app fills the screen. Continue by text, or ask by voice for actions that don't need another app on screen. |
-| Anything else | Tap *Options › Copy logs* and include the report when you ask for help. |
+| Anything else | Tap *Settings and help › Copy logs* and include the report when you ask for help. |
 
 ## Limitations
 

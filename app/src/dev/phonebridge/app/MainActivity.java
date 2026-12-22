@@ -96,7 +96,8 @@ public class MainActivity extends Activity {
         root.setPadding(p, dp(28), p, dp(40));
         sv.addView(root);
         setContentView(sv);
-        if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+        if (b.prefs.getBoolean("welcomed", false) && android.os.Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
         advancedProtection = Grants.advancedProtection(this);
         if (b.setupDone()) BridgeService.start(this, BridgeService.ACTION_START);
@@ -130,13 +131,14 @@ public class MainActivity extends Activity {
         Button bt = new Button(this);
         bt.setText(s);
         bt.setAllCaps(false);
-        bt.setTextSize(16);
+        bt.setTextSize(big ? 20 : 16);
         bt.setTextColor(primary ? Color.WHITE : INK);
         GradientDrawable g = new GradientDrawable();
-        g.setCornerRadius(dp(10));
+        g.setCornerRadius(dp(big ? 16 : 10));
         g.setColor(primary ? ACCENT : 0xffe6eaf0);
         bt.setBackground(g);
-        bt.setMinHeight(dp(48));
+        bt.setMinHeight(dp(big ? 64 : 48));
+        if (big) bt.setPadding(dp(16), dp(12), dp(16), dp(12));
         bt.setOnClickListener(l);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(10);
@@ -170,30 +172,358 @@ public class MainActivity extends Activity {
         return c;
     }
 
+    /** Big type and buttons on the main screens; Settings and help is denser. */
+    private boolean big = true;
+    /** The Settings and help screen is open. */
+    private boolean showMore;
+
     void render() {
         if (root == null) return;
         if (typing()) return; // rebuilding now would close the keyboard; the next tick catches up
         shownState = uiState();
         root.removeAllViews();
         recentBox = null;
-        root.addView(text("Thumbwire", 30, INK, true));
-        TextView sub = text("Lets Claude use this phone: read the screen, tap, type, open apps, read notifications and change settings.", 16, MUTED, false);
-        sub.setPadding(0, dp(6), 0, dp(6));
-        root.addView(sub);
-        if (!b.setupDone()) renderSetup();
-        else renderDashboard();
-        if (!b.setupDone()) {
-            TextView logs = text("Copy logs (to send for help)", 13, ACCENT, false);
-            logs.setPadding(0, dp(18), 0, 0);
-            logs.setOnClickListener(v -> copyLogs());
-            root.addView(logs);
+        big = !showMore;
+        if (showMore) renderMore();
+        else if (!b.setupDone()) renderWizard();
+        else if (!b.claudeConnected()) renderConnect();
+        else renderHome();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (showMore) {
+            showMore = false;
+            render();
+        } else super.onBackPressed();
+    }
+
+    TextView title(String s) {
+        TextView t = text(s, 28, INK, true);
+        t.setPadding(0, dp(8), 0, dp(10));
+        return t;
+    }
+
+    TextView body(String s) {
+        TextView t = text(s, 19, INK, false);
+        t.setLineSpacing(0, 1.25f);
+        t.setPadding(0, dp(4), 0, dp(4));
+        return t;
+    }
+
+    TextView small(String s) {
+        TextView t = text(s, 15, MUTED, false);
+        t.setPadding(0, dp(10), 0, 0);
+        return t;
+    }
+
+    TextView link(String s, View.OnClickListener l) {
+        TextView t = text(s, 18, ACCENT, false);
+        t.setPadding(0, dp(18), 0, dp(6));
+        t.setOnClickListener(l);
+        return t;
+    }
+
+    void stepLabel(int n, int of) {
+        root.addView(text("Step " + n + " of " + of, 16, MUTED, true));
+    }
+
+    void openAccessibility() {
+        b.prefs.edit().putInt("a11y_tries", b.prefs.getInt("a11y_tries", 0) + 1).apply();
+        openFirst(Grants.accessibilityScreen(this), new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+    }
+
+    /** Android 13+ blocks these switches for apps installed from a file until the user unlocks them once. */
+    LinearLayout restrictedHelp() {
+        LinearLayout c = card("?", WARN, "Was the switch grey, or did it say \"Restricted setting\"?",
+                "That's normal for apps that don't come from the Play Store. Unlock Thumbwire once:\n"
+                        + "1. Tap \"Unlock Thumbwire\".\n2. Tap the three dots ⋮ at the top right.\n"
+                        + "3. Tap \"Allow restricted settings\" and confirm.\n4. Come back here and try again.");
+        c.addView(button("Unlock Thumbwire", false, v -> openFirst(Grants.appInfo(this))));
+        return c;
+    }
+
+    // ------------------------------------------------------------------ first-time setup
+
+    void renderWizard() {
+        boolean a11y = Grants.accessibility(this), notif = Grants.notifications(this), batt = Grants.battery(this);
+        if (!b.prefs.getBoolean("welcomed", false)) {
+            root.addView(title("Let Claude help with your phone"));
+            root.addView(body("Thumbwire lets Claude, the AI assistant, see your screen and do things on your phone when you ask: "
+                    + "read your messages, open apps, change settings."));
+            root.addView(body("Setting it up takes about five minutes. You can pause it at any time."));
+            root.addView(button("Start", true, v -> {
+                b.prefs.edit().putBoolean("welcomed", true).apply();
+                if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
+                render();
+            }));
+            footer();
+            return;
         }
-        TextView lic = text("Open-source licences", 13, ACCENT, false);
-        lic.setPadding(0, dp(18), 0, 0);
-        lic.setOnClickListener(v -> showLicences());
-        root.addView(lic);
+        if (!a11y) {
+            stepLabel(1, 4);
+            root.addView(title("Turn on Thumbwire"));
+            if (advancedProtection) root.addView(advancedProtectionCard());
+            root.addView(body("Your phone will open its Accessibility settings.\n"
+                    + "1. Tap Thumbwire" + (Grants.samsung() ? " (on Samsung, tap \"Installed apps\" first)" : "") + ".\n"
+                    + "2. Turn the switch on, then tap Allow.\n3. Come back to this app."));
+            root.addView(small("Your phone warns that Thumbwire can see and control the screen. That's what lets Claude help you."));
+            root.addView(button("Open settings", true, v -> openAccessibility()));
+            if (android.os.Build.VERSION.SDK_INT >= 33 && b.prefs.getInt("a11y_tries", 0) > 0) root.addView(restrictedHelp());
+            root.addView(link("Settings and help", v -> openMore()));
+            footer();
+            return;
+        }
+        if (!notif && !b.prefs.getBoolean("skip_notif", false)) {
+            stepLabel(2, 4);
+            root.addView(title("Let Thumbwire see your notifications"));
+            root.addView(body("So Claude can read and answer your messages when you ask.\n"
+                    + "1. Tap \"Open settings\".\n2. Turn Thumbwire on, then tap Allow.\n3. Come back to this app."));
+            root.addView(button("Open settings", true, v -> {
+                b.prefs.edit().putInt("notif_tries", b.prefs.getInt("notif_tries", 0) + 1).apply();
+                openFirst(Grants.notificationScreen(this), new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+            }));
+            if (android.os.Build.VERSION.SDK_INT >= 33 && b.prefs.getInt("notif_tries", 0) > 0) root.addView(restrictedHelp());
+            root.addView(link("Skip for now", v -> {
+                b.prefs.edit().putBoolean("skip_notif", true).apply();
+                render();
+            }));
+            root.addView(link("Settings and help", v -> openMore()));
+            footer();
+            return;
+        }
+        if (!batt && !b.prefs.getBoolean("skip_battery", false)) {
+            stepLabel(3, 4);
+            root.addView(title("Keep Thumbwire running"));
+            root.addView(body("So Claude can reach your phone even when you're not using it. Tap the button, then tap Allow."));
+            root.addView(button("Allow", true, v -> openFirst(Grants.batteryPrompt(this),
+                    new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))));
+            if (Grants.samsung()) root.addView(small("On Samsung phones, also: Settings › Battery › Background usage limits › "
+                    + "Never sleeping apps › add Thumbwire."));
+            root.addView(link("Skip for now", v -> {
+                b.prefs.edit().putBoolean("skip_battery", true).apply();
+                render();
+            }));
+            root.addView(link("Settings and help", v -> openMore()));
+            footer();
+            return;
+        }
+        // All set: start Thumbwire and go on to connecting Claude.
+        b.prefs.edit().putBoolean("setup_done", true).apply();
+        BridgeService.start(this, BridgeService.ACTION_START);
+        renderConnect();
+    }
+
+    // ------------------------------------------------------------------ connect Claude
+
+    void renderConnect() {
+        stepLabel(4, 4);
+        root.addView(title("Connect Claude"));
+        String url = b.connectorUrl();
+        boolean up = b.linkUp();
+        // A relay, or the user's own Cloudflare address. (A temporary trycloudflare link is no use: Cloudflare blocks Claude there.)
+        if (b.usingRelay() || b.prefs.getString("cf_token", null) != null) {
+            if (url == null || !up) {
+                root.addView(body("Getting your link ready…"));
+                String err = b.tunnelError();
+                if (err != null) root.addView(small("Still trying: " + err + "\nCheck that your phone is online. Thumbwire keeps trying."));
+            } else {
+                root.addView(body("1. Tap \"Copy my link\"."));
+                root.addView(button("Copy my link", true, v -> copyLink(url)));
+                root.addView(body("2. Tap \"Open Claude\". Sign in if Claude asks."));
+                root.addView(button("Open Claude", false, v -> openClaudeConnectors()));
+                root.addView(body("3. Tap \"Add custom connector\" (it may be behind a + button). Type Thumbwire as the name, "
+                        + "paste your link, and tap Add.\n"
+                        + "4. Tap Thumbwire in the list and set its tools to \"Always allow\", so Claude doesn't stop to ask every time."));
+                LinearLayout w = card("…", ACCENT, "Waiting for Claude", "This screen changes by itself as soon as Claude connects.");
+                root.addView(w);
+                root.addView(small("Your link: " + url + "\nKeep it private: anyone with it can use your phone."));
+            }
+        } else {
+            root.addView(body("This copy of Thumbwire doesn't come with a relay, so Claude has no way to reach your phone yet."));
+            root.addView(body("Ask the person who gave you Thumbwire for the relay address. Enter it under Settings and help › "
+                    + "Options."));
+        }
+        root.addView(link("I've already connected Claude", v -> b.markClaudeConnected(true)));
+        root.addView(link("Settings and help", v -> openMore()));
+        footer();
+    }
+
+    void copyLink(String url) {
+        ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Claude connector", url));
+        Toast.makeText(this, "Link copied", Toast.LENGTH_SHORT).show();
+    }
+
+    void openClaudeConnectors() {
+        open(new Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/customize/connectors")));
+    }
+
+    /** The Claude app if it's installed, otherwise claude.ai in the browser. */
+    void openClaudeApp() {
+        Intent i = getPackageManager().getLaunchIntentForPackage("com.anthropic.claude");
+        open(i != null ? i : new Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/new")));
+    }
+
+    void openMore() {
+        showMore = true;
+        render();
+        View sv = (View) root.getParent();
+        if (sv instanceof ScrollView) ((ScrollView) sv).scrollTo(0, 0);
+    }
+
+    // ------------------------------------------------------------------ home
+
+    void renderHome() {
+        boolean running = b.isRunning();
+        boolean a11y = b.a11y.availableNow(); // never a network call on the main thread
+        boolean up = b.linkUp();
+        if (!running) {
+            status(WARN, "Thumbwire is paused", "Claude can't use your phone until you turn Thumbwire back on.");
+            root.addView(button("Turn Thumbwire on", true, v -> BridgeService.start(this, BridgeService.ACTION_START)));
+        } else if (!a11y) {
+            status(WARN, "Thumbwire is switched off", "Thumbwire's switch in your phone's settings is off. Turn it back on so "
+                    + "Claude can see and tap your screen.");
+            root.addView(button("Turn it on", true, v -> openAccessibility()));
+            if (advancedProtection) root.addView(advancedProtectionCard());
+            else if (android.os.Build.VERSION.SDK_INT >= 33) root.addView(restrictedHelp());
+        } else if (!up) {
+            status(WARN, "Waiting for the internet", "Thumbwire connects by itself as soon as your phone is online.");
+            String err = b.tunnelError();
+            if (err != null) root.addView(small(err));
+        } else {
+            status(OK, "Thumbwire is on", "Ask Claude to do things on your phone, like \"Read my latest messages\" or "
+                    + "\"Turn up the volume\".");
+            root.addView(button("Open Claude", true, v -> openClaudeApp()));
+            if (!Grants.notifications(this)) root.addView(small("Claude can't read your notifications. You can turn that on "
+                    + "in Settings and help."));
+        }
+        if (running) root.addView(button("Pause Thumbwire", false, v -> BridgeService.start(this, BridgeService.ACTION_STOP)));
+
+        big = false; // the notes below are rare and longer
+        if (toolsChanged()) {
+            LinearLayout tc = card("i", ACCENT, "Claude may ask for approval again",
+                    "This update changed some of Thumbwire's tools, so Claude asks again before using them. Open Claude's "
+                            + "connector settings, tap Thumbwire, and choose \"Always allow\" again.");
+            tc.addView(button("Open Claude", true, v -> openClaudeConnectors()));
+            tc.addView(button("Done", false, v -> {
+                b.prefs.edit().putString("tools_seen", toolsHash()).apply();
+                render();
+            }));
+            root.addView(tc);
+        }
+        if (b.wasPaired()) {
+            LinearLayout pc = card("i", ACCENT, "Thumbwire no longer uses Wireless debugging",
+                    "An earlier version set this phone up with Wireless debugging (and switched on USB debugging). Thumbwire doesn't "
+                            + "use either any more and has deleted its pairing key. If you don't use them for anything else, switch "
+                            + "them off: the simplest way is to turn off Developer options altogether.");
+            pc.addView(button("Open Developer options", true, v -> openDevOptions()));
+            pc.addView(button("Done", false, v -> {
+                b.dismissWasPaired();
+                render();
+            }));
+            root.addView(pc);
+        }
+        if (Grants.oldHelper(this)) {
+            if (b.a11y.usingInApp()) {
+                LinearLayout h = card("i", ACCENT, "Remove the old helper app", "Thumbwire 1.0 used a separate helper app. Thumbwire now "
+                        + "does its job itself, so the helper can go. Android asks you to confirm.");
+                h.addView(button("Remove the old helper", false, v -> openFirst(Grants.uninstallOldHelper())));
+                root.addView(h);
+            } else {
+                LinearLayout h = card("!", WARN, "Switch to Thumbwire's own accessibility service", "Thumbwire 1.0 used a separate "
+                        + "helper app, which still works for now. Turn on Thumbwire in Accessibility, then remove the old helper here.");
+                h.addView(button("Open Accessibility settings", true, v -> openAccessibility()));
+                root.addView(h);
+            }
+        }
+        big = true;
+        root.addView(link("Settings and help", v -> openMore()));
+        footer();
+    }
+
+    /** The one big status at the top of the home screen. */
+    void status(int color, String head, String sub) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(16), 0, dp(8));
+        TextView dot = text("●", 40, color, true);
+        dot.setPadding(0, 0, dp(14), 0);
+        row.addView(dot);
+        row.addView(text(head, 28, INK, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        root.addView(row);
+        root.addView(body(sub));
+    }
+
+    void footer() {
+        TextView made = text("Thumbwire, by " + Credits.AUTHOR + ". Not made by Anthropic or Google.", 13, MUTED, false);
+        made.setPadding(0, dp(28), 0, 0);
+        root.addView(made);
+    }
+
+    // ------------------------------------------------------------------ settings and help
+
+    void renderMore() {
+        root.addView(button("‹ Back", false, v -> {
+            showMore = false;
+            render();
+        }));
+        root.addView(text("Settings and help", 26, INK, true));
+        String url = b.connectorUrl();
+        LinearLayout lc = card("→", ACCENT, "Your link for Claude", url == null ? "The link appears here once Thumbwire is connected."
+                : "Add it in Claude: Settings › Connectors › Add custom connector. Then set Thumbwire to \"Always allow\". "
+                + "Keep it private: anyone with it can use this phone.");
+        if (url != null) {
+            TextView u = text(url, 13, INK, false);
+            u.setTextIsSelectable(true);
+            u.setPadding(0, dp(8), 0, 0);
+            lc.addView(u);
+            lc.addView(button("Copy link", true, v -> copyLink(url)));
+            lc.addView(button("Open Claude", false, v -> openClaudeConnectors()));
+        }
+        lc.addView(button("New link (the old one stops working)", false, v -> new android.app.AlertDialog.Builder(this)
+                .setTitle("Make a new link?").setMessage("The old link stops working, and you'll need to add the new one in Claude.")
+                .setPositiveButton("New link", (d, w) -> {
+                    b.rotateToken();
+                    showMore = false;
+                    render();
+                }).setNegativeButton("Cancel", null).show()));
+        root.addView(lc);
+        if (advancedProtection) root.addView(advancedProtectionCard());
+        root.addView(permissionsCard());
+        root.addView(privacyCard());
+
+        LinearLayout o = card("⚙", MUTED, "Options", null);
+        CheckBox boot = new CheckBox(this);
+        boot.setText("Start when the phone starts");
+        boot.setTextColor(INK);
+        boot.setChecked(b.prefs.getBoolean("autostart", true));
+        boot.setOnCheckedChangeListener((v, on) -> b.prefs.edit().putBoolean("autostart", on).apply());
+        o.addView(boot);
+        CheckBox awake = new CheckBox(this);
+        awake.setText("Answer instantly while the screen is off (uses a little more battery)");
+        awake.setTextColor(INK);
+        awake.setChecked(b.prefs.getBoolean("keep_awake", true));
+        awake.setOnCheckedChangeListener((v, on) -> b.prefs.edit().putBoolean("keep_awake", on).apply());
+        o.addView(awake);
+        o.addView(linkChoice());
+        root.addView(o);
+
+        LinearLayout a = card("≡", MUTED, "What Claude did recently", null);
+        recentBox = new LinearLayout(this);
+        recentBox.setOrientation(LinearLayout.VERTICAL);
+        a.addView(recentBox);
+        fillRecent(recentBox);
+        root.addView(a);
+
+        LinearLayout h = card("?", MUTED, "Help", "If something isn't working, copy the logs and send them to whoever helps you "
+                + "(your link's secret is removed). To stop Thumbwire completely, pause it, or switch it off in your phone's "
+                + "Accessibility settings.");
+        h.addView(button("Copy logs", false, v -> copyLogs()));
+        h.addView(button("Open-source licences", false, v -> showLicences()));
+        root.addView(h);
         TextView made = text("Thumbwire, made by " + Credits.AUTHOR + ". Open source: " + Credits.PROJECT_URL + "\n" + Credits.NOTICE, 13, MUTED, false);
-        made.setPadding(0, dp(10), 0, 0);
+        made.setPadding(0, dp(16), 0, 0);
         made.setOnClickListener(v -> open(new Intent(Intent.ACTION_VIEW, Uri.parse(Credits.PROJECT_URL))));
         root.addView(made);
     }
@@ -203,7 +533,9 @@ public class MainActivity extends Activity {
      * because rebuilding the screen while a finger is down swallows the tap.
      */
     String uiState() {
-        return b.setupDone() + "|" + b.isRunning() + "|" + notificationsAllowed() + "|" + b.wasPaired()
+        return showMore + "|" + b.setupDone() + "|" + b.claudeConnected() + "|" + b.prefs.getBoolean("welcomed", false)
+                + "|" + b.prefs.getInt("a11y_tries", 0) + b.prefs.getInt("notif_tries", 0) + b.prefs.getBoolean("skip_notif", false)
+                + b.prefs.getBoolean("skip_battery", false) + "|" + b.isRunning() + "|" + notificationsAllowed() + "|" + b.wasPaired()
                 + "|" + b.connectorUrl() + "|" + b.tunnelError() + "|" + b.linkUp() + "|" + b.linkMode() + "|" + b.relayHost()
                 + "|" + b.prefs.getBoolean("autostart", true) + b.prefs.getBoolean("keep_awake", true)
                 + "|" + b.prefs.getString("cf_url", "") + "|" + b.prefs.getString("cf_token", "").length()
@@ -272,192 +604,10 @@ public class MainActivity extends Activity {
         return ((android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE)).areNotificationsEnabled();
     }
 
-    void openNotificationSettings() {
-        open(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
-    }
-
-    void renderSetup() {
-        if (advancedProtection) root.addView(advancedProtectionCard());
-        renderStandardSetup();
-    }
-
     LinearLayout advancedProtectionCard() {
         return card("!", WARN, "Advanced Protection is on", "Android's Advanced Protection blocks apps like Thumbwire from using "
                 + "accessibility, so Claude can't see or touch the screen while it's on. Turn it off in Settings › Security & "
                 + "privacy › Advanced Protection to use Thumbwire.");
-    }
-
-    void renderStandardSetup() {
-        boolean a11y = Grants.accessibility(this), notif = Grants.notifications(this), batt = Grants.battery(this);
-        LinearLayout c1 = card(a11y ? "✓" : "1", a11y ? OK : ACCENT, "Turn on Thumbwire in Accessibility",
-                a11y ? "On." : "Open the setting below and switch Thumbwire on (Samsung: Accessibility › Installed apps › Thumbwire). "
-                        + "Android warns that the app can see and control the screen: that's what lets Claude use the phone. "
-                        + "Greyed out, or Android says \"Restricted setting\"? Do step 2, then come back.");
-        if (!a11y) c1.addView(button("Open Accessibility settings", true,
-                v -> openFirst(Grants.accessibilityScreen(this), new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
-        root.addView(c1);
-
-        if (!a11y && android.os.Build.VERSION.SDK_INT >= 33) {
-            LinearLayout c2 = card("2", ACCENT, "If Android said \"Restricted setting\"",
-                    "Android blocks this for apps installed from a file until you allow it. Open App info, tap ⋮ (top right) › "
-                            + "Allow restricted settings, and confirm. Then do step 1 again. (The ⋮ option appears only after "
-                            + "Android has blocked step 1 once.)");
-            c2.addView(button("Open App info", false, v -> openFirst(Grants.appInfo(this))));
-            root.addView(c2);
-        }
-
-        LinearLayout c3 = card(notif ? "✓" : "3", notif ? OK : (a11y ? ACCENT : MUTED), "Turn on notification access",
-                notif ? "On." : "Lets Claude read and answer notifications, see what's playing and use Do Not Disturb. "
-                        + "If Android says \"Restricted setting\": App info › ⋮ (top right) › Allow restricted settings, then try again.");
-        if (!notif) c3.addView(button("Open notification access", a11y,
-                v -> openFirst(Grants.notificationScreen(this), new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))));
-        root.addView(c3);
-
-        LinearLayout c4 = card(batt ? "✓" : "4", batt ? OK : MUTED, "Let Thumbwire run in the background",
-                (batt ? "Allowed." : "So Android doesn't put Thumbwire to sleep while you're not using it.")
-                        + (Grants.samsung() ? " Samsung: also Settings › Battery › Background usage limits › Never sleeping apps › "
-                        + "add Thumbwire." : ""));
-        if (!batt) c4.addView(button("Allow", false, v -> openFirst(Grants.batteryPrompt(this),
-                new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))));
-        root.addView(c4);
-
-        LinearLayout c5 = card("5", a11y ? ACCENT : MUTED, "Start", !a11y ? "Turn on step 1 first."
-                : "Thumbwire starts its secure link for Claude. You can allow " + (notif ? "" : "notification access and ")
-                + "extra permissions later.");
-        if (a11y) c5.addView(button("Start Thumbwire", true, v -> {
-            b.prefs.edit().putBoolean("setup_done", true).apply();
-            BridgeService.start(this, BridgeService.ACTION_START);
-            render();
-        }));
-        root.addView(c5);
-    }
-
-    void renderDashboard() {
-        boolean running = b.isRunning();
-        String url = b.connectorUrl();
-        boolean a11y = b.a11y.availableNow(), notif = Grants.notifications(this); // never a network call on the main thread
-        boolean up = b.linkUp(), relay = b.usingRelay();
-        boolean ok = running && a11y && up && url != null;
-        String body;
-        if (!running) body = "Tap Start to let Claude use this phone again.";
-        else if (!a11y) body = "Thumbwire's accessibility service is off, so Claude can't see or touch the screen.";
-        else if (!up) body = (relay ? "Connecting to the relay…" : "Starting the secure tunnel…")
-                + (b.tunnelError() != null ? "\n" + b.tunnelError() : "");
-        else body = "Claude can use this phone through the link below.";
-        if (running && a11y && !notif) body += "\nNotification access is off, so Claude can't read notifications.";
-        LinearLayout s = card("●", ok ? OK : WARN, ok ? "Ready for Claude" : (running ? (a11y ? "Starting…" : "Needs attention") : "Stopped"), body);
-        if (running && !a11y) s.addView(button("Turn on accessibility", true,
-                v -> openFirst(Grants.accessibilityScreen(this), new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
-        if (running && !notif) s.addView(button("Turn on notification access", false,
-                v -> openFirst(Grants.notificationScreen(this), new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))));
-        s.addView(button(running ? "Stop" : "Start", !running, v -> BridgeService.start(this, running ? BridgeService.ACTION_STOP : BridgeService.ACTION_START)));
-        root.addView(s);
-        if (advancedProtection) root.addView(advancedProtectionCard());
-
-        LinearLayout c = card("→", ACCENT, "Connect Claude", url == null ? "The link appears here once the connection is up."
-                : "1. Copy the link.\n2. On claude.ai, open the connector settings (Customize > Connectors, or Settings > Connectors) and choose Add custom connector. Name it \"Thumbwire\" and paste the link.\n"
-                + "3. Open Thumbwire there and set its tools to \"Always allow\". Otherwise Claude asks before every action, and voice mode stops each time.\n"
-                + "4. In a chat, turn on Thumbwire in the tools menu.\n"
-                + "Keep the link private: anyone with it can control this phone.");
-        if (url != null && url.contains(".trycloudflare.com")) {
-            TextView w = text("Heads-up: the Claude app can't use this temporary link. Cloudflare blocks Claude's requests to "
-                    + "trycloudflare.com addresses. For Claude, set up a fixed address under Options: your own domain on Cloudflare, "
-                    + "with AI crawlers and agents allowed. Other MCP apps can use this link.", 14, WARN, true);
-            w.setPadding(0, dp(8), 0, 0);
-            c.addView(w);
-        }
-        if (url != null) {
-            TextView u = text(url, 13, INK, false);
-            u.setTextIsSelectable(true);
-            u.setPadding(0, dp(8), 0, 0);
-            c.addView(u);
-            c.addView(button("Copy link", true, v -> {
-                ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Claude connector", url));
-                Toast.makeText(this, "Link copied", Toast.LENGTH_SHORT).show();
-            }));
-            c.addView(button("Open Claude connector settings", false, v -> open(new Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/customize/connectors")))));
-        }
-        root.addView(c);
-
-        if (toolsChanged()) {
-            LinearLayout tc = card("i", ACCENT, "Claude may ask for approval again",
-                    "This update changed some of Thumbwire's tools. Claude asks again for tools that changed, even ones you "
-                            + "set to Always allow. In Claude's connector settings, open Thumbwire and set its tools to "
-                            + "\"Always allow\" again.");
-            tc.addView(button("Open Claude connector settings", true, v -> open(new Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/customize/connectors")))));
-            tc.addView(button("Done", false, v -> {
-                b.prefs.edit().putString("tools_seen", toolsHash()).apply();
-                render();
-            }));
-            root.addView(tc);
-        }
-
-        // An older Thumbwire paired this phone with Wireless debugging; Thumbwire has forgotten that pairing.
-        if (b.wasPaired()) {
-            LinearLayout pc = card("i", ACCENT, "Thumbwire no longer uses Wireless debugging",
-                    "An earlier version set this phone up with Wireless debugging (and switched on USB debugging). Thumbwire doesn't "
-                            + "use either any more and has deleted its pairing key. If you don't use them for anything else, switch "
-                            + "them off: the simplest way is to turn off Developer options altogether.");
-            pc.addView(button("Open Developer options", true, v -> openDevOptions()));
-            pc.addView(button("Done", false, v -> {
-                b.dismissWasPaired();
-                render();
-            }));
-            root.addView(pc);
-        }
-
-        if (Grants.oldHelper(this)) {
-            if (b.a11y.usingInApp()) {
-                LinearLayout h = card("i", ACCENT, "Remove the old helper app", "Thumbwire 1.0 used a separate helper app. Thumbwire now "
-                        + "does its job itself, so the helper can go. Android asks you to confirm.");
-                h.addView(button("Remove the old helper", false, v -> openFirst(Grants.uninstallOldHelper())));
-                root.addView(h);
-            } else {
-                LinearLayout h = card("!", WARN, "Switch to Thumbwire's own accessibility service", "Thumbwire 1.0 used a separate "
-                        + "helper app, which still works for now. Thumbwire now does this itself: turn on Thumbwire in Accessibility "
-                        + "(Samsung: Accessibility › Installed apps › Thumbwire), then remove the old helper here. If Android says "
-                        + "\"Restricted setting\", open App info, tap ⋮ › Allow restricted settings, and try again.");
-                h.addView(button("Open Accessibility settings", true,
-                        v -> openFirst(Grants.accessibilityScreen(this), new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
-                h.addView(button("Open App info", false, v -> openFirst(Grants.appInfo(this))));
-                root.addView(h);
-            }
-        }
-
-        root.addView(permissionsCard());
-        root.addView(privacyCard());
-
-        LinearLayout o = card("⚙", MUTED, "Options", null);
-        CheckBox boot = new CheckBox(this);
-        boot.setText("Start when the phone starts");
-        boot.setTextColor(INK);
-        boot.setChecked(b.prefs.getBoolean("autostart", true));
-        boot.setOnCheckedChangeListener((v, on) -> b.prefs.edit().putBoolean("autostart", on).apply());
-        o.addView(boot);
-        CheckBox awake = new CheckBox(this);
-        awake.setText("Answer instantly while the screen is off (uses a little more battery)");
-        awake.setTextColor(INK);
-        awake.setChecked(b.prefs.getBoolean("keep_awake", true));
-        awake.setOnCheckedChangeListener((v, on) -> b.prefs.edit().putBoolean("keep_awake", on).apply());
-        o.addView(awake);
-        o.addView(button("New link (the old one stops working)", false, v -> {
-            b.rotateToken();
-            Toast.makeText(this, "New link created. Update it in Claude.", Toast.LENGTH_LONG).show();
-        }));
-        o.addView(button("Copy logs (to send for help)", false, v -> copyLogs()));
-        o.addView(linkChoice());
-        root.addView(o);
-
-        LinearLayout a = card("≡", MUTED, "What Claude did recently", null);
-        recentBox = new LinearLayout(this);
-        recentBox.setOrientation(LinearLayout.VERTICAL);
-        a.addView(recentBox);
-        fillRecent(recentBox);
-        root.addView(a);
-        TextView foot = text("Stop everything instantly: tap Stop, or turn off Thumbwire in Accessibility. Thumbwire only listens on "
-                + "this phone; Claude reaches it through the secret link above.", 13, MUTED, false);
-        foot.setPadding(0, dp(16), 0, 0);
-        root.addView(foot);
     }
 
     /** The recent-actions list. Refreshed on its own (not by redrawing the screen), so taps elsewhere aren't swallowed while Claude works. */
@@ -638,7 +788,7 @@ public class MainActivity extends Activity {
         box.setPadding(0, dp(14), 0, 0);
         boolean relay = b.linkMode().equals("relay");
         box.addView(text("How Claude reaches this phone", 15, INK, true));
-        box.addView(button((relay ? "● " : "○ ") + "Thumbwire relay (no setup)", false, v -> {
+        box.addView(button((relay ? "● " : "○ ") + "Thumbwire relay (recommended, no setup)", false, v -> {
             if (b.relayHost().isEmpty() && drafts.get("relay_host") == null) {
                 b.prefs.edit().putString("link", "relay").apply();
                 render();
@@ -648,7 +798,7 @@ public class MainActivity extends Activity {
             b.setLink("relay", null);
             render();
         }));
-        box.addView(button((relay ? "○ " : "● ") + "My own Cloudflare address", false, v -> {
+        box.addView(button((relay ? "○ " : "● ") + "My own Cloudflare address (advanced)", false, v -> {
             b.setLink("cloudflare", null);
             render();
         }));

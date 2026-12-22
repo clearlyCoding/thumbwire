@@ -25,25 +25,27 @@ for Claude by Cloudflare (403 "Your request was blocked").
 **A. Install and set up the Thumbwire app (on the phone)**
 1. Install `Thumbwire.apk`. Allow "install unknown apps" for the browser or Files app. If Play
    Protect warns, tap *More details › Install anyway*.
-2. Open Thumbwire and allow notifications. Each step has a button:
-   - *Accessibility*: "Open Accessibility settings", open *Thumbwire* (Samsung: under *Installed
-     apps*) and switch it on; accept Android's warning.
-   - If Android says *Restricted setting* (apps installed from a file, Android 13+): "Open App
-     info", tap *⋮* (top right) › *Allow restricted settings*, confirm, then switch it on again.
-     The *⋮* option appears only after Android has blocked the switch once.
-   - *Notification access*: "Open notification access" and switch Thumbwire on.
-   - *Run in the background*: "Allow" (Samsung: also *Settings › Battery › Background usage
-     limits › Never sleeping apps* › add Thumbwire).
-   - Tap *Start Thumbwire*.
+2. Open Thumbwire and tap *Start*. One step per screen, each with one button:
+   - *Turn on Thumbwire*: "Open settings", tap *Thumbwire* (Samsung: under *Installed apps*),
+     switch it on and accept Android's warning.
+   - If the switch is grey or Android says *Restricted setting* (apps installed from a file,
+     Android 13+): the app shows "Unlock Thumbwire"; then *⋮* (top right) › *Allow restricted
+     settings*, confirm, and switch it on again. The *⋮* option appears only after Android has
+     blocked the switch once.
+   - *Notifications*: "Open settings" and switch Thumbwire on (can be skipped).
+   - *Keep Thumbwire running*: "Allow" (Samsung: also *Settings › Battery › Background usage
+     limits › Never sleeping apps* › add Thumbwire; can be skipped).
+   - *Connect Claude* comes last: part C.
 
 **B. Give it an address**
 
-With a relay (the user has its address, e.g. `relay.example.com`): Thumbwire › *Options › How
-Claude reaches this phone* › *Thumbwire relay*, enter the address, *Use this relay*. Within seconds
-it shows *Ready for Claude*; go to C. The relay's operator can see what passes through, so only a
-relay the user trusts.
+With a relay (the normal way): if the user's copy of Thumbwire has a relay built in, there's
+nothing to do; go to C. Otherwise (they have its address, e.g. `relay.example.com`): Thumbwire ›
+*Settings and help › Options › How Claude reaches this phone* › *Thumbwire relay*, enter the
+address, *Use this relay*. The relay's operator can see what passes through, so only a relay the
+user trusts.
 
-With their own domain on Cloudflare (easiest on a computer, at dash.cloudflare.com):
+With their own domain on Cloudflare (advanced; easiest on a computer, at dash.cloudflare.com):
 1. Sign up (free). Buy a domain under *Domain Registration › Register Domains*, or add one you own.
 2. Let Claude through. On the domain go to *Security › Settings*. Under *AI Crawler and Agent
    access policies* (formerly "Block AI bots"), set agents, including personal agents, to
@@ -53,17 +55,18 @@ With their own domain on Cloudflare (easiest on a computer, at dash.cloudflare.c
 4. Open the tunnel's own page, because the creation wizard keeps *Continue* greyed out until a
    connector runs. Then *Routes › Add route › Published application*: subdomain `phone`, your
    domain, type *HTTP*, URL `127.0.0.1:8765`. Cloudflare creates the DNS record itself.
-5. On the phone: Thumbwire › *Options › How Claude reaches this phone › My own Cloudflare
-   address*. Paste the whole install command (the
-   app keeps only the token), enter `phone.yourdomain.com`, and tap *Save fixed address*. Within a
-   minute it shows *Ready for Claude*, and the tunnel turns *Healthy* in Cloudflare.
-6. If the link was ever shared, tap *New link* once. Then tap *Copy link*. It looks like
-   `https://phone.yourdomain.com/<secret>/mcp`.
+5. On the phone: Thumbwire › *Settings and help › Options › How Claude reaches this phone › My
+   own Cloudflare address*. Paste the whole install command (the app keeps only the token), enter
+   `phone.yourdomain.com`, and tap *Save fixed address*. Within a minute the link appears, and the
+   tunnel turns *Healthy* in Cloudflare.
+6. If the link was ever shared, tap *New link* once (*Settings and help*).
 
 **C. Add it to Claude**
-1. On claude.ai (any browser), open the connector settings (*Customize › Connectors*; on older
-   layouts *Settings › Connectors*) and choose *Add custom connector*. Name it *Thumbwire*, paste
-   the link, and add it without sign-in (leave the OAuth fields empty).
+1. On Thumbwire's *Connect Claude* screen: *Copy my link*, then *Open Claude*. On claude.ai (any
+   browser), in the connector settings (*Customize › Connectors*; on older layouts *Settings ›
+   Connectors*), choose *Add custom connector*. Name it *Thumbwire*, paste the link, and add it
+   without sign-in (leave the OAuth fields empty). Thumbwire's screen changes to *Thumbwire is on*
+   as soon as Claude connects.
 2. Open the Thumbwire connector in the same settings and set its tools to *Always allow*.
    Otherwise Claude asks before every action and voice mode stops each time. Only the user can
    set this (a connector can't approve itself), and Claude asks again after an update changes
@@ -75,11 +78,12 @@ With their own domain on Cloudflare (easiest on a computer, at dash.cloudflare.c
 **If connecting fails**
 - "Couldn't sign in", "Couldn't reach" or "Couldn't connect" with a `trycloudflare.com` link:
   Cloudflare is blocking Claude. Do part B (a relay, or their own domain).
-- With a relay: the app's top card says whether it's connected. "The phone isn't connected to the
-  relay" from Claude means Thumbwire on the phone is stopped or offline.
+- With a relay: Thumbwire's home screen says whether it's connected ("Waiting for the internet"
+  if not). "The phone isn't connected to the relay" from Claude means Thumbwire on the phone is
+  paused or offline.
 - The same with their own domain: check the AI-bot setting (B2) and that the tunnel is Healthy.
   `https://phone.yourdomain.com/healthz` in a browser should say `ok`.
-- Thumbwire › *Options › Copy logs* copies a report with every request Claude made and what
+- Thumbwire › *Settings and help › Copy logs* copies a report with every request Claude made and what
   the phone answered (the link's secret is removed). Ask the user to paste it.
 - Security: the link is the key to the phone. Anyone who has it controls the phone, and *New
   link* replaces it (then update the connector). The Cloudflare tunnel token is secret too.

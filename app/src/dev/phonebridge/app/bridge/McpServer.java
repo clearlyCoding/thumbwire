@@ -41,6 +41,8 @@ public final class McpServer extends Thread {
     public volatile String lastClient = "";
     /** The app's versionName, reported to clients in serverInfo. */
     public static volatile String version = "unknown";
+    /** Called when a client lists the tools (Claude does when a connector is added, and in each chat). */
+    public static volatile Runnable onToolsListed;
 
     public McpServer(int port, String token, Tools tools) {
         super("mcp-http");
@@ -317,7 +319,11 @@ public final class McpServer extends Thread {
                             .put("instructions", tools.instructions));
                 }
                 case "ping": case "logging/setLevel": return ok(id, new JSONObject());
-                case "tools/list": return ok(id, new JSONObject().put("tools", tools.specs));
+                case "tools/list": {
+                    Runnable r = onToolsListed;
+                    if (r != null) r.run();
+                    return ok(id, new JSONObject().put("tools", tools.specs));
+                }
                 case "tools/call": {
                     String name = params.optString("name");
                     if (!tools.has(name)) return err(id, -32602, "Unknown tool: " + name);

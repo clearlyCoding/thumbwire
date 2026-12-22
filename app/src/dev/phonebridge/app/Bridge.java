@@ -69,6 +69,31 @@ public final class Bridge {
         this.audit = new Audit(ctx.getFilesDir());
         this.tools = new Tools(ctx, dev, notifs, audit);
         InAppA11y.setNotificationHook(this::notificationsChanged);
+        McpServer.onToolsListed = () -> {
+            if (prefs.getLong("claude_seen", 0) <= 0) {
+                prefs.edit().putLong("claude_seen", System.currentTimeMillis()).apply();
+                changed();
+            }
+        };
+    }
+
+    /**
+     * Claude has connected through the current link (it listed Thumbwire's tools). A new link
+     * means connecting again. A phone updated from a version without this check counts as
+     * connected if Claude has used it before.
+     */
+    public boolean claudeConnected() {
+        long seen = prefs.getLong("claude_seen", -1);
+        if (seen == -1) {
+            seen = audit.tail(1).isEmpty() ? 0 : System.currentTimeMillis();
+            prefs.edit().putLong("claude_seen", seen).apply();
+        }
+        return seen > 0;
+    }
+
+    public void markClaudeConnected(boolean yes) {
+        prefs.edit().putLong("claude_seen", yes ? System.currentTimeMillis() : 0).apply();
+        changed();
     }
 
     /**
@@ -137,7 +162,7 @@ public final class Bridge {
     public int companionPort() { return prefs.getInt("cport", 8766); }
 
     public void rotateToken() {
-        prefs.edit().putString("token", randomHex(24)).apply();
+        prefs.edit().putString("token", randomHex(24)).putLong("claude_seen", 0).apply();
         if (isRunning()) {
             stopAll();
             startAll();
@@ -189,7 +214,9 @@ public final class Bridge {
     public boolean usingRelay() { return linkMode().equals("relay") && !relayHost().isEmpty(); }
 
     public void setLink(String mode, String host) {
+        boolean same = mode.equals(linkMode()) && (host == null || host.equals(relayHost()));
         SharedPreferences.Editor e = prefs.edit().putString("link", mode);
+        if (!same) e.putLong("claude_seen", 0); // the link changes: Claude has to be given the new one
         if (host != null) e.putString("relay_host", host);
         if (mode.equals("relay")) e.remove("relay_base");
         e.apply();

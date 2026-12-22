@@ -31,12 +31,12 @@ public final class Notify {
         PendingIntent ps = PendingIntent.getService(c, 1, stop, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         return new Notification.Builder(c, CH_RUN)
                 .setSmallIcon(R.drawable.ic_stat_thumbwire)
-                .setContentTitle("Thumbwire is running")
+                .setContentTitle("Thumbwire is on")
                 .setGroup("phonebridge.run")
                 .setContentText(text)
                 .setOngoing(true)
                 .setContentIntent(openApp(c))
-                .addAction(new Notification.Action.Builder(null, "Stop", ps).build())
+                .addAction(new Notification.Action.Builder(null, "Pause", ps).build())
                 .build();
     }
 

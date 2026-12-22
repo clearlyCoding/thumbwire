@@ -4,16 +4,23 @@ Run these on a physical phone (Android 11 or newer; ideally one Pixel-style and 
 a release. Use Claude (claude.ai or the app) with the Thumbwire connector, or any MCP client.
 Tick each line; note the phone, Android version and what happened when something fails.
 
-## A. Fresh install
-- [ ] Install the APK from a file. Open Thumbwire and allow notifications.
-- [ ] *Open Accessibility settings* lands on Thumbwire's entry (or the list). Switching it on shows
-      Android's warning. If it says *Restricted setting*: *Open App info › ⋮ › Allow restricted
-      settings* works, then the switch turns on. Note the exact wording on this phone.
-- [ ] *Open notification access* opens Thumbwire's own switch; turn it on.
-- [ ] *Run in the background › Allow* shows Android's dialog; the step turns ✓. (Samsung: add to
-      *Never sleeping apps*.)
-- [ ] *Start Thumbwire*: the dashboard shows *Ready for Claude* once the fixed address is set.
+## A. Fresh install (as someone who has never used it)
+- [ ] Hand the phone to someone non-technical with only "set up Thumbwire". Note where they hesitate.
+- [ ] Install the APK from a file. Open Thumbwire: the welcome screen; *Start* asks to allow
+      notifications.
+- [ ] Step 1, *Turn on Thumbwire*: *Open settings* lands on Thumbwire's entry (or the list).
+      Switching it on shows Android's warning. Coming back without success shows the *Unlock
+      Thumbwire* card; *Unlock Thumbwire › ⋮ › Allow restricted settings* works, then the switch
+      turns on. Note the exact wording on this phone. Back in Thumbwire, step 2 shows by itself.
+- [ ] Step 2, notifications: *Open settings* opens Thumbwire's own switch; turn it on. Step 3 shows.
+- [ ] Step 3, *Keep Thumbwire running › Allow* shows Android's dialog. (Samsung: add to *Never
+      sleeping apps*.) *Skip for now* also moves on.
+- [ ] Step 4, *Connect Claude*: with a relay built in, the link appears within seconds. *Copy my
+      link* and *Open Claude* work; after adding the connector in Claude, the screen changes to
+      *Thumbwire is on* by itself.
 - [ ] Developer options stay off throughout; nothing mentions Wireless debugging or pairing.
+- [ ] Home: *Open Claude* opens the Claude app; *Pause Thumbwire* then *Turn Thumbwire on* work;
+      *Settings and help* opens, and the back button returns home.
 
 ## B. Tools
 - [ ] `phone_status` ends with "Thumbwire: accessibility on; notification access on".
@@ -46,24 +53,25 @@ Tick each line; note the phone, Android version and what happened when something
       result shows only the placeholder.
 - [ ] `reveal_masked`: the phone shows *Allow once* / *Deny*. Allow returns the value; Deny and
       waiting 60 s return a refusal.
-- [ ] A banking app shows labels only (no screenshot). Set an app to *blocked* in the
-      *Privacy* card: `screen` and `type_text` are refused there.
+- [ ] A banking app shows labels only (no screenshot). Set an app to *blocked* under *Settings and
+      help › Privacy*: `screen` and `type_text` are refused there.
 - [ ] A password field never shows its text, even with "show password" on.
 - [ ] *Copy logs* and the activity list contain no hidden values.
 
 ## E. Update from 1.0 or an earlier 1.1 beta
-- [ ] On a phone that 1.0 (or beta 1/2) paired, install 1.1 over it. The dashboard shows *Thumbwire
+- [ ] On a phone that 1.0 (or beta 1/2) paired, install 1.1 over it. It opens on the home screen
+      (no setup again), which shows *Thumbwire
       no longer uses Wireless debugging*; *Open Developer options* opens them; *Done* hides the
       note for good. *Copy logs* says nothing about adb.
 - [ ] With 1.0's helper app still installed and Thumbwire's own accessibility switch off: the tools
-      keep working through the helper (status, screen, tap, back/home), and the dashboard asks to
+      keep working through the helper (status, screen, tap, back/home), and the home screen asks to
       switch. After turning on Thumbwire's switch, *Remove the old helper* uninstalls it (Android
       asks to confirm) and the tools keep working.
 
 ## F. Relay
-- [ ] With a relay running (`relay/README.md`): *Options › How Claude reaches this phone › Thumbwire
-      relay*, enter its address, *Use this relay*. Within seconds the dashboard says *Ready for
-      Claude* and the link is `https://<relay>/p/<id>/<secret>/mcp`.
+- [ ] With a relay running (`relay/README.md`): *Settings and help › Options › How Claude reaches
+      this phone › Thumbwire relay*, enter its address, *Use this relay*. Within seconds the
+      *Connect Claude* screen shows the link `https://<relay>/p/<id>/<secret>/mcp`.
 - [ ] Add that link as Claude's connector; "What's on my screen?" works, by text and by voice.
 - [ ] Switch Wi-Fi off (mobile data on): the link keeps working within a few seconds. Switch back.
 - [ ] Restart the phone and unlock it: the same link works again without touching the app.
