@@ -127,10 +127,11 @@ At [dash.cloudflare.com](https://dash.cloudflare.com):
 2. On claude.ai, open the connector settings (*Customize › Connectors*; on older layouts,
    *Settings › Connectors*) and choose *Add custom connector*. Name it `Thumbwire`, paste the link
    and add it without sign-in, leaving the OAuth fields empty.
-3. In a chat, turn on *Thumbwire* in the tools menu and ask *"What's on my screen?"*
-4. For voice mode, open the Thumbwire connector in the same settings and set its tools to *Always
-   allow*.
-   Otherwise voice stops for a tap on every action.
+3. Open the Thumbwire connector in the same settings and set its tools to *Always allow*.
+   Otherwise Claude asks you to approve every action, and voice mode stops each time. Claude
+   decides this, not Thumbwire: a connector can't approve itself. If an update changes
+   Thumbwire's tools, Claude asks again; the app then shows a note.
+4. In a chat, turn on *Thumbwire* in the tools menu and ask *"What's on my screen?"*
 
 ### 5. Add the skill (optional)
 
@@ -226,7 +227,7 @@ private data, get root, or get past the lock screen without a PIN you give.
 | Claude says "Couldn't sign in", "Couldn't reach" or "Couldn't connect", and the link ends in `trycloudflare.com` | Cloudflare blocks Claude on these links. Set up a fixed address (step 3). |
 | The same, with your own domain | Check that agents are allowed (step 3.2) and that the tunnel is *Healthy*. `https://phone.yourdomain.com/healthz` should show `ok`. |
 | Claude says Android doesn't let apps do something (switch Wi-Fi, press Tab) | That's Android's rule for every app. Claude does it on screen through quick settings instead. |
-| Voice mode asks for approval on every action, or actions fail right after you approve | Set the Thumbwire connector's tools to *Always allow* (step 4.4). Approving brings the Claude app to the front; Thumbwire then switches back to the app Claude was working in before acting. |
+| Claude asks for approval on every action, or voice actions fail right after you approve | Set the Thumbwire connector's tools to *Always allow* (step 4.3). Claude asks again after an update that changes the tools. Approving brings the Claude app to the front; Thumbwire then switches back to the app Claude was working in before acting. |
 | Voice mode stops when Claude opens another app | The Claude app ends its voice session when another app fills the screen. Continue by text, or ask by voice for actions that don't need another app on screen. |
 | Anything else | Tap *Options › Copy logs* and include the report when you ask for help. |
 

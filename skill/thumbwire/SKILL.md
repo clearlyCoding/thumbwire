@@ -64,10 +64,11 @@ With their own domain on Cloudflare (easiest on a computer, at dash.cloudflare.c
 1. On claude.ai (any browser), open the connector settings (*Customize › Connectors*; on older
    layouts *Settings › Connectors*) and choose *Add custom connector*. Name it *Thumbwire*, paste
    the link, and add it without sign-in (leave the OAuth fields empty).
-2. In a chat, open the tools menu and switch on *Thumbwire*. Test: "What's on my screen?"
-3. Voice mode: open the Thumbwire connector in the same settings and set its tools to *Always
-   allow*.
-   Otherwise voice stops for a tap on every action.
+2. Open the Thumbwire connector in the same settings and set its tools to *Always allow*.
+   Otherwise Claude asks before every action and voice mode stops each time. Only the user can
+   set this (a connector can't approve itself), and Claude asks again after an update changes
+   the tools.
+3. In a chat, open the tools menu and switch on *Thumbwire*. Test: "What's on my screen?"
 4. Optional, this skill: *Plugins › Add › Upload plugin* (older layout: *Customize › Skills › + ›
    Upload a skill*). It needs *Settings › Capabilities › Create and edit files* turned on.
 

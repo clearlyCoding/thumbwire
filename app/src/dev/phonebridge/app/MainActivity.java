@@ -356,7 +356,8 @@ public class MainActivity extends Activity {
 
         LinearLayout c = card("→", ACCENT, "Connect Claude", url == null ? "The link appears here once the connection is up."
                 : "1. Copy the link.\n2. On claude.ai, open the connector settings (Customize > Connectors, or Settings > Connectors) and choose Add custom connector. Name it \"Thumbwire\" and paste the link.\n"
-                + "3. In a chat, turn on Thumbwire in the tools menu. For voice mode, set the connector's tools to \"Always allow\".\n"
+                + "3. Open Thumbwire there and set its tools to \"Always allow\". Otherwise Claude asks before every action, and voice mode stops each time.\n"
+                + "4. In a chat, turn on Thumbwire in the tools menu.\n"
                 + "Keep the link private: anyone with it can control this phone.");
         if (url != null && url.contains(".trycloudflare.com")) {
             TextView w = text("Heads-up: the Claude app can't use this temporary link. Cloudflare blocks Claude's requests to "
@@ -377,6 +378,19 @@ public class MainActivity extends Activity {
             c.addView(button("Open Claude connector settings", false, v -> open(new Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/customize/connectors")))));
         }
         root.addView(c);
+
+        if (toolsChanged()) {
+            LinearLayout tc = card("i", ACCENT, "Claude may ask for approval again",
+                    "This update changed some of Thumbwire's tools. Claude asks again for tools that changed, even ones you "
+                            + "set to Always allow. In Claude's connector settings, open Thumbwire and set its tools to "
+                            + "\"Always allow\" again.");
+            tc.addView(button("Open Claude connector settings", true, v -> open(new Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/customize/connectors")))));
+            tc.addView(button("Done", false, v -> {
+                b.prefs.edit().putString("tools_seen", toolsHash()).apply();
+                render();
+            }));
+            root.addView(tc);
+        }
 
         // An older Thumbwire paired this phone with Wireless debugging; Thumbwire has forgotten that pairing.
         if (b.wasPaired()) {
@@ -463,6 +477,33 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {
             }
         }
+    }
+
+    /** A fingerprint of the tools Claude sees (names, descriptions, inputs). */
+    String toolsHash() {
+        try {
+            byte[] d = java.security.MessageDigest.getInstance("SHA-256").digest(b.asset("tools.json"));
+            StringBuilder h = new StringBuilder();
+            for (int i = 0; i < 8; i++) h.append(String.format("%02x", d[i]));
+            return h.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /**
+     * True after an update that changed the tools, until the user taps Done. On a phone that has
+     * no record yet (a new install, or an update from before this check), records the current
+     * tools silently: there's nothing to re-approve that setup didn't already cover.
+     */
+    boolean toolsChanged() {
+        String now = toolsHash(), seen = b.prefs.getString("tools_seen", null);
+        if (now.isEmpty()) return false;
+        if (seen == null) {
+            b.prefs.edit().putString("tools_seen", now).apply();
+            return false;
+        }
+        return !seen.equals(now);
     }
 
     /** Optional grants for the tools. */
