@@ -128,6 +128,19 @@ Interpretation rules:
 
 ## 2. The work loop
 
+**You have full control of the phone.** Thumbwire reads (screen, phone_status, notifications,
+phone_data, files, clipboard) and acts (tap, swipe, scroll, type_text, press_key, open_app,
+open_intent, device_setting, media, unlock). If only some of these tools are offered to you (a
+voice layer may show only the look tools), the others still exist: never tell the user Thumbwire
+is read-only or can't act. Pass the action to a session that has the tools, or ask the user to
+switch them on.
+
+**Act right away, so the user sees the phone move.** Start with the first visible step (open the
+app, go to the screen they mean) and plan the rest as you go. Never go quiet with nothing
+happening on the phone: if a step is slow, make the next visible move (press home, open the app)
+and say in a few words what you're doing. `open_app` shows the launch within half a second; when
+Android doesn't start the app, Thumbwire opens it from the home screen or app drawer itself.
+
 1. `phone_status` once at the start of a phone conversation (and whenever a tool says the phone
    is unreachable). It tells you the screen/lock state, foreground app, connection health.
 2. **Prefer a direct route over tapping through menus** (faster, more reliable):

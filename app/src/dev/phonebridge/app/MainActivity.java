@@ -558,7 +558,7 @@ public class MainActivity extends Activity {
     void openFirst(Intent... options) {
         for (Intent i : options) {
             try {
-                startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                startActivity(i); // in Thumbwire's own task: Back, or closing a prompt, comes back here
                 return;
             } catch (Exception ignored) {
             }
@@ -903,7 +903,7 @@ public class MainActivity extends Activity {
 
     void open(Intent i) {
         try {
-            startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            startActivity(i);
         } catch (Exception e) {
             Toast.makeText(this, "Couldn't open that screen: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }

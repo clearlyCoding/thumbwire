@@ -387,26 +387,209 @@ public final class Device {
         return out.size() > 6 ? out.subList(0, 6) : out;
     }
 
+    /**
+     * How long Android gets to visibly start an app (its window or starting screen coming up, or
+     * the screen leaving the app in front) before Thumbwire opens it the way a person would.
+     * Launching is Thumbwire's job and must show at once; loading is the app's own business.
+     */
+    static final long LAUNCH_MOTION_MS = 500;
+    /** Test hook (TestControlReceiver, shell only): skip the direct launch, to exercise the visible route. */
+    public static volatile boolean testSkipDirectLaunch;
+    /** Why the last visible route stopped short, for the reply (null when it tapped the icon). */
+    private String routeNote;
+
     public Map<String, Object> launch(String pkg) throws IOException {
+        return launch(pkg, false);
+    }
+
+    /** visibleFallback: if nothing shows within LAUNCH_MOTION_MS, open the app from the home screen or app drawer. */
+    public Map<String, Object> launch(String pkg, boolean visibleFallback) throws IOException {
         synchronized (uiLock) {
             Intent li = ctx.getPackageManager().getLaunchIntentForPackage(pkg);
             if (li == null || li.getComponent() == null) throw new IOException(pkg + " has no screen that can be opened");
             JSONObject spec = obj("component", li.getComponent().flattenToString(), "action", Intent.ACTION_MAIN,
                     "category", Intent.CATEGORY_LAUNCHER, "flags", 0x10200000);
             String before = foreground().get("package");
-            startActivity(spec);
-            String fg = waitForApp(pkg, before, 6000);
-            if (!pkg.equals(fg) && java.util.Objects.equals(fg, before)) {
+            long t0 = System.currentTimeMillis();
+            boolean direct = !(visibleFallback && testSkipDirectLaunch);
+            if (direct) startActivity(spec);
+            String via = "launch";
+            routeNote = null;
+            boolean tried = false;
+            if (visibleFallback && !pkg.equals(before) && (!direct || !launchMoved(pkg, before, t0, t0 + LAUNCH_MOTION_MS))) {
+                tried = true;
+                String r = openLikeAPerson(pkg);
+                if (r != null) via = r;
+            }
+            // After the visible route the home screen is in front on purpose: wait from there.
+            String from = via.equals("launch") ? before : foreground().get("package");
+            String fg = waitForApp(pkg, from, via.equals("launch") ? 6000 : 8000);
+            if (!pkg.equals(fg) && (tried || java.util.Objects.equals(fg, before))) {
                 // Nothing came up (a slow start, or Android dropped the request): ask once more; it
-                // only brings the app forward.
+                // only brings the app forward. The credit then goes to that, not the visible route.
                 startActivity(spec);
-                fg = waitForApp(pkg, before, 8000);
+                fg = waitForApp(pkg, fg, 8000);
+                if (pkg.equals(fg) && !via.equals("launch")) {
+                    routeNote = "tapping its icon on the " + via + " didn't open it";
+                    via = "launch";
+                }
             }
             Map<String, Object> m = new HashMap<>();
             m.put("opened", pkg.equals(fg));
             m.put("foreground", fg);
+            m.put("via", via);
+            m.put("tried_visible", tried);
+            if (routeNote != null) m.put("route_note", routeNote);
             return m;
         }
+    }
+
+    /**
+     * True as soon as the launch shows: a window of pkg came up, or the app that was in front left
+     * the screen (the new app's starting screen replaces it). Watches Thumbwire's own window events
+     * and the app in front, cheaply, until `until`. Where neither can be read (1.0's helper), it
+     * can't tell, so it reports a launch rather than taking the visible route for nothing.
+     */
+    private boolean launchMoved(String pkg, String before, long since, long until) {
+        String own = ctx.getPackageName(), was = before == null ? "" : before;
+        while (true) {
+            boolean measured = false;
+            try {
+                JSONArray ev = companion.req("GET", "/events?since=" + since, null, 1000).optJSONArray("events");
+                measured = true;
+                if (ev != null) for (int i = 0; i < ev.length(); i++) {
+                    JSONObject e = ev.optJSONObject(i);
+                    if (e != null && "window".equals(e.optString("type")) && pkg.equals(e.optString("package"))) return true;
+                }
+            } catch (IOException ignored) {
+            }
+            try {
+                // /state only: the full-tree fallback in foreground() is far too slow for this.
+                String fg = companion.req("GET", "/state", null, 1000).optString("package", "");
+                measured = true;
+                if (pkg.equals(fg) || (!fg.equals(was) && !fg.equals(own))) return true;
+            } catch (IOException ignored) {
+            }
+            if (!measured) return true;
+            if (System.currentTimeMillis() >= until) return false;
+            sleep(50);
+        }
+    }
+
+    private boolean inFront(String pkg) {
+        try {
+            return pkg.equals(foreground().get("package"));
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /** The names a launcher may show for pkg: its launcher entry's label and the app's own. */
+    private List<String> launcherLabels(String pkg) {
+        List<String> out = new ArrayList<>();
+        PackageManager pm = ctx.getPackageManager();
+        Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg);
+        for (ResolveInfo ri : pm.queryIntentActivities(i, 0)) {
+            String l = String.valueOf(ri.loadLabel(pm)).trim();
+            if (!l.isEmpty() && !out.contains(l)) out.add(l);
+        }
+        String app = label(pkg);
+        if (app != null && !app.trim().isEmpty() && !out.contains(app.trim())) out.add(app.trim());
+        return out;
+    }
+
+    private static boolean labelMatches(UiTree.Element e, List<String> names) {
+        for (String t : new String[]{e.text, e.desc}) {
+            if (t == null) continue;
+            String x = t.trim();
+            for (String n : names) if (x.equalsIgnoreCase(n)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Opens pkg the way a person would, so the user sees it happening: Home, its icon there if it
+     * has one, otherwise the app drawer (Android's own "all apps" action where the launcher offers
+     * it, else a swipe up), paging through it until the icon shows, then a tap on the icon. Stops
+     * as soon as the app is in front (the first launch may have got there). Returns "home screen"
+     * or "app drawer", or null when it couldn't get to the icon.
+     */
+    private String openLikeAPerson(String pkg) throws IOException {
+        List<String> names = launcherLabels(pkg);
+        if (names.isEmpty() || inFront(pkg)) return null;
+        key("home", 1, false);
+        sleep(700);
+        if (inFront(pkg)) return null;
+        UiTree.Screen home = dumpUi(false);
+        UiTree.Element icon = findIcon(home, names);
+        if (icon != null) {
+            tap(icon.cx(), icon.cy());
+            return "home screen";
+        }
+        String homeSig = signature(home);
+        UiTree.Screen scr = null;
+        try {
+            if (a11yKey("all_apps", 1) != null) {
+                sleep(900);
+                scr = dumpUi(false);
+                if (signature(scr).equals(homeSig)) scr = null; // nothing opened
+            }
+        } catch (IOException ignored) {
+            // this launcher doesn't offer the action
+        }
+        if (scr == null) {
+            int[] size = displaySize();
+            swipe(size[0] / 2, (int) (size[1] * 0.75), size[0] / 2, (int) (size[1] * 0.25), 250);
+            sleep(900);
+            scr = dumpUi(false);
+            if (signature(scr).equals(homeSig)) {
+                routeNote = "the app drawer didn't open";
+                return null;
+            }
+        }
+        for (int page = 0; page < 15; page++) {
+            if (page > 0) {
+                if (inFront(pkg)) return null;
+                scr = dumpUi(false);
+            }
+            UiTree.Element hit = findIcon(scr, names);
+            if (hit != null) {
+                tap(hit.cx(), hit.cy());
+                return "app drawer";
+            }
+            UiTree.Element list = null; // the biggest scrollable area: the app list, not a row of suggestions
+            for (UiTree.Element e : scr.elements)
+                if (e.flags.contains("scroll") && !e.nodeId.isEmpty() && !"workspace".equals(e.rid)
+                        && (list == null || area(e.b) > area(list.b))) list = e;
+            if (list == null) {
+                routeNote = "its icon isn't in the app drawer";
+                return null;
+            }
+            JSONObject r = companion.req("POST", "/action", obj("node", list.nodeId, "action", "scroll_forward"), 5000);
+            if (!r.optBoolean("ok")) { // the end of the list
+                routeNote = "its icon isn't in the app drawer";
+                return null;
+            }
+            sleep(450);
+        }
+        routeNote = "its icon isn't in the app drawer";
+        return null;
+    }
+
+    private static UiTree.Element findIcon(UiTree.Screen scr, List<String> names) {
+        for (UiTree.Element e : scr.elements)
+            if (labelMatches(e, names) && e.b != null && e.b[3] > e.b[1] && e.b[2] > e.b[0]) return e;
+        return null;
+    }
+
+    private static String signature(UiTree.Screen scr) {
+        StringBuilder b = new StringBuilder();
+        for (UiTree.Element e : scr.elements) b.append(e.text).append('|').append(e.desc).append(';');
+        return b.toString();
+    }
+
+    private static long area(int[] b) {
+        return b == null ? 0 : (long) Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1]);
     }
 
     /**
@@ -710,7 +893,7 @@ public final class Device {
     }
 
     /** Keys pressed through accessibility: global actions and editing keys on the focused field. */
-    static final Set<String> A11Y_KEYS = new HashSet<>(Arrays.asList("back", "home", "recents", "app_switch", "notifications",
+    static final Set<String> A11Y_KEYS = new HashSet<>(Arrays.asList("back", "home", "recents", "app_switch", "notifications", "all_apps",
             "quick_settings", "collapse", "lock", "sleep", "power_menu", "screenshot", "enter", "delete", "backspace",
             "forward_delete", "copy", "paste", "cut", "select_all", "move_home", "move_end", "left", "right", "space"));
 

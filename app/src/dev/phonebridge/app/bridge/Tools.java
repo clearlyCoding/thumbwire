@@ -900,9 +900,15 @@ public final class Tools {
             }
         }
         dev.ensureReady(false);
-        Map<String, Object> r = dev.launch(pkg);
-        String msg = Boolean.TRUE.equals(r.get("opened")) ? "Opened " + dev.label(pkg) + " (" + pkg + ")."
-                : "Asked Android to open " + pkg + "; the foreground app is now " + r.get("foreground") + " (it may still be loading).";
+        Map<String, Object> r = dev.launch(pkg, true);
+        String via = String.valueOf(r.get("via"));
+        Object note = r.get("route_note");
+        String msg = Boolean.TRUE.equals(r.get("opened")) ? "Opened " + dev.label(pkg) + " (" + pkg + ")"
+                + (!via.equals("launch") ? ": Android didn't start it within half a second, so Thumbwire tapped its icon on the " + via + "."
+                : Boolean.TRUE.equals(r.get("tried_visible")) ? " (Android was slow to start it; Thumbwire went to the home screen to open it"
+                + (note != null ? ", but " + note : "") + ", then asked Android again)." : ".")
+                : "Asked Android to open " + pkg + "; the foreground app is now " + r.get("foreground") + " (it may still be loading"
+                + (note != null ? "; " + note : "") + ").";
         return ok(bool(a, "observe", true) ? observe(900, msg, null) : msg);
     }
 

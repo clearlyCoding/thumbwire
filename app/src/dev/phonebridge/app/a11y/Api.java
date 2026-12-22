@@ -160,6 +160,8 @@ class Api {
             case "lock": case "sleep": global = AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN; break;
             case "power_menu": global = AccessibilityService.GLOBAL_ACTION_POWER_DIALOG; break;
             case "screenshot": global = AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT; break;
+            // The launcher's app drawer (GLOBAL_ACTION_ACCESSIBILITY_ALL_APPS, Android 12+)
+            case "all_apps": if (Build.VERSION.SDK_INT >= 31) global = 14; break;
             default: break;
         }
         if (global >= 0) {

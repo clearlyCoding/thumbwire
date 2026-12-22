@@ -132,7 +132,9 @@ At [dash.cloudflare.com](https://dash.cloudflare.com):
 3. Open the Thumbwire connector in the same settings and set its tools to *Always allow*.
    Otherwise Claude asks you to approve every action, and voice mode stops each time. Claude
    decides this, not Thumbwire: a connector can't approve itself. If an update changes
-   Thumbwire's tools, Claude asks again; the app then shows a note.
+   Thumbwire's tools, Claude asks again; the app then shows a note. **Updating from 1.0 or an
+   earlier 1.1 beta changes the tools once** (see [CHANGELOG.md](CHANGELOG.md)), so set *Always
+   allow* again after the update.
 4. In a chat, turn on *Thumbwire* in the tools menu and ask *"What's on my screen?"*
 
 As soon as Claude connects, Thumbwire's screen changes to *Thumbwire is on*. Later, the link is
