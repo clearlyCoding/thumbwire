@@ -9,6 +9,33 @@ commits it contains on the `v1.1` branch. The relay server has its own notes in
 for tools set to *Always allow*. In Claude's connector settings, open Thumbwire and set its tools to
 *Always allow* once more; the app shows a reminder.
 
+## The Thumbwire relay (new in the 1.1 betas)
+
+The relay is how Claude reaches a Thumbwire phone without the phone's owner buying a domain or
+setting up Cloudflare. It is a small open-source server in this repository (`relay/`), with its own
+changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
+`relay.thumbwire.com`.
+
+- **How it works with the app.** Thumbwire on the phone keeps one connection open *out* to the
+  relay; nothing on the internet can connect *in* to the phone. Claude sends its requests to the
+  phone's address on the relay, the relay passes them to that phone only, and the phone's answers
+  come back the same way. Codes, card numbers and other sensitive values are masked on the phone
+  before anything leaves it.
+- **One address and one secret per phone.** Each phone's address comes from a key that never
+  leaves the phone's secure keystore, so it stays the same through restarts, network changes and
+  updates. The link adds a secret: `https://relay.thumbwire.com/p/<address>/<secret>/mcp`. Anyone
+  with the link can use the phone, so keep it private. *New link* in Thumbwire replaces the secret,
+  and the old link stops working at once.
+- **Many agents, one phone.** The same link works as a connector wherever you use Claude: claude.ai,
+  the Claude apps (voice mode included), Claude Code and other Claude surfaces. Each one plugs back
+  into the same phone, and actions on the screen take turns.
+- **Protections.** HTTPS with automatically renewed certificates. Phones prove who they are with
+  their key. Only Claude's requests to Thumbwire pass through, so the relay can't host web pages.
+  Request and size limits, and a block list that cuts off an address at once. The relay stores no
+  accounts and no copies of requests or answers, and its logs hold no contents.
+  The server itself is hardened, with automatic security updates, a firewall and a locked-down
+  service. Abuse reports go to the contact on the relay's home page.
+
 ## 1.1.0 beta8, December 22, 2026
 
 - **New look, as approved.** Deep navy screens, thick white outlines, hard offset shadows and
@@ -36,6 +63,9 @@ for tools set to *Always allow*. In Claude's connector settings, open Thumbwire 
   Thumbwire opens it like a person would: Home, its icon there, or the app drawer. If that fails,
   Android is asked again, and the reply says which way it opened.
 - `press_key` can open the app drawer (`all_apps`).
+- Relay: the server can now run behind a reverse proxy on the same machine. What the relay is and
+  how it protects phones: *The Thumbwire relay* above, and the relay's own
+  [changelog](relay/CHANGELOG.md).
 - Settings screens opened from Thumbwire return to Thumbwire on Back.
 - Claude asks for approval again (the tools changed).
 
@@ -63,10 +93,8 @@ can run behind a reverse proxy (`-proxy-listen`), and the relay has its own chan
 ## 1.1.0 beta4, December 22, 2026, 08:51 (commits 5d814f6, ab7d0e7, 7444fe4)
 
 - **The Thumbwire relay** (relay 0.1.0): a small server that gives every phone a permanent
-  address, with no domain or Cloudflare account. Phones connect out to it and prove who they are
-  with a key kept in Android's keystore. Only Claude's requests to Thumbwire pass through, with
-  rate limits and a block list. It includes an install script and an operator guide, and can use
-  its own certificate.
+  address, with no domain or Cloudflare account (see *The Thumbwire relay* above). It comes with an
+  install script and an operator guide, and can use its own certificate.
 - In the app: *Options › How Claude reaches this phone*, a relay or your own Cloudflare address.
   The relay link survives restarts and network changes.
 - The dashboard stopped redrawing on every tool call, which had swallowed taps.
