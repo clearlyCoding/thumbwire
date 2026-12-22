@@ -39,8 +39,9 @@ for Claude by Cloudflare (403 "Your request was blocked").
 
 **B. Give it an address**
 
-With a relay (the normal way): if the user's copy of Thumbwire has a relay built in, there's
-nothing to do; go to C. Otherwise (they have its address, e.g. `relay.example.com`): Thumbwire ›
+With a relay (the normal way): Thumbwire uses the public relay at `relay.thumbwire.com` by
+default, so there's nothing to do; go to C. For another relay (they have its address, e.g.
+`relay.example.com`): Thumbwire ›
 *Settings and help › Options › How Claude reaches this phone* › *Thumbwire relay*, enter the
 address, *Use this relay*. The relay's operator can see what passes through, so only a relay the
 user trusts.

@@ -95,10 +95,11 @@ and the app moves on by itself when a step is done:
 
 ### 3. Give it an address
 
-**With a Thumbwire relay** (the normal way): if your copy of Thumbwire comes with a relay built
-in, there's nothing to do here; the app's *Connect Claude* step shows your link within seconds.
-Otherwise open *Settings and help › Options › How Claude reaches this phone*, tap *Thumbwire relay*,
-enter the relay's address (for example `relay.example.com`) and tap *Use this relay*. The relay's
+**With the Thumbwire relay** (the normal way): Thumbwire uses the public relay at
+`relay.thumbwire.com` by default, so there's nothing to do here; the app's *Connect Claude* step
+shows your link within seconds. To use another relay, open *Settings and help › Options › How
+Claude reaches this phone*, tap *Thumbwire relay*, enter the relay's address (for example
+`relay.example.com`) and tap *Use this relay*. The relay's
 operator can see what passes through it, so use only a relay you trust. To build Thumbwire with
 your own relay as the default, set `default_host` in `app/assets/relay.json`.
 
