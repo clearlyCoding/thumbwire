@@ -26,10 +26,10 @@ options, USB debugging or Wireless debugging.
 2. Open Thumbwire and tap *Let Claude help*. Four steps, each with one button:
    - *Turn on Thumbwire*: "Open settings", tap *Thumbwire* (Samsung: under *Installed apps*),
      switch it on and accept Android's warning.
-   - If the switch is grey or Android says *Restricted setting* (apps installed from a file,
-     Android 13+): the app shows "Unlock Thumbwire"; then *⋮* (top right) › *Allow restricted
-     settings*, confirm, and switch it on again. The *⋮* option appears only after Android has
-     blocked the switch once.
+   - If the switch is grey or Android says *App was denied access* or *Restricted setting*
+     (apps installed from a file, Android 13+): back in Thumbwire, tap *Open app info*, then *⋮*
+     (top right) › *Allow restricted settings*, confirm, and tap *Turn Thumbwire on*. The *⋮*
+     option appears only after Android has blocked the switch once.
    - *Allow notifications*: tap it and switch Thumbwire on (can be skipped).
    - *Keep Thumbwire running*: "Keep it running", then "Allow" (Samsung: also *Settings › Battery ›
      Background usage limits › Never sleeping apps* › add Thumbwire; can be skipped).

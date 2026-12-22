@@ -287,14 +287,42 @@ public class MainActivity extends Activity {
         openFirst(Grants.accessibilityScreen(this), new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
     }
 
-    /** Android 13+ blocks these switches for apps installed from a file until the user unlocks them once. */
-    LinearLayout restrictedHelp() {
-        LinearLayout c = card(null, 0, "Was the switch grey, or did it say \"Restricted setting\"?",
-                "That's normal for apps that don't come from the Play Store. Unlock Thumbwire once:\n"
-                        + "1. Tap \"Unlock Thumbwire\".\n2. Tap the three dots ⋮ at the top right.\n"
-                        + "3. Tap \"Allow restricted settings\" and confirm.\n4. Come back here and try again.", true);
-        c.addView(button("Unlock Thumbwire", false, v -> openFirst(Grants.appInfo(this))));
+    void openNotifications() {
+        b.prefs.edit().putInt("notif_tries", b.prefs.getInt("notif_tries", 0) + 1).apply();
+        openFirst(Grants.notificationScreen(this), new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+    }
+
+    /**
+     * Android 13+ blocks these switches for apps installed from a file until the user allows "restricted settings"
+     * once in App info. That menu item only appears after the phone has shown its warning, which some phones word
+     * "App was denied access" (Samsung, Android 17) and others "Restricted setting". A shortcut for each step.
+     */
+    LinearLayout restrictedHelp(String retryLabel, Runnable retry) {
+        LinearLayout c = card(null, 0, "Grey switch, or \"App was denied access\"?",
+                "Phones block apps that don't come from the Play Store until you allow them once. Some phones say "
+                        + "\"Restricted setting\".", true);
+        c.addView(cardStep(1, "Tap \"Open app info\". Tap the three dots ⋮ at the top right, then \"Allow restricted "
+                + "settings\", and confirm."));
+        c.addView(button("Open app info", false, v -> openFirst(Grants.appInfo(this))));
+        c.addView(cardStep(2, "Come back here and tap \"" + retryLabel + "\"."));
+        c.addView(button(retryLabel, false, v -> retry.run()));
+        TextView tip = text("No \"Allow restricted settings\" under ⋮? Tap Thumbwire's grey switch once, so your phone "
+                + "shows its warning, then look again.", 14, MUTED, false);
+        tip.setPadding(0, dp(14), 0, 0);
+        c.addView(tip);
         return c;
+    }
+
+    /** A numbered line inside a card. */
+    LinearLayout cardStep(int n, String s) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.TOP);
+        row.setPadding(0, dp(16), 0, 0);
+        TextView num = text(n + ".", 16, Brut.ACCENT, true);
+        num.setMinWidth(dp(24));
+        row.addView(num);
+        row.addView(text(s, 16, INK, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        return row;
     }
 
     // ------------------------------------------------------------------ first-time setup
@@ -334,10 +362,13 @@ public class MainActivity extends Activity {
             root.addView(intro);
             root.addView(numbered(1, "Tap Thumbwire" + (Grants.samsung() ? " (on Samsung, tap \"Installed apps\" first)" : "") + ".", null));
             root.addView(numbered(2, "Turn the switch on, then tap Allow.", new Brut.DemoSwitch(this)));
-            root.addView(numbered(3, "Come back to this app.", null));
+            root.addView(numbered(3, android.os.Build.VERSION.SDK_INT >= 33
+                    ? "Come back to this app, also if the switch is grey or your phone says \"App was denied access\": "
+                    + "the fix is here." : "Come back to this app.", null));
             root.addView(small("Your phone warns that Thumbwire can see and control the screen. That's what lets Claude help you."));
             root.addView(button("Open settings", true, v -> openAccessibility()));
-            if (android.os.Build.VERSION.SDK_INT >= 33 && b.prefs.getInt("a11y_tries", 0) > 0) root.addView(restrictedHelp());
+            if (android.os.Build.VERSION.SDK_INT >= 33 && b.prefs.getInt("a11y_tries", 0) > 0)
+                root.addView(restrictedHelp("Turn Thumbwire on", this::openAccessibility));
             root.addView(link("Settings and help", v -> openMore()));
             footer();
             return;
@@ -374,11 +405,9 @@ public class MainActivity extends Activity {
         if (current == 2) {
             root.addView(body("So Claude can read and answer your messages when you ask. Tap the button, turn Thumbwire on, "
                     + "tap Allow, then come back here."));
-            root.addView(button("Allow notifications", true, v -> {
-                b.prefs.edit().putInt("notif_tries", b.prefs.getInt("notif_tries", 0) + 1).apply();
-                openFirst(Grants.notificationScreen(this), new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
-            }));
-            if (android.os.Build.VERSION.SDK_INT >= 33 && b.prefs.getInt("notif_tries", 0) > 0) root.addView(restrictedHelp());
+            root.addView(button("Allow notifications", true, v -> openNotifications()));
+            if (android.os.Build.VERSION.SDK_INT >= 33 && b.prefs.getInt("notif_tries", 0) > 0)
+                root.addView(restrictedHelp("Allow notifications", this::openNotifications));
             root.addView(link("Skip for now", v -> {
                 b.prefs.edit().putBoolean("skip_notif", true).apply();
                 render();
@@ -498,7 +527,7 @@ public class MainActivity extends Activity {
             root.addView(body("Thumbwire's switch in your phone's settings is off, so Claude can't see or tap your screen."));
             root.addView(button("Turn it on", true, v -> openAccessibility()));
             if (advancedProtection) root.addView(advancedProtectionCard());
-            else if (android.os.Build.VERSION.SDK_INT >= 33) root.addView(restrictedHelp());
+            else if (android.os.Build.VERSION.SDK_INT >= 33) root.addView(restrictedHelp("Turn Thumbwire on", this::openAccessibility));
         } else if (!up) {
             root.addView(statusTag("OFFLINE"));
             headline("Waiting for the internet.", "It connects by itself.");

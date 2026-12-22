@@ -9,9 +9,11 @@ Tick each line; note the phone, Android version and what happened when something
 - [ ] Install the APK from a file. Open Thumbwire: the welcome screen ("You lead. Claude helps.");
       *Let Claude help* asks to allow notifications; *Not right now* closes the app.
 - [ ] Step 1, *Turn on Thumbwire*: *Open settings* lands on Thumbwire's entry (or the list).
-      Switching it on shows Android's warning. Coming back without success shows the *Unlock
-      Thumbwire* card; *Unlock Thumbwire › ⋮ › Allow restricted settings* works, then the switch
-      turns on. Note the exact wording on this phone. Back in Thumbwire, step 2 shows by itself.
+      Switching it on shows Android's warning. Installed from a file on Android 13+: the switch is
+      grey and the phone says "App was denied access" or "Restricted setting". Coming back shows
+      the *Grey switch* card; *Open app info › ⋮ › Allow restricted settings* works, then *Turn
+      Thumbwire on* opens the switch and it turns on. Note the exact wording on this phone. Back in
+      Thumbwire, step 2 shows by itself.
 - [ ] The four-step list: step 1 has a check, step 2 is blue. *Allow notifications* opens Thumbwire's
       own switch; turn it on, press Back: you're back in Thumbwire, on step 3.
 - [ ] *Keep it running* shows Android's dialog over Thumbwire; *Allow* returns to Thumbwire on step 4.

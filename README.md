@@ -79,9 +79,10 @@ and the app moves on by itself when a step is done:
 
 1. **Turn on Thumbwire:** tap *Open settings*, tap *Thumbwire* (on Samsung, under *Installed
    apps*), switch it on and tap *Allow*. Android warns that the app can see and control the
-   screen: that's what lets Claude use the phone. If the switch is grey or Android says
-   "Restricted setting" (Android 13 and newer, for apps installed from a file), the app shows how
-   to unlock it: *Unlock Thumbwire*, then *⋮* (top right) › *Allow restricted settings*.
+   screen: that's what lets Claude use the phone. If the switch is grey, or Android says "App was
+   denied access" or "Restricted setting" (Android 13 and newer, for apps installed from a file),
+   come back to Thumbwire: tap *Open app info*, then *⋮* (top right) › *Allow restricted settings*,
+   and confirm. Then tap *Turn Thumbwire on* and switch it on.
 2. **Allow notifications:** tap *Allow notifications* and switch Thumbwire on, so Claude can read
    and answer them. Can be skipped.
 3. **Keep Thumbwire running:** tap *Keep it running*, then *Allow*. On Samsung, also add Thumbwire
@@ -199,7 +200,7 @@ private data, get root, or get past the lock screen without a PIN you give.
 
 | Problem | Fix |
 |---|---|
-| Thumbwire's accessibility switch is greyed out, or Android says "Restricted setting" | *App info › ⋮ › Allow restricted settings*, then switch it on again (Quick start, step 2). |
+| Thumbwire's accessibility switch is greyed out, or Android says "App was denied access" or "Restricted setting" | In Thumbwire, tap *Open app info*, then *⋮ › Allow restricted settings*, then *Turn Thumbwire on* (Quick start, step 1). No *Allow restricted settings* under *⋮*? Tap the grey switch once first. |
 | The app says Android's Advanced Protection is on | Advanced Protection blocks accessibility apps. Turn it off under *Settings › Security & privacy › Advanced Protection*. |
 | Claude says the phone isn't connected to the relay | Open Thumbwire: the home screen says what's wrong (paused, switched off, or offline). It reconnects by itself once the phone is online. |
 | Claude says Android doesn't let apps do something (switch Wi-Fi, press Tab) | That's Android's rule for every app. Claude does it on screen through quick settings instead. |

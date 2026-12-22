@@ -4,8 +4,9 @@ Tell the user the one thing to do, in plain words. They are often not technical.
 
 ## The phone is not reachable
 - **"Thumbwire is switched off"** (accessibility is off): Settings > Accessibility > Thumbwire ON (Samsung:
-  Accessibility > Installed apps > Thumbwire). Greyed out or "Restricted setting": Settings > Apps >
-  Thumbwire > ⋮ > Allow restricted settings, then switch it on again.
+  Accessibility > Installed apps > Thumbwire). Greyed out, "App was denied access" or "Restricted
+  setting": in Thumbwire tap Open app info > ⋮ > Allow restricted settings, then Turn Thumbwire on. No
+  such option under ⋮? Tap the grey switch once first.
 - **The bridge isn't running** (the connector itself errors or times out): open the Thumbwire
   app; its home screen says what is wrong. Tap "Turn Thumbwire on" if it is paused.
 - **"The phone isn't connected to the relay right now"** (from a relay link): Thumbwire on the phone

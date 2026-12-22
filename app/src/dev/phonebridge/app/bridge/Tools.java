@@ -1290,8 +1290,9 @@ public final class Tools {
             String what = perm.endsWith("CONTACTS") ? "contacts" : perm.endsWith("CALL_LOG") ? "the call log"
                     : perm.endsWith("SMS") ? "text messages" : "the calendar";
             throw new Bad("Thumbwire needs the user's permission to read " + what + ". Android is asking on the phone now: ask the "
-                    + "user to tap Allow, then try again. (If Android says it's a restricted setting, the user first allows "
-                    + "restricted settings for Thumbwire in its App info.)");
+                    + "user to tap Allow, then try again. (If Android says \"App was denied access\" or \"Restricted setting\", "
+                    + "the user first allows restricted settings in Thumbwire's App info: ⋮ at the top right, Allow restricted "
+                    + "settings. Then try again.)");
         }
         List<Map<String, String>> rows = new ArrayList<>();
         try (Cursor c = ctx.getContentResolver().query(Uri.parse(uri), cols, where, null, sort)) {
