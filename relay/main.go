@@ -6,6 +6,7 @@
 // traffic is passed (see relay.go); the relay never logs request or answer contents.
 //
 //	thumbwire-relay -domain relay.example.com -abuse abuse@example.com   (serve, TLS from Let's Encrypt)
+//	thumbwire-relay -domain relay.example.com -proxy-listen 127.0.0.1:8080  (behind Caddy or nginx on the same server)
 //	thumbwire-relay -dev-listen 127.0.0.1:8080                           (testing: plain HTTP)
 //	thumbwire-relay block <id> [reason]  /  unblock <id>                 (stop or restore one address)
 package main
@@ -33,15 +34,16 @@ import (
 const version = "0.1.0"
 
 type Config struct {
-	Domain    string // public hostname; empty in dev mode
-	Abuse     string // abuse contact shown on the home page
-	Email     string // optional contact for Let's Encrypt
-	DataDir   string
-	DevListen string
-	Listen    string // HTTPS address (default :443)
-	CertFile  string // optional: your own certificate instead of Let's Encrypt
-	KeyFile   string
-	MaxPhones int
+	Domain      string // public hostname; empty in dev mode
+	Abuse       string // abuse contact shown on the home page
+	Email       string // optional contact for Let's Encrypt
+	DataDir     string
+	DevListen   string
+	ProxyListen string // plain HTTP on a loopback address, behind a TLS reverse proxy on the same server
+	Listen      string // HTTPS address (default :443)
+	CertFile    string // optional: your own certificate instead of Let's Encrypt
+	KeyFile     string
+	MaxPhones   int
 }
 
 func main() {
@@ -60,6 +62,7 @@ func main() {
 	flag.StringVar(&cfg.Email, "email", "", "optional contact address for Let's Encrypt")
 	flag.StringVar(&cfg.DataDir, "data", "/var/lib/thumbwire-relay", "directory for certificates and the block list")
 	flag.StringVar(&cfg.DevListen, "dev-listen", "", "testing only: serve plain HTTP on this address instead of HTTPS")
+	flag.StringVar(&cfg.ProxyListen, "proxy-listen", "", "serve plain HTTP on this loopback address, behind a reverse proxy on the same server that terminates HTTPS for -domain and sets X-Forwarded-For (e.g. 127.0.0.1:8080)")
 	flag.StringVar(&cfg.Listen, "listen", ":443", "HTTPS address")
 	flag.StringVar(&cfg.CertFile, "cert", "", "certificate file (PEM) to use instead of Let's Encrypt; needs -key")
 	flag.StringVar(&cfg.KeyFile, "key", "", "private key file (PEM) for -cert")
@@ -69,6 +72,14 @@ func main() {
 	logger := log.New(os.Stdout, "", log.LstdFlags)
 	if cfg.DevListen == "" && cfg.Domain == "" {
 		logger.Fatal("give -domain (or -dev-listen for testing)")
+	}
+	if cfg.ProxyListen != "" {
+		if cfg.Domain == "" || cfg.DevListen != "" {
+			logger.Fatal("-proxy-listen needs -domain and doesn't go with -dev-listen")
+		}
+		if !isLoopbackAddr(cfg.ProxyListen) {
+			logger.Fatal("-proxy-listen must be a loopback address such as 127.0.0.1:8080")
+		}
 	}
 	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
 		logger.Fatalf("data directory: %v", err)
@@ -87,7 +98,11 @@ func main() {
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	errc := make(chan error, 2)
 
-	if cfg.DevListen != "" {
+	if cfg.ProxyListen != "" {
+		srv.Addr = cfg.ProxyListen
+		logger.Printf("thumbwire-relay %s for %s behind a reverse proxy on %s", version, cfg.Domain, cfg.ProxyListen)
+		go func() { errc <- srv.ListenAndServe() }()
+	} else if cfg.DevListen != "" {
 		srv.Addr = cfg.DevListen
 		logger.Printf("thumbwire-relay %s (testing, plain HTTP) on %s", version, cfg.DevListen)
 		go func() { errc <- srv.ListenAndServe() }()

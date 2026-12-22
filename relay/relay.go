@@ -175,12 +175,44 @@ func (rl *Relay) publicBase(r *http.Request) string {
 	return "http://" + r.Host
 }
 
-func clientIP(r *http.Request) string {
+func remoteHost(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
 	}
 	return host
+}
+
+// clientIP is the address used for the per-IP limits. Behind a reverse proxy (-proxy-listen), every
+// request comes from loopback, so the client's address is taken from the last X-Forwarded-For
+// entry, which the proxy on the same server writes. Nothing else is trusted to set it.
+func (rl *Relay) clientIP(r *http.Request) string {
+	host := remoteHost(r)
+	if rl.cfg.ProxyListen != "" {
+		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+			xff := r.Header.Values("X-Forwarded-For")
+			if len(xff) > 0 {
+				parts := strings.Split(xff[len(xff)-1], ",")
+				if fwd := net.ParseIP(strings.TrimSpace(parts[len(parts)-1])); fwd != nil {
+					return fwd.String()
+				}
+			}
+		}
+	}
+	return host
+}
+
+// isLoopbackAddr reports whether host:port names a loopback address.
+func isLoopbackAddr(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func (rl *Relay) isBlocked(id string) (string, bool) {
@@ -191,7 +223,7 @@ func (rl *Relay) isBlocked(id string) (string, bool) {
 // ------------------------------------------------------------------ phones
 
 func (rl *Relay) connect(w http.ResponseWriter, r *http.Request) {
-	if !rl.connectIP.allow(clientIP(r)) {
+	if !rl.connectIP.allow(rl.clientIP(r)) {
 		http.Error(w, "too many connection attempts; try again in a minute", http.StatusTooManyRequests)
 		return
 	}
@@ -426,7 +458,7 @@ func (rl *Relay) forward(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusNotFound, "not found")
 		return
 	}
-	if !rl.requestIP.allow(clientIP(r)) {
+	if !rl.requestIP.allow(rl.clientIP(r)) {
 		writeJSONError(w, http.StatusTooManyRequests, "too many requests")
 		return
 	}

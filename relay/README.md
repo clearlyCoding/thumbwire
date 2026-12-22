@@ -5,6 +5,8 @@ the phone's owner buying a domain or setting up Cloudflare. Each phone keeps one
 connection open to the relay. Claude's requests to `https://<relay>/p/<id>/<secret>/mcp` are passed
 to that phone, and its answers come back.
 
+What's new, how the public relay at relay.thumbwire.com works and what protects it: [CHANGELOG.md](CHANGELOG.md).
+
 - **Addresses don't change.** A phone's address comes from a key that Thumbwire keeps in the
   phone's secure keystore. The relay stores nothing about phones, so it needs no database and no
   backups. Phones reconnect by themselves after a restart or a network change.
