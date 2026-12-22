@@ -39,9 +39,19 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   The server itself is hardened, with automatic security updates, a firewall and a locked-down
   service. Abuse reports go to the contact on the relay's home page.
 
-## 1.1.0 (beta10), December 22, 2026, 22:12 (commit cb0ea85)
+## 1.1.0, December 22, 2026, 22:48 (commit 5426664)
 
 The last version of Thumbwire 1: the production-ready app, with every tool available to everyone.
+It is beta10 with one fix:
+
+- **Shortcuts past Android's block on apps from outside the Play Store.** On Android 13 and newer,
+  a Thumbwire installed from a file starts with its switches greyed out, and the phone says "App
+  was denied access" (Android 17) or "Restricted setting". Thumbwire's help card now uses
+  those words and has a button for each step: *Open app info* (then *⋮ › Allow restricted
+  settings*), then *Turn Thumbwire on*, or *Allow notifications* on the notification step. It shows
+  after a first try in setup, and whenever Thumbwire is switched off.
+
+## 1.1.0 beta10, December 22, 2026, 22:12 (commit cb0ea85)
 
 - **The relay is the only way in.** The "My own Cloudflare address" option, the box for another
   relay's address, the tunnel code and the bundled Cloudflare program are gone. The app has no
@@ -190,6 +200,7 @@ No new app build.
 - f03194c's own date (00:40) is earlier than the GitHub commit it sits on (03:29). It was written
   before the repository existed and placed on top of GitHub's first commit when pushed.
 - beta5 was committed at 16:41 and built at 17:12, after an emulator check; same code.
-- beta8, beta9 and beta10 were built within minutes of their commits.
+- beta8, beta9 and beta10 were built within minutes of their commits. 1.1.0 was built at 22:48,
+  tested on an Android 17 emulator, and committed at 23:52; same code.
 - Versions before the GitHub launch (the "Phone Bridge" prototypes) were never in this repository
   and are not covered.
