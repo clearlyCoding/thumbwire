@@ -70,13 +70,13 @@ Tick each line; note the phone, Android version and what happened when something
       asks to confirm) and the tools keep working.
 
 ## F. Relay
-- [ ] With a relay running (`relay/README.md`): *Settings and help › Options › How Claude reaches
-      this phone › Thumbwire relay*, enter its address, *Use this relay*. Within seconds the
-      *Connect Claude* screen shows the link `https://<relay>/p/<id>/<secret>/mcp`.
+- [ ] On a fresh install, the *Connect Claude* step shows the link
+      `https://relay.thumbwire.com/p/<id>/<secret>/mcp` within seconds.
 - [ ] Add that link as Claude's connector; "What's on my screen?" works, by text and by voice.
 - [ ] Switch Wi-Fi off (mobile data on): the link keeps working within a few seconds. Switch back.
 - [ ] Restart the phone and unlock it: the same link works again without touching the app.
 - [ ] `sudo systemctl restart thumbwire-relay` on the server: the phone reconnects by itself.
 - [ ] `sudo thumbwire-relay block <link>`: Claude gets "blocked"; the app shows it. `unblock`
       restores it.
-- [ ] *My own Cloudflare address* switches back to the tunnel; the relay option can be chosen again.
+- [ ] On a phone that an earlier version set up with its own Cloudflare address: after updating, the
+      app shows *Connect Claude* with a `relay.thumbwire.com` link, and the old link stops working.

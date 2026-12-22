@@ -8,18 +8,12 @@ Tell the user the one thing to do, in plain words. They are often not technical.
   Thumbwire > ⋮ > Allow restricted settings, then switch it on again.
 - **The bridge isn't running** (the connector itself errors or times out): open the Thumbwire
   app; its home screen says what is wrong. Tap "Turn Thumbwire on" if it is paused.
-- **Claude says "Couldn't sign in" / "Couldn't reach" and the link ends in trycloudflare.com**:
-  Cloudflare blocks Claude's requests to temporary trycloudflare links (403 for the `Claude-User`
-  user agent). The phone's log shows the first request answered and nothing after. Fix: use a
-  Thumbwire relay (app > Settings and help > Options > How Claude reaches this phone > Thumbwire relay) or a fixed
-  address (same place > My own Cloudflare address: a Cloudflare tunnel on the user's own domain,
-  with Security > Settings > Block AI bots set to "Do not block").
 - **"The phone isn't connected to the relay right now"** (from a relay link): Thumbwire on the phone
   is paused, the phone is offline, or the relay is down. Open Thumbwire: its home screen says which.
-  Relay links don't change unless the user taps New link or switches relay.
-- **The connector link changed** (the quick tunnel restarted, e.g. after a reboot): in the app,
-  Settings and help > "Copy link", then replace the link in Claude's settings. A relay or a fixed
-  address avoids this.
+  Relay links don't change unless the user taps New link.
+- **Updated from a version that used the user's own Cloudflare address**: the update moved the
+  phone to the relay, so its link changed. In the app, Settings and help > "Copy link", then
+  replace the link in Claude's connector settings.
 - **Thumbwire got killed**: battery optimisation. Thumbwire > Settings and help > Optional permissions > "Run in the
   background" > Allow (or Settings > Apps > Thumbwire > Battery > Unrestricted). On Samsung also
   Settings > Battery > Background usage limits > Never sleeping apps > add Thumbwire; on Xiaomi

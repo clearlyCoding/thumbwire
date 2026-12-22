@@ -54,11 +54,6 @@ public final class Notify {
         c.getSystemService(NotificationManager.class).notify(ID_ALERT, n);
     }
 
-    static void urlChanged(Context c) {
-        alert(c, "Thumbwire: new connector link", "The tunnel restarted with a new address. Open Thumbwire, tap 'Copy link', "
-                + "and update the connector in Claude's settings.");
-    }
-
     static void clearAlert(Context c) {
         c.getSystemService(NotificationManager.class).cancel(ID_ALERT);
     }

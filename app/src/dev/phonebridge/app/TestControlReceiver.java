@@ -13,7 +13,7 @@ import android.content.Intent;
  *   am broadcast -n dev.phonebridge.app/.TestControlReceiver -a dev.phonebridge.VISIBLE_OPEN --ez on true
  *       (open_app skips the direct launch and always opens apps from the home screen or app drawer)
  *   am broadcast -n dev.phonebridge.app/.TestControlReceiver -a dev.phonebridge.RELAY --es host ws://127.0.0.1:8080
- *       (an empty host switches back to Cloudflare)
+ *       (another relay, such as a local test relay; an empty host goes back to the app's own)
  */
 public class TestControlReceiver extends BroadcastReceiver {
     @Override
@@ -36,14 +36,13 @@ public class TestControlReceiver extends BroadcastReceiver {
                     break;
                 case "dev.phonebridge.RELAY": {
                     String host = intent.getStringExtra("host");
-                    if (host == null || host.trim().isEmpty()) b.setLink("cloudflare", null);
-                    else b.setLink("relay", host.trim());
-                    setResultData("link=" + b.linkMode() + " relay=" + b.relayHost());
+                    b.setRelay(host);
+                    setResultData("relay=" + b.relayHost());
                     break;
                 }
                 case "dev.phonebridge.STATUS":
                     setResultData("running=" + b.isRunning() + " setup=" + b.setupDone() + " accessibility=" + b.a11y.available()
-                            + " link=" + b.linkMode() + " up=" + b.linkUp() + " url=" + b.connectorUrl() + " error=" + b.tunnelError());
+                            + " relay=" + b.relayHost() + " up=" + b.linkUp() + " url=" + b.connectorUrl() + " error=" + b.linkError());
                     break;
                 default:
                     setResultData("unknown action");

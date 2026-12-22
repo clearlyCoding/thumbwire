@@ -155,7 +155,7 @@ echo "DNS for $DOMAIN: $(getent ahostsv4 "$DOMAIN" | awk '{print $1; exit}') (sh
 # The first HTTPS request makes the relay fetch its certificate from Let's Encrypt.
 if curl -fsS --max-time 60 "https://$DOMAIN/healthz"; then
   echo
-  echo "Done: https://$DOMAIN/ is up. In Thumbwire on each phone: Settings and help › Options › How Claude reaches this phone › Thumbwire relay › $DOMAIN › Use this relay."
+  echo "Done: https://$DOMAIN/ is up. Build Thumbwire with default_host \"$DOMAIN\" in app/assets/relay.json to use it."
 else
   echo "HTTPS isn't answering yet. Check that $DOMAIN points to this server (DNS only, not proxied) and that"
   echo "ports 80 and 443 are open in your provider's firewall too, then: journalctl -u thumbwire-relay -n 50"

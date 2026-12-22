@@ -431,11 +431,10 @@ public class MainActivity extends Activity {
     void connectSteps() {
         String url = b.connectorUrl();
         boolean up = b.linkUp();
-        // A relay, or the user's own Cloudflare address. (A temporary trycloudflare link is no use: Cloudflare blocks Claude there.)
-        if (b.usingRelay() || b.prefs.getString("cf_token", null) != null) {
+        if (b.usingRelay()) {
             if (url == null || !up) {
                 root.addView(body("Getting your link ready…"));
-                String err = b.tunnelError();
+                String err = b.linkError();
                 if (err != null) root.addView(small("Still trying: " + err + "\nCheck that your phone is online. Thumbwire keeps trying."));
             } else {
                 TextView intro = body("Now tell Claude about your phone:");
@@ -454,9 +453,8 @@ public class MainActivity extends Activity {
                 root.addView(small("Your link: " + url + "\nKeep it private: anyone with it can use your phone."));
             }
         } else {
-            root.addView(body("This copy of Thumbwire doesn't come with a relay, so Claude has no way to reach your phone yet."));
-            root.addView(body("Ask the person who gave you Thumbwire for the relay address. Enter it under Settings and help › "
-                    + "Options."));
+            root.addView(body("This copy of Thumbwire was built without a relay, so Claude has no way to reach your phone. "
+                    + "Install Thumbwire from thumbwire.com instead."));
         }
         root.addView(link("I've already connected Claude", v -> b.markClaudeConnected(true)));
     }
@@ -504,7 +502,7 @@ public class MainActivity extends Activity {
         } else if (!up) {
             root.addView(statusTag("OFFLINE"));
             headline("Waiting for the internet.", "It connects by itself.");
-            String err = b.tunnelError();
+            String err = b.linkError();
             if (err != null) root.addView(small(err));
         } else {
             root.addView(statusTag("ON"));
@@ -518,44 +516,6 @@ public class MainActivity extends Activity {
         }
         if (running) root.addView(button("Pause Thumbwire", false, v -> BridgeService.start(this, BridgeService.ACTION_STOP)));
 
-        big = false; // the notes below are rare and longer
-        if (toolsChanged()) {
-            LinearLayout tc = card("i", ACCENT, "Claude may ask for approval again",
-                    "This update changed some of Thumbwire's tools, so Claude asks again before using them. Open Claude's "
-                            + "connector settings, tap Thumbwire, and choose \"Always allow\" again.");
-            tc.addView(button("Open Claude", true, v -> openClaudeConnectors()));
-            tc.addView(button("Done", false, v -> {
-                b.prefs.edit().putString("tools_seen", toolsHash()).apply();
-                render();
-            }));
-            root.addView(tc);
-        }
-        if (b.wasPaired()) {
-            LinearLayout pc = card("i", ACCENT, "Thumbwire no longer uses Wireless debugging",
-                    "An earlier version set this phone up with Wireless debugging (and switched on USB debugging). Thumbwire doesn't "
-                            + "use either any more and has deleted its pairing key. If you don't use them for anything else, switch "
-                            + "them off: the simplest way is to turn off Developer options altogether.");
-            pc.addView(button("Open Developer options", true, v -> openDevOptions()));
-            pc.addView(button("Done", false, v -> {
-                b.dismissWasPaired();
-                render();
-            }));
-            root.addView(pc);
-        }
-        if (Grants.oldHelper(this)) {
-            if (b.a11y.usingInApp()) {
-                LinearLayout h = card("i", ACCENT, "Remove the old helper app", "Thumbwire 1.0 used a separate helper app. Thumbwire now "
-                        + "does its job itself, so the helper can go. Android asks you to confirm.");
-                h.addView(button("Remove the old helper", false, v -> openFirst(Grants.uninstallOldHelper())));
-                root.addView(h);
-            } else {
-                LinearLayout h = card("!", WARN, "Switch to Thumbwire's own accessibility service", "Thumbwire 1.0 used a separate "
-                        + "helper app, which still works for now. Turn on Thumbwire in Accessibility, then remove the old helper here.");
-                h.addView(button("Open Accessibility settings", true, v -> openAccessibility()));
-                root.addView(h);
-            }
-        }
-        big = true;
         root.addView(link("Settings and help", v -> openMore()));
         footer();
     }
@@ -624,7 +584,6 @@ public class MainActivity extends Activity {
         awake.setChecked(b.prefs.getBoolean("keep_awake", true));
         awake.setOnCheckedChangeListener((v, on) -> b.prefs.edit().putBoolean("keep_awake", on).apply());
         o.addView(awake);
-        o.addView(linkChoice());
         root.addView(o);
 
         LinearLayout a = card("≡", MUTED, "What Claude did recently", null);
@@ -653,12 +612,11 @@ public class MainActivity extends Activity {
     String uiState() {
         return showMore + "|" + b.setupDone() + "|" + b.claudeConnected() + "|" + b.prefs.getBoolean("welcomed", false)
                 + "|" + b.prefs.getInt("a11y_tries", 0) + b.prefs.getInt("notif_tries", 0) + b.prefs.getBoolean("skip_notif", false)
-                + b.prefs.getBoolean("skip_battery", false) + "|" + b.isRunning() + "|" + notificationsAllowed() + "|" + b.wasPaired()
-                + "|" + b.connectorUrl() + "|" + b.tunnelError() + "|" + b.linkUp() + "|" + b.linkMode() + "|" + b.relayHost()
+                + b.prefs.getBoolean("skip_battery", false) + "|" + b.isRunning() + "|" + notificationsAllowed()
+                + "|" + b.connectorUrl() + "|" + b.linkError() + "|" + b.linkUp() + "|" + b.relayHost()
                 + "|" + b.prefs.getBoolean("autostart", true) + b.prefs.getBoolean("keep_awake", true)
-                + "|" + b.prefs.getString("cf_url", "") + "|" + b.prefs.getString("cf_token", "").length()
                 + "|" + Grants.accessibility(this) + "|" + b.a11y.usingInApp() + "|" + Grants.notifications(this)
-                + "|" + Grants.battery(this) + "|" + Grants.writeSettings(this) + "|" + Grants.allFiles() + "|" + Grants.oldHelper(this)
+                + "|" + Grants.battery(this) + "|" + Grants.writeSettings(this) + "|" + Grants.allFiles()
                 + "|" + advancedProtection + "|" + permsState()
                 + "|" + b.tools.policy.overrides() + "|" + b.tools.redactor.todaySummary();
     }
@@ -745,33 +703,6 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {
             }
         }
-    }
-
-    /** A fingerprint of the tools Claude sees (names, descriptions, inputs). */
-    String toolsHash() {
-        try {
-            byte[] d = java.security.MessageDigest.getInstance("SHA-256").digest(b.asset("tools.json"));
-            StringBuilder h = new StringBuilder();
-            for (int i = 0; i < 8; i++) h.append(String.format("%02x", d[i]));
-            return h.toString();
-        } catch (Exception e) {
-            return "";
-        }
-    }
-
-    /**
-     * True after an update that changed the tools, until the user taps Done. On a phone that has
-     * no record yet (a new install, or an update from before this check), records the current
-     * tools silently: there's nothing to re-approve that setup didn't already cover.
-     */
-    boolean toolsChanged() {
-        String now = toolsHash(), seen = b.prefs.getString("tools_seen", null);
-        if (now.isEmpty()) return false;
-        if (seen == null) {
-            b.prefs.edit().putString("tools_seen", now).apply();
-            return false;
-        }
-        return !seen.equals(now);
     }
 
     /** Optional grants for the tools. */
@@ -897,129 +828,6 @@ public class MainActivity extends Activity {
             new android.app.AlertDialog.Builder(this).setTitle("What Claude saw last").setView(sv).setPositiveButton("Close", null).show();
         }));
         return c;
-    }
-
-    /**
-     * How Claude reaches the phone: a Thumbwire relay (no setup), or the user's own Cloudflare
-     * address. Switching restarts the link; the link (URL) changes with it.
-     */
-    View linkChoice() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(0, dp(14), 0, 0);
-        boolean relay = b.linkMode().equals("relay");
-        box.addView(text("How Claude reaches this phone", 15, INK, true));
-        box.addView(button((relay ? "● " : "○ ") + "Thumbwire relay (recommended, no setup)", false, v -> {
-            if (b.relayHost().isEmpty() && drafts.get("relay_host") == null) {
-                b.prefs.edit().putString("link", "relay").apply();
-                render();
-                Toast.makeText(this, "Enter the relay's address below, then tap Use this relay.", Toast.LENGTH_LONG).show();
-                return;
-            }
-            b.setLink("relay", null);
-            render();
-        }));
-        box.addView(button((relay ? "○ " : "● ") + "My own Cloudflare address (advanced)", false, v -> {
-            b.setLink("cloudflare", null);
-            render();
-        }));
-        if (relay) {
-            box.addView(text("The relay gives this phone an address, so no domain or Cloudflare account is needed. Requests and "
-                    + "answers pass through the relay's server, so only use a relay whose operator you trust.", 13, MUTED, false));
-            EditText host = field("relay_host", "relay.example.com", b.relayHost());
-            host.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-            host.setTextSize(13);
-            box.addView(host);
-            box.addView(button("Use this relay", false, v -> {
-                String h = host.getText().toString().trim().replaceAll("^(https?|wss?)://", "").replaceAll("/+$", "");
-                try {
-                    dev.phonebridge.app.bridge.RelayClient.relayUri(h.isEmpty() ? "x" : (h.startsWith("10.0.2.2") || h.startsWith("127.0.0.1")
-                            || h.startsWith("localhost") ? "ws://" + h : h));
-                } catch (IllegalArgumentException e) {
-                    Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show();
-                    return;
-                }
-                if (h.isEmpty()) {
-                    Toast.makeText(this, "Enter the relay's address.", Toast.LENGTH_LONG).show();
-                    return;
-                }
-                drafts.remove("relay_host");
-                host.clearFocus();
-                ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(host.getWindowToken(), 0);
-                lastFieldActivity = 0;
-                boolean local = h.startsWith("10.0.2.2") || h.startsWith("127.0.0.1") || h.startsWith("localhost");
-                b.setLink("relay", local ? "ws://" + h : h);
-                if (!b.isRunning()) BridgeService.start(this, BridgeService.ACTION_START);
-                Toast.makeText(this, "Using the relay. Your link changes: update it in Claude.", Toast.LENGTH_LONG).show();
-                render();
-            }));
-        } else {
-            box.addView(fixedAddress());
-        }
-        return box;
-    }
-
-    View fixedAddress() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(0, dp(12), 0, 0);
-        box.addView(text("Fixed address: a Cloudflare tunnel on your own domain. The link never changes, and the Claude app can use it. "
-                + "In Cloudflare: Security > Settings: allow AI crawlers and agents (\"AI Crawler and Agent access policies\", formerly "
-                + "\"Block AI bots\"). Networking > Tunnels > Create tunnel, then on the tunnel's own page: Routes > Add route > "
-                + "Published application, type HTTP, URL 127.0.0.1:8765. Paste the install command (or its token) and the address here.", 13, MUTED, false));
-        EditText tok = field("cf_token", "Cloudflare tunnel token (or paste the whole install command)", b.prefs.getString("cf_token", ""));
-        tok.setTextSize(13);
-        box.addView(tok);
-        EditText u = field("cf_url", "https://phone.example.com", b.prefs.getString("cf_url", ""));
-        u.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        u.setTextSize(13);
-        box.addView(u);
-        box.addView(button("Save fixed address", false, v -> {
-            String t = tunnelToken(tok.getText().toString()), url = normalizeUrl(u.getText().toString());
-            if (t.isEmpty() != url.isEmpty()) {
-                Toast.makeText(this, "Fill in both the tunnel token and the address (or clear both).", Toast.LENGTH_LONG).show();
-                return;
-            }
-            b.prefs.edit().putString("cf_token", t.isEmpty() ? null : t).putString("cf_url", url.isEmpty() ? null : url).apply();
-            drafts.remove("cf_token");
-            drafts.remove("cf_url");
-            tok.clearFocus();
-            u.clearFocus();
-            ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(u.getWindowToken(), 0);
-            lastFieldActivity = 0;
-            b.stopAll();
-            BridgeService.start(this, BridgeService.ACTION_START);
-            Toast.makeText(this, t.isEmpty() ? "Back to the free quick tunnel" : "Saved", Toast.LENGTH_SHORT).show();
-        }));
-        return box;
-    }
-
-    /** Accepts the bare token or Cloudflare's whole install command ("cloudflared service install eyJ…"). */
-    static String tunnelToken(String raw) {
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("eyJ[A-Za-z0-9_\\-+/]{20,}={0,2}").matcher(raw);
-        return m.find() ? m.group() : raw.trim();
-    }
-
-    /** "phone.example.com" or "https://phone.example.com/" → "https://phone.example.com". */
-    static String normalizeUrl(String raw) {
-        String u = raw.trim();
-        if (u.isEmpty()) return "";
-        if (!u.startsWith("http://") && !u.startsWith("https://")) u = "https://" + u;
-        try {
-            java.net.URL x = new java.net.URL(u);
-            return "https://" + x.getHost() + (x.getPort() > 0 && x.getPort() != 443 ? ":" + x.getPort() : "");
-        } catch (Exception e) {
-            return u.replaceAll("/+$", "");
-        }
-    }
-
-    void openDevOptions() {
-        Intent i = new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS);
-        Bundle args = new Bundle();
-        args.putString(":settings:fragment_args_key", "toggle_adb_wireless");
-        i.putExtra(":settings:fragment_args_key", "toggle_adb_wireless");
-        i.putExtra(":settings:show_fragment_args", args);
-        open(i);
     }
 
     void open(Intent i) {

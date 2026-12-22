@@ -14,13 +14,11 @@ quick, be accurate, and never surprise them.
 ## 0. Connecting the phone to Claude (setup)
 
 Use this when the Thumbwire tools are missing, every call fails, or the user asks how to set
-it up. Walk them through one step at a time and wait for each. About 15 minutes, once.
+it up. Walk them through one step at a time and wait for each. About 5 minutes, once.
 
-**Needs:** Android 11 or newer; a Claude plan with custom connectors; and an address Claude can
-reach: a **Thumbwire relay** someone the user trusts runs (nothing to set up), or **their own domain
-on Cloudflare** (about $10 a year). No Developer options, USB debugging or Wireless debugging. Without
-one of those, Claude can't connect: the app's free temporary `*.trycloudflare.com` link is blocked
-for Claude by Cloudflare (403 "Your request was blocked").
+**Needs:** Android 11 or newer and a Claude plan with custom connectors. Thumbwire reaches Claude
+through the Thumbwire relay (`relay.thumbwire.com`), with no account, domain or setup. No Developer
+options, USB debugging or Wireless debugging.
 
 **A. Install and set up the Thumbwire app (on the phone)**
 1. Install `Thumbwire.apk`. Allow "install unknown apps" for the browser or Files app. If Play
@@ -37,30 +35,11 @@ for Claude by Cloudflare (403 "Your request was blocked").
      Background usage limits › Never sleeping apps* › add Thumbwire; can be skipped).
    - *Connect Claude* comes last: part C.
 
-**B. Give it an address**
+**B. Its address**
 
-With a relay (the normal way): Thumbwire uses the public relay at `relay.thumbwire.com` by
-default, so there's nothing to do; go to C. For another relay (they have its address, e.g.
-`relay.example.com`): Thumbwire ›
-*Settings and help › Options › How Claude reaches this phone* › *Thumbwire relay*, enter the
-address, *Use this relay*. The relay's operator can see what passes through, so only a relay the
-user trusts.
-
-With their own domain on Cloudflare (advanced; easiest on a computer, at dash.cloudflare.com):
-1. Sign up (free). Buy a domain under *Domain Registration › Register Domains*, or add one you own.
-2. Let Claude through. On the domain go to *Security › Settings*. Under *AI Crawler and Agent
-   access policies* (formerly "Block AI bots"), set agents, including personal agents, to
-   *Allow*. Leave *Bot Fight Mode* off.
-3. *Networking › Tunnels › Create Tunnel*, name it `phone`, and copy the install command it shows
-   (`cloudflared … service install eyJ…`; the `eyJ…` part is the tunnel token).
-4. Open the tunnel's own page, because the creation wizard keeps *Continue* greyed out until a
-   connector runs. Then *Routes › Add route › Published application*: subdomain `phone`, your
-   domain, type *HTTP*, URL `127.0.0.1:8765`. Cloudflare creates the DNS record itself.
-5. On the phone: Thumbwire › *Settings and help › Options › How Claude reaches this phone › My
-   own Cloudflare address*. Paste the whole install command (the app keeps only the token), enter
-   `phone.yourdomain.com`, and tap *Save fixed address*. Within a minute the link appears, and the
-   tunnel turns *Healthy* in Cloudflare.
-6. If the link was ever shared, tap *New link* once (*Settings and help*).
+Nothing to do: Thumbwire connects through the relay, and the *Connect Claude* step shows the link
+(`https://relay.thumbwire.com/p/<id>/<secret>/mcp`) within seconds. If the link was ever shared,
+*Settings and help › New link* replaces it.
 
 **C. Add it to Claude**
 1. On Thumbwire's *Connect Claude* screen: *Copy my link*, then *Open Claude*. On claude.ai (any
@@ -77,17 +56,13 @@ With their own domain on Cloudflare (advanced; easiest on a computer, at dash.cl
    Upload a skill*). It needs *Settings › Capabilities › Create and edit files* turned on.
 
 **If connecting fails**
-- "Couldn't sign in", "Couldn't reach" or "Couldn't connect" with a `trycloudflare.com` link:
-  Cloudflare is blocking Claude. Do part B (a relay, or their own domain).
-- With a relay: Thumbwire's home screen says whether it's connected ("Waiting for the internet"
-  if not). "The phone isn't connected to the relay" from Claude means Thumbwire on the phone is
-  paused or offline.
-- The same with their own domain: check the AI-bot setting (B2) and that the tunnel is Healthy.
-  `https://phone.yourdomain.com/healthz` in a browser should say `ok`.
+- Thumbwire's home screen says whether it's connected ("Waiting for the internet" if not). "The
+  phone isn't connected to the relay" from Claude means Thumbwire on the phone is paused or
+  offline.
 - Thumbwire › *Settings and help › Copy logs* copies a report with every request Claude made and what
   the phone answered (the link's secret is removed). Ask the user to paste it.
 - Security: the link is the key to the phone. Anyone who has it controls the phone, and *New
-  link* replaces it (then update the connector). The Cloudflare tunnel token is secret too.
+  link* replaces it (then update the connector).
 
 **Voice mode and other apps.** Claude's voice session can end when the Claude app leaves the
 screen, for example when you open WhatsApp full screen. A tool call in progress is then cut off

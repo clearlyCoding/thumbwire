@@ -5,4 +5,3 @@ dist/
 *.idsig
 # build outputs copied into the source tree
 app/build/
-cloudflared-android/

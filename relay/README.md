@@ -72,15 +72,10 @@ What's new, how the public relay at relay.thumbwire.com works and what protects 
 
 ## Connect phones
 
-To make your relay the default for the copies of Thumbwire you hand out, set `default_host` in
-`app/assets/relay.json` to `relay.yourdomain.com` and build the app: those phones then connect by
-themselves, with no setup. On a phone that already has Thumbwire: *Settings and help › Options ›
-How Claude reaches this phone › Thumbwire relay*, enter
-`relay.yourdomain.com` and tap *Use this relay*. The app shows the phone's new link; paste it into
-Claude's connector settings (replacing the old link).
-
-To make your relay the default for new installs, set `default_host` in `app/assets/relay.json` and
-build the app.
+Thumbwire connects through the relay named in `app/assets/relay.json` (`default_host`). The
+official app uses `relay.thumbwire.com`. To use your own relay, set `default_host` to
+`relay.yourdomain.com` and build the app: phones with that build connect by themselves, with no
+setup, and each shows its link on the *Connect Claude* step to paste into Claude.
 
 ## Running it
 

@@ -21,11 +21,10 @@ import dev.phonebridge.app.bridge.McpServer;
 import dev.phonebridge.app.bridge.Notifs;
 import dev.phonebridge.app.bridge.RelayClient;
 import dev.phonebridge.app.bridge.Tools;
-import dev.phonebridge.app.bridge.Tunnel;
 
 /**
  * Everything Thumbwire runs, in one place: accessibility, tools, MCP server, and the link Claude
- * reaches it through (a Thumbwire relay, or a Cloudflare tunnel). Thumbwire never uses adb.
+ * reaches it through (the Thumbwire relay). Thumbwire never uses adb.
  */
 public final class Bridge {
     public static final String TAG = "Thumbwire";
@@ -42,7 +41,6 @@ public final class Bridge {
     public final Audit audit;
     public final Tools tools;
     private McpServer server;
-    private Tunnel tunnel;
     private RelayClient relay;
     private android.net.ConnectivityManager.NetworkCallback netCallback;
     private AtomicBoolean stop;
@@ -62,6 +60,7 @@ public final class Bridge {
         this.prefs = ctx.getSharedPreferences("bridge", Context.MODE_PRIVATE);
         if (!prefs.contains("token")) prefs.edit().putString("token", randomHex(24)).putString("ctoken", randomHex(24)).apply();
         forgetWirelessDebugging();
+        forgetCloudflare();
         this.companion = new Companion(companionPort(), prefs.getString("ctoken", ""));
         this.a11y = new A11yRouter(new InAppA11y(), companion);
         this.dev = new Device(ctx, a11y);
@@ -98,15 +97,13 @@ public final class Bridge {
 
     /**
      * Thumbwire 1.0 (and early 1.1 betas) paired with Wireless debugging. Thumbwire no longer uses
-     * it: delete the key that pairing authorized and the pairing state, once. The dashboard then
-     * suggests switching Wireless debugging off (see wasPaired).
+     * it: delete the key that pairing authorized and the pairing state, once.
      */
     private void forgetWirelessDebugging() {
         SharedPreferences old = ctx.getSharedPreferences("adb", Context.MODE_PRIVATE);
         java.io.File key = new java.io.File(ctx.getFilesDir(), "adbkey.pk8");
         boolean had = old.getBoolean("paired", false) || key.exists();
         if (!had && old.getAll().isEmpty()) return;
-        if (had) prefs.edit().putBoolean("was_paired", true).apply();
         key.delete();
         new java.io.File(ctx.getFilesDir(), "adbkey.pk8.tmp").delete();
         old.edit().clear().commit();
@@ -114,10 +111,21 @@ public final class Bridge {
         Log.i(TAG, "forgot 1.0's Wireless debugging pairing");
     }
 
-    /** This phone was paired with Wireless debugging by an older Thumbwire, and the user hasn't dismissed the note about it. */
-    public boolean wasPaired() { return prefs.getBoolean("was_paired", false) && !prefs.getBoolean("was_paired_seen", false); }
-
-    public void dismissWasPaired() { prefs.edit().putBoolean("was_paired_seen", true).apply(); }
+    /**
+     * Earlier versions could reach Claude through a Cloudflare tunnel. Thumbwire now always uses
+     * the relay: forget the tunnel's settings once. The phone's link changes, so Thumbwire shows the
+     * Connect Claude step with the new link.
+     */
+    private void forgetCloudflare() {
+        String link = prefs.getString("link", null);
+        boolean wasTunnel = prefs.contains("cf_token") || "cloudflare".equals(link) || (link == null && prefs.contains("announced_url"));
+        if (!wasTunnel && link == null && !prefs.contains("cf_url")) return;
+        SharedPreferences.Editor e = prefs.edit().remove("cf_token").remove("cf_url").remove("link").remove("announced_url");
+        if (wasTunnel) e.putLong("claude_seen", 0); // the link is now the relay's: Claude has to be given it
+        e.apply();
+        new java.io.File(ctx.getFilesDir(), "tunnel.log").delete();
+        Log.i(TAG, "moved from the Cloudflare tunnel to the relay");
+    }
 
     private final java.util.concurrent.ScheduledExecutorService bg = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "notif-poll");
@@ -170,27 +178,21 @@ public final class Bridge {
     }
 
     public String connectorUrl() {
-        String base;
         RelayClient r = relay;
-        if (r != null) base = r.base != null ? r.base : prefs.getString("relay_base", null);
-        else {
-            Tunnel t = tunnel;
-            base = t != null ? t.url : null;
-        }
+        if (r == null) return null;
+        String base = r.base != null ? r.base : prefs.getString("relay_base", null);
         return base == null ? null : base.replaceAll("/+$", "") + "/" + token() + "/mcp";
     }
 
-    /** Claude can reach the phone right now: the relay accepted it, or the tunnel is up. */
+    /** Claude can reach the phone right now: the relay accepted it. */
     public boolean linkUp() {
         RelayClient r = relay;
-        if (r != null) return r.connected;
-        Tunnel t = tunnel;
-        return t != null && t.url != null;
+        return r != null && r.connected;
     }
 
     // ------------------------------------------------------------------ how Claude reaches the phone
 
-    /** The relay this phone uses: the one the user set, else the app's default (assets/relay.json; may be empty). */
+    /** The relay this phone uses: the app's own (assets/relay.json), unless a test set another (TestControlReceiver). */
     public String relayHost() {
         String h = prefs.getString("relay_host", null);
         return h != null ? h : defaultRelay();
@@ -204,21 +206,17 @@ public final class Bridge {
         }
     }
 
-    /** "relay" or "cloudflare". Unset: the relay when there is one and no Cloudflare address was set up. */
-    public String linkMode() {
-        String m = prefs.getString("link", null);
-        if (m != null) return m;
-        return !relayHost().isEmpty() && prefs.getString("cf_token", null) == null ? "relay" : "cloudflare";
-    }
+    /** This copy of Thumbwire has a relay to connect through (builds without one in relay.json have none). */
+    public boolean usingRelay() { return !relayHost().isEmpty(); }
 
-    public boolean usingRelay() { return linkMode().equals("relay") && !relayHost().isEmpty(); }
-
-    public void setLink(String mode, String host) {
-        boolean same = mode.equals(linkMode()) && (host == null || host.equals(relayHost()));
-        SharedPreferences.Editor e = prefs.edit().putString("link", mode);
-        if (!same) e.putLong("claude_seen", 0); // the link changes: Claude has to be given the new one
-        if (host != null) e.putString("relay_host", host);
-        if (mode.equals("relay")) e.remove("relay_base");
+    /** Test hook (TestControlReceiver): use another relay; null or empty goes back to the app's own. */
+    public void setRelay(String host) {
+        String h = host == null || host.trim().isEmpty() ? null : host.trim();
+        boolean same = h == null ? !prefs.contains("relay_host") : h.equals(prefs.getString("relay_host", null));
+        SharedPreferences.Editor e = prefs.edit();
+        if (h == null) e.remove("relay_host");
+        else e.putString("relay_host", h);
+        if (!same) e.putLong("claude_seen", 0).remove("relay_base"); // the link changes: Claude has to be given the new one
         e.apply();
         // Only the link restarts: Thumbwire's own server keeps answering requests in progress.
         if (isRunning()) new Thread(() -> {
@@ -242,11 +240,11 @@ public final class Bridge {
     }
 
     public String localUrl() { return "http://127.0.0.1:" + port() + "/" + token() + "/mcp"; }
-    public String tunnelError() {
+    /** Why Claude can't reach the phone right now, or null. */
+    public String linkError() {
         RelayClient r = relay;
         if (r != null) return r.connected ? null : r.lastError;
-        if (usingRelay() && isRunning()) return tunnelFallbackError;
-        return tunnel != null ? tunnel.lastError : null;
+        return isRunning() ? linkStartError : null;
     }
 
     /** A support report for "Copy logs": state, link (secret removed), requests, recent actions, app log. */
@@ -265,14 +263,9 @@ public final class Bridge {
                 .append(", step: '").append(setupStep).append("', error: '").append(setupError).append("'\n");
         sb.append("Accessibility: ").append(a11y.usingInApp() ? "on" : a11y.available() ? "1.0 helper" : "OFF").append(", notification access: ")
                 .append(InAppA11y.listenerConnected() ? "on" : "off").append("\n");
-        sb.append("Link: ").append(connectorUrl()).append(" (").append(usingRelay() ? "relay " + relayHost() : "Cloudflare")
+        sb.append("Link: ").append(connectorUrl()).append(" (").append(usingRelay() ? "relay " + relayHost() : "no relay in this build")
                 .append(linkUp() ? ", up" : ", down").append(")\n");
-        sb.append("Link error: ").append(tunnelError()).append("\n");
-        Tunnel t = tunnel;
-        if (t != null) {
-            sb.append("\n--- Tunnel (cloudflared) output ---\n");
-            for (String l : t.recentOutput()) sb.append(l).append('\n');
-        }
+        sb.append("Link error: ").append(linkError()).append("\n");
         McpServer sv = server;
         sb.append("\n--- Requests to this phone (newest last) ---\n").append(sv != null ? sv.requestLogText() : "(server not running)\n");
         sb.append("\n--- Recent actions ---\n");
@@ -296,8 +289,6 @@ public final class Bridge {
         String out = sb.toString();
         String tok = token();
         if (!tok.isEmpty()) out = out.replace(tok, "<secret>");
-        String cf = prefs.getString("cf_token", null);
-        if (cf != null && !cf.isEmpty()) out = out.replace(cf, "<cloudflare token>");
         return out;
     }
 
@@ -331,27 +322,14 @@ public final class Bridge {
         changed();
     }
 
-    /** The link Claude reaches the phone through: the relay, or a Cloudflare tunnel. */
+    /** The link Claude reaches the phone through: the relay. */
     private void startLink() {
-        tunnelFallbackError = null;
+        linkStartError = null;
         if (usingRelay()) startRelay();
-        else {
-            tunnel = new Tunnel(ctx, port(), prefs.getString("cf_token", null), prefs.getString("cf_url", null), u -> {
-                if (u != null) {
-                    String full = connectorUrl();
-                    String prev = prefs.getString("announced_url", null);
-                    if (prev != null && !prev.equals(full) && prefs.getString("cf_token", null) == null)
-                        Notify.urlChanged(ctx);
-                    prefs.edit().putString("announced_url", full).apply();
-                }
-                changed();
-            });
-            tunnel.start();
-        }
+        else linkStartError = "This copy of Thumbwire was built without a relay (app/assets/relay.json), so Claude can't reach it.";
     }
 
     private void stopLink() {
-        if (tunnel != null) tunnel.shutdown();
         if (relay != null) relay.stop();
         if (netCallback != null) {
             try {
@@ -360,7 +338,6 @@ public final class Bridge {
             }
             netCallback = null;
         }
-        tunnel = null;
         relay = null;
     }
 
@@ -399,7 +376,7 @@ public final class Bridge {
             });
         } catch (Exception e) {
             Log.w(TAG, "relay", e);
-            tunnelFallbackError = "Couldn't use the relay: " + e.getMessage();
+            linkStartError = "Couldn't use the relay: " + e.getMessage();
             return;
         }
         relay.start();
@@ -431,7 +408,7 @@ public final class Bridge {
     }
 
     /** Set when the relay couldn't even start (no usable key, a bad address). */
-    volatile String tunnelFallbackError;
+    volatile String linkStartError;
 
     // ------------------------------------------------------------------ setup
 
