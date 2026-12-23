@@ -14,6 +14,8 @@ public class BridgeService extends Service {
     private PowerManager.WakeLock wake;
     private Thread ticker;
     private volatile boolean alive;
+    /** The text the ongoing notification shows now (onStartCommand and the ticker both post it). */
+    private volatile String shownText = "";
 
     public static void start(Context c, String action) {
         c.startForegroundService(new Intent(c, BridgeService.class).setAction(action));
@@ -40,6 +42,7 @@ public class BridgeService extends Service {
             return START_NOT_STICKY;
         }
         startForeground(Notify.ID_RUN, Notify.running(this, "Starting…"));
+        shownText = "Starting…"; // so the ticker replaces it, even when its own text hasn't changed
         if (ACTION_STOP.equals(action) || ACTION_START.equals(action))
             b.prefs.edit().putBoolean("user_stopped", ACTION_STOP.equals(action)).apply();
         switch (action) {
@@ -77,15 +80,15 @@ public class BridgeService extends Service {
         if (alive) return;
         alive = true;
         ticker = new Thread(() -> {
-            String lastText = "";
+            shownText = "";
             while (alive) {
                 String text;
                 if (!b.isRunning()) text = b.setupDone() ? "Paused" : "Setting up…";
                 else if (b.lite || b.a11y.available()) text = b.linkUp() ? "Claude can use your phone" : "Waiting for the internet…";
                 else text = "Switched off in settings: open Thumbwire";
-                if (!text.equals(lastText)) {
+                if (!text.equals(shownText)) {
                     getSystemService(NotificationManager.class).notify(Notify.ID_RUN, Notify.running(this, text));
-                    lastText = text;
+                    shownText = text;
                 }
                 Bridge.sleep(3000);
             }

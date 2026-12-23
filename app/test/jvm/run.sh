@@ -7,10 +7,12 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 : "${ANDROID_ALL:?set ANDROID_ALL to the android-all jar}"
 OUT=$(mktemp -d)
+# Java's path separator: ';' on Windows (Git Bash, MSYS, Cygwin), ':' elsewhere.
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) S=';' ;; *) S=':' ;; esac
 javac --release 11 -nowarn -Xlint:-options -d "$OUT/log" test/jvm/android/util/Log.java
 (find src -name '*.java'; find test/jvm/dev -name '*.java') > "$OUT/sources.txt"
 javac --release 11 -nowarn -Xlint:-options -cp "$ANDROID_ALL" -d "$OUT/classes" @"$OUT/sources.txt"
 # The stand-in Log comes first: Android's own Log is native code.
-java -cp "$OUT/log:$ANDROID_ALL:$OUT/classes" dev.phonebridge.app.a11y.TypeTwiceTest
+java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.a11y.TypeTwiceTest
 # Lite vs Plus: no Plus tool reaches Thumbwire Lite or the full app without Plus.
-java -cp "$OUT/log:$ANDROID_ALL:$OUT/classes" dev.phonebridge.app.bridge.TiersTest
+java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.TiersTest

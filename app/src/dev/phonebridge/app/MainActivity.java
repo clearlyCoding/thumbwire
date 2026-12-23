@@ -625,8 +625,8 @@ public class MainActivity extends Activity {
             if (!Grants.notifications(this)) root.addView(small("Claude can't read your notifications. You can turn that on "
                     + "in Settings and help."));
             if (b.lite && !Notify.overlay(this)) {
-                root.addView(small("Android asks you to tap a notice each time Claude opens an app. To skip that, turn on "
-                        + "\"Display over other apps\" for Thumbwire Lite."));
+                root.addView(small("Android asks you to tap a notice each time Claude opens an app. To skip that, tap the "
+                        + "button, choose Thumbwire Lite in the list and turn on \"Allow display over other apps\"."));
                 root.addView(button("Let Claude open apps", false, v -> openOverlay()));
             }
         }
@@ -815,7 +815,7 @@ public class MainActivity extends Activity {
                 + "|" + b.connectorUrl() + "|" + b.linkError() + "|" + b.linkUp() + "|" + b.relayHost()
                 + "|" + b.prefs.getBoolean("autostart", true) + b.prefs.getBoolean("keep_awake", true)
                 + "|" + Grants.accessibility(this) + "|" + b.a11y.usingInApp() + "|" + Grants.notifications(this)
-                + "|" + Grants.battery(this) + "|" + Grants.writeSettings(this) + "|" + Grants.allFiles()
+                + "|" + Grants.battery(this) + "|" + Grants.writeSettings(this) + "|" + Grants.allFiles() + Notify.overlay(this)
                 + "|" + advancedProtection + "|" + permsState()
                 + "|" + b.tools.policy.overrides() + "|" + b.tools.redactor.todaySummary();
     }

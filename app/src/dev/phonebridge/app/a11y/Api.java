@@ -909,7 +909,10 @@ class Api {
     private static Bundle balOptions() {
         if (Build.VERSION.SDK_INT >= 34) {
             ActivityOptions opts = ActivityOptions.makeBasic();
-            opts.setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
+            // Android 16+ ignores ALLOWED for a sender without a visible window, even one holding "Display over
+            // other apps"; ALLOW_ALWAYS (3, API 36) passes that permission on. Tested on Android 17.
+            opts.setPendingIntentBackgroundActivityStartMode(Build.VERSION.SDK_INT >= 36 ? 3
+                    : ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
             return opts.toBundle();
         }
         return null;
