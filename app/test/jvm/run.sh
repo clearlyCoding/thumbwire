@@ -8,7 +8,8 @@ cd "$(dirname "$0")/../.."
 : "${ANDROID_ALL:?set ANDROID_ALL to the android-all jar}"
 OUT=$(mktemp -d)
 # Java's path separator: ';' on Windows (Git Bash, MSYS, Cygwin), ':' elsewhere.
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) S=';' ;; *) S=':' ;; esac
+# There Java also needs C:/… paths, not Git Bash's /c/… ones.
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) S=';'; OUT=$(cygpath -m "$OUT"); ANDROID_ALL=$(cygpath -m "$ANDROID_ALL") ;; *) S=':' ;; esac
 javac --release 11 -nowarn -Xlint:-options -d "$OUT/log" test/jvm/android/util/Log.java
 (find src -name '*.java'; find test/jvm/dev -name '*.java') > "$OUT/sources.txt"
 javac --release 11 -nowarn -Xlint:-options -cp "$ANDROID_ALL" -d "$OUT/classes" @"$OUT/sources.txt"

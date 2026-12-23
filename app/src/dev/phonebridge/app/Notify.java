@@ -47,11 +47,14 @@ public final class Notify {
      */
     public static void tapToOpen(Context c, CharSequence what, PendingIntent pi, boolean quiet) {
         channels(c);
-        Notification n = new Notification.Builder(c, quiet ? CH_RUN : CH_OPEN)
+        // Both on CH_OPEN: on a low channel Android files the quiet one in its Silent section, where a tap
+        // on the collapsed group opened Thumbwire. The quiet one stays silent through its group alert.
+        Notification n = new Notification.Builder(c, CH_OPEN)
                 .setSmallIcon(R.drawable.ic_stat_thumbwire)
                 .setContentTitle(quiet ? "Didn't open? Tap here" : "Tap to open " + what)
                 .setContentText(quiet ? "Opens " + what + "." : "Claude asked to open it, and Android needs your tap.")
-                .setGroup("phonebridge.open") // its own group: grouped with the running notice, a tap opened Thumbwire
+                .setGroup("phonebridge.open")
+                .setGroupAlertBehavior(quiet ? Notification.GROUP_ALERT_SUMMARY : Notification.GROUP_ALERT_ALL)
                 .setAutoCancel(true)
                 .setTimeoutAfter(quiet ? 60_000 : 600_000)
                 .setContentIntent(pi)
