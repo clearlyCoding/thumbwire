@@ -63,6 +63,21 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   second guard a hidden value typed twice or more in a row now shows as one placeholder per copy
   (`[code·a1][code·a1]`) instead of as the plain digits. A code inside an unrelated longer number
   is still left alone.
+- **Lite and Plus tools.** One map in the app (`Tiers`) says which tools are Lite and which need
+  Plus. Lite: `phone_status`, `notifications` (all but pulling the shade down), `media`,
+  `open_app`, `list_apps` and `phone_data` contacts. Every other tool, and any tool added later
+  and left off the map, needs Plus. Without Plus, the full app works like Lite: Claude is offered
+  only the Lite tools, with Lite descriptions and instructions, a Plus call gets a short refusal,
+  and no result carries the screen or the app in front. The relay enforces the same split. Until
+  sign-in sets the plan, a test phone gets Plus with
+  `am broadcast -n dev.phonebridge.app/.TestControlReceiver -a dev.phonebridge.PLUS --ez on true`.
+- **Thumbwire Lite build.** `FLAVOR=lite app/build.sh` builds Thumbwire Lite for Google Play
+  (package `com.thumbwire.lite`, its own app): `AndroidManifest.lite.xml` has no accessibility
+  service and none of the permissions Play restricts, and it always offers the Lite tools only.
+  It opens apps by starting them directly, since it has no accessibility service.
+- **Tests.** `app/test/jvm/run.sh` now also runs `TiersTest`, which fails if a Plus tool can reach
+  Lite: the map against `tools.json`, what Claude is offered and allowed without Plus, the Lite
+  wording, and the Lite manifest.
 
 ## 1.1.0, December 23, 2026, 02:33 (commits 5426664, f69ec65, f80ec2f and 3fc4c58)
 
