@@ -447,10 +447,10 @@ public class MainActivity extends Activity {
                 render();
             }));
         } else if (current == 3) {
-            root.addView(body("So Claude can reach your phone even when you're not using it. Tap the button, then tap Allow."));
+            root.addView(body(b.lite ? "So Claude can reach your phone even when you're not using it. Tap the button, then tap "
+                    + "\"App battery usage\" (or \"Battery\"), turn on \"Allow background usage\" and choose \"Unrestricted\"."
+                    : "So Claude can reach your phone even when you're not using it. Tap the button, then tap Allow."));
             root.addView(button("Keep it running", true, v -> keepRunning()));
-            if (b.lite) root.addView(small("Your phone opens its battery list. Choose \"All apps\", tap Thumbwire Lite, then "
-                    + "\"Don't optimize\" or \"Allow\"."));
             if (Grants.samsung()) root.addView(small("On Samsung phones, also: Settings › Battery › Background usage limits › "
                     + "Never sleeping apps › add Thumbwire."));
             root.addView(link("Skip for now", v -> {
@@ -531,7 +531,8 @@ public class MainActivity extends Activity {
      * Always allow in its connector settings. Thumbwire can't see that setting, so the user says when it's done.
      */
     void allowAllSteps() {
-        TextView intro = body("Claude is connected! One last thing, so Claude doesn't stop to ask you before every tap:");
+        TextView intro = body("Claude is connected! One last thing, so Claude doesn't stop to ask you before every "
+                + (b.lite ? "action:" : "tap:"));
         intro.setPadding(0, dp(18), 0, dp(2));
         root.addView(intro);
         root.addView(numbered(1, "Tap \"Open Claude\" below. It opens your connectors on claude.ai. Sign in if asked.", null));
@@ -609,7 +610,7 @@ public class MainActivity extends Activity {
             root.addView(button("Renew Plus", true, v -> openPlus()));
             root.addView(button("Open Claude", false, v -> openClaudeApp()));
         } else {
-            root.addView(statusTag("ON · FREE"));
+            root.addView(statusTag(b.lite ? "ON" : "ON · FREE")); // Lite has no plans
             headline("Just say it.", "You lead. Claude helps.");
             root.addView(checkList("Claude helps you:", Plan.FREE_ITEMS));
             root.addView(button("Open Claude", true, v -> openClaudeApp()));
@@ -898,9 +899,9 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Battery: the full app asks Android directly; Lite opens the list (it doesn't hold the permission to ask, for Play). */
+    /** Battery: the full app asks Android directly; Lite opens its app info page (it doesn't hold the permission to ask, for Play). */
     void keepRunning() {
-        if (b.lite) openFirst(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+        if (b.lite) openFirst(Grants.appInfo(this), new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
         else openFirst(Grants.batteryPrompt(this), new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
     }
 
@@ -961,7 +962,8 @@ public class MainActivity extends Activity {
     LinearLayout privacyCard() {
         Tools t = b.tools;
         LinearLayout c = card("◐", MUTED, "Privacy", "The phone hides these before Claude sees them, as placeholders such as [code·a1]. "
-                + "Claude can still type a hidden code into a field (it never sees it), and must ask you here before seeing one. "
+                + (b.lite ? "Claude never sees what's hidden. "
+                : "Claude can still type a hidden code into a field (it never sees it), and must ask you here before seeing one. ")
                 + "Password fields are never read.");
         String[][] opts = {{"mask_codes", "One-time codes", "1"}, {"mask_cards", "Card numbers", "1"}, {"mask_banks", "Bank account and IBAN numbers", "1"},
                 {"mask_ids", "ID numbers (SSN, SIN)", "1"}, {"mask_emails", "Email addresses", "0"}, {"mask_phones", "Phone numbers", "0"}};

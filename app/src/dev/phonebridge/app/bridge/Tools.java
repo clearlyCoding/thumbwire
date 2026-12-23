@@ -1116,7 +1116,9 @@ public final class Tools {
             dev.ensureReady(false);
             dev.startActivity(new JSONObject().put("action", "android.media.action.MEDIA_PLAY_FROM_SEARCH").put("package", pkg)
                     .put("extras", new JSONObject().put("query", q).put("android.intent.extra.focus", "vnd.android.cursor.item/*")));
-            return ok("Asked " + (pkg == null ? "the default player" : pkg) + " to play '" + q + "'.", observe(2500, "", null));
+            return ok("Asked " + (pkg == null ? "the default player" : pkg) + " to play '" + q + "'."
+                    + (dev.useCompanion() ? "" : " Android may block that while Thumbwire isn't on screen, so ask the user if it started."),
+                    observe(2500, "", null));
         }
         int code;
         switch (action) {
