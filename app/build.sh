@@ -9,8 +9,8 @@ cd "$(dirname "$0")"
 : "${ANDROID_HOME:?set ANDROID_HOME}"
 BT="$ANDROID_HOME/build-tools/${BUILD_TOOLS:-35.0.1}"
 JAR="$ANDROID_HOME/platforms/android-${PLATFORM:-35}/android.jar"
-VERSION_CODE=4
-VERSION_NAME=1.1.0
+VERSION_CODE=5
+VERSION_NAME=2.0.0
 # Signing. Official releases: KEYSTORE=/path/to/release.keystore KEYSTORE_PASS=... (never commit it).
 # Without KEYSTORE you get a local development key (unofficial builds; they can't update an official install).
 KS="${KEYSTORE:-$HOME/.thumbwire/dev.keystore}"
