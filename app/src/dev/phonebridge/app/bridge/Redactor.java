@@ -242,13 +242,15 @@ public final class Redactor {
         for (MaskVault.Entry e : vault.entries()) {
             String ph = "[" + e.id + "]";
             if (out.contains(e.value)) {
-                String r = out.replaceAll("(?<![\\p{L}\\p{N}])" + Pattern.quote(e.value) + "(?![\\p{L}\\p{N}])", Matcher.quoteReplacement(ph));
+                String r = maskRepeats(out, e.value, ph);
+                r = r.replaceAll("(?<![\\p{L}\\p{N}])" + Pattern.quote(e.value) + "(?![\\p{L}\\p{N}])", Matcher.quoteReplacement(ph));
                 if (!r.equals(out)) n++;
                 out = r;
             }
             if (e.kind.equals("code")) {
                 String d = digits(e.value);
                 if (d.length() >= 4 && !d.equals(e.value) && out.contains(d)) {
+                    out = maskRepeats(out, d, ph);
                     out = out.replaceAll("(?<!\\d)" + Pattern.quote(d) + "(?!\\d)", Matcher.quoteReplacement(ph));
                     n++;
                 }
@@ -281,11 +283,29 @@ public final class Redactor {
         return out;
     }
 
+    /**
+     * Masks a value typed twice or more in a row with nothing between ("482913482913", when a field
+     * got the same code twice), one placeholder per copy, so the doubling stays visible but the
+     * value doesn't. A value inside an unrelated longer number ("1482913") is left alone.
+     */
+    static String maskRepeats(String text, String value, String ph) {
+        if (value.isEmpty() || text.indexOf(value) == text.lastIndexOf(value)) return text;
+        Matcher m = Pattern.compile("(?<![\\p{L}\\p{N}])(?:" + Pattern.quote(value) + "){2,}(?![\\p{L}\\p{N}])").matcher(text);
+        StringBuilder b = new StringBuilder();
+        int pos = 0;
+        while (m.find()) {
+            b.append(text, pos, m.start());
+            for (int i = 0; i < m.group().length() / value.length(); i++) b.append(ph);
+            pos = m.end();
+        }
+        return pos == 0 ? text : b.append(text.substring(pos)).toString();
+    }
+
     /** Whether text holds something that would be masked (a found secret or a vault value). */
     public boolean hasSecret(String text) {
         if (text == null || text.isEmpty()) return false;
         for (MaskVault.Entry e : vault.entries())
-            if (Pattern.compile("(?<![\\p{L}\\p{N}])" + Pattern.quote(e.value) + "(?![\\p{L}\\p{N}])").matcher(text).find()) return true;
+            if (Pattern.compile("(?<![\\p{L}\\p{N}])(?:" + Pattern.quote(e.value) + ")+(?![\\p{L}\\p{N}])").matcher(text).find()) return true;
         return !find(text).isEmpty();
     }
 

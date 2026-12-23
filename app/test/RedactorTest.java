@@ -77,6 +77,11 @@ public class RedactorTest {
         check("482913".equals(v.get("[code·a1]").value), "vault lookup");
         check(v.get("code.a1") != null, "dot spelling");
         check(r.mask("order 1482913", "x", null).equals("order 1482913"), "no partial-number masking");
+        String twice = r.mask("Enter code 482913482913", "chrome", null);
+        check(twice.equals("Enter code [code·a1][code·a1]"), "code typed twice stays masked: " + twice);
+        String thrice = r.mask("482913482913482913", "chrome", null);
+        check(thrice.equals("[code·a1][code·a1][code·a1]"), "code typed three times: " + thrice);
+        check(r.hasSecret("field: 482913482913"), "hasSecret sees a doubled code");
         System.out.println("vault checks done");
     }
 
