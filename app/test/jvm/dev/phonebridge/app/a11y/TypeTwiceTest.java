@@ -115,6 +115,7 @@ public class TypeTwiceTest {
         run("field that formats phone numbers", f, "replace", "5551234567", "(555) 123-4567");
         f = new FakeField(); f.format = String::trim; run("field that trims a trailing space", f, "replace", "hello ", "hello");
         f = new FakeField(); f.delayMs = 120; run("slow field, text equal to its hint", f, "replace", "Message", "Message");
+        f = new FakeField(); f.delayMs = 150; run("slow web field, filling a 6-digit code (fill_masked)", f, "replace", "482913", "482913");
         System.out.println(failures == 0 ? "ALL PASS" : failures + " FAILED");
         System.exit(failures == 0 ? 0 : 1);
     }

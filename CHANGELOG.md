@@ -50,6 +50,11 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   Typing now waits up to about a second for the text to show, reads the field again before any
   paste and stops if the text is there, counts a paste as done when the text shows even if the
   app reports a failure, and tries again only when nothing can have been typed. (Commit 30b955e.)
+- **A code filled twice stays hidden.** The same doubling could hit `fill_masked`, which fills a
+  hidden code into a field (seen on a Chrome page: 482913482913). The fix above covers it, and as a
+  second guard a hidden value typed twice or more in a row now shows as one placeholder per copy
+  (`[code·a1][code·a1]`) instead of as the plain digits. A code inside an unrelated longer number
+  is still left alone.
 
 ## 1.1.0, December 23, 2026, 02:33 (commits 5426664, f69ec65, f80ec2f and 3fc4c58)
 
