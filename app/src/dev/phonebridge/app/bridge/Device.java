@@ -1008,15 +1008,23 @@ public final class Device {
             if (replace || !text.isEmpty()) {
                 if (!useCompanion()) throw noRoute(null);
                 IOException err = null;
-                // A field that is still appearing can refuse the text for a moment: one more try.
+                // A field that is still appearing can refuse the text for a moment: one more try, but
+                // only when nothing can have been typed. Retrying after a timeout or a paste that may
+                // have worked put the text in twice.
                 for (int attempt = 0; attempt < 2 && method == null; attempt++) {
                     if (attempt > 0) sleep(500);
                     try {
                         JSONObject r = companion.req("POST", "/type", obj("text", text, "mode", replace ? "replace" : "append"), 15000);
                         if (r.optBoolean("ok")) method = r.optString("method", "accessibility");
-                        else err = new IOException(r.optString("error", "the field refused the text"));
+                        else {
+                            String why = r.optString("error", "the field refused the text");
+                            err = new IOException(why);
+                            boolean nothingTyped = why.startsWith("no focused text field") || (replace && why.contains("refused both"));
+                            if (!nothingTyped) break;
+                        }
                     } catch (Exception e) {
                         err = io(e);
+                        break;
                     }
                 }
                 if (method == null) throw err;

@@ -542,31 +542,85 @@ class Api {
         boolean placeholder = !replace && isPlaceholder(n, existing, true);
         if (placeholder) existing = "";
         String next = replace ? text : existing + text;
-        if (n.isEditable() && n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, ThumbwireA11yService.textArgs(next))) {
-            n.refresh();
-            CharSequence after = n.getText();
-            boolean applied = after != null && after.toString().contains(text);
-            if (applied || text.isEmpty() || n.isPassword()) {
+        boolean accepted = n.isEditable() && n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, ThumbwireA11yService.textArgs(next));
+        if (accepted) {
+            if (text.isEmpty() || n.isPassword()) {
+                select(n, next.length(), next.length());
+                return new JSONObject().put("ok", true).put("method", "accessibility set-text")
+                        .put("placeholder_ignored", placeholder);
+            }
+            // Many fields (Jetpack Compose, web pages, React Native) show the new text a frame or
+            // more after set-text. Reading it back at once used to see the old text, decide set-text
+            // had failed and paste the text again next to the first copy. Wait for it to show.
+            n = settle(n, next, 1200, true);
+            if (TextMatch.shows(shown(n), next, true)) {
                 select(n, next.length(), next.length());
                 return new JSONObject().put("ok", true).put("method", "accessibility set-text")
                         .put("placeholder_ignored", placeholder);
             }
         }
         // The field ignored set-text (some web, React Native and custom fields): select, then paste.
+        // Read the field again first: what it holds now, not what it held before set-text, decides
+        // what to select, and if the text has shown up after all, pasting would add a second copy.
+        n = fresh(n);
+        String now = fieldText(n);
+        if (!text.isEmpty() && TextMatch.shows(shown(n), next, accepted)) {
+            select(n, now.length(), now.length());
+            return new JSONObject().put("ok", true).put("method", "accessibility set-text")
+                    .put("placeholder_ignored", placeholder);
+        }
         if (replace) {
-            if (!existing.isEmpty()) select(n, 0, existing.length());
+            if (!now.isEmpty()) select(n, 0, now.length());
             if (text.isEmpty()) {
                 n.performAction(AccessibilityNodeInfo.ACTION_CUT);
                 return new JSONObject().put("ok", true).put("method", "select-all + cut");
             }
-        } else if (!existing.isEmpty()) {
-            select(n, existing.length(), existing.length());
+        } else if (!now.isEmpty()) {
+            select(n, now.length(), now.length());
         }
         svc.setClipboard(text);
         Thread.sleep(150);
         boolean pasted = n.performAction(AccessibilityNodeInfo.ACTION_PASTE);
-        return new JSONObject().put("ok", pasted).put("method", "clipboard paste")
-                .put("error", pasted ? JSONObject.NULL : "the field refused both set-text and paste");
+        // Some apps paste but report failure; counting that as a failure made the bridge type again.
+        boolean shows = TextMatch.shows(shown(settle(n, next, pasted ? 600 : 400, true)), next, true);
+        boolean ok = pasted || shows;
+        return new JSONObject().put("ok", ok).put("method", "clipboard paste")
+                .put("error", ok ? JSONObject.NULL : "the field refused both set-text and paste");
+    }
+
+    /** The field's text, or "" when what it reports is only a placeholder ("Message", "Search"). */
+    private static String fieldText(AccessibilityNodeInfo n) {
+        CharSequence cs = n.getText();
+        if (cs == null || isPlaceholder(n, cs, false)) return "";
+        return cs.toString();
+    }
+
+    /**
+     * The text the field shows, for checking what was typed. Unlike fieldText, text equal to the
+     * hint counts: typing "Search" into a field whose hint is "Search" must not look like nothing.
+     */
+    private static String shown(AccessibilityNodeInfo n) {
+        CharSequence cs = n.getText();
+        return cs == null || n.isShowingHintText() ? "" : cs.toString();
+    }
+
+    /** The node re-read from the app; the focused field again if the app replaced the node. */
+    private AccessibilityNodeInfo fresh(AccessibilityNodeInfo n) {
+        if (n.refresh()) return n;
+        AccessibilityNodeInfo f = focusedInput();
+        return f != null ? f : n;
+    }
+
+    /** Re-reads the field until it shows want, for up to maxMs; returns the freshest node. */
+    private AccessibilityNodeInfo settle(AccessibilityNodeInfo n, String want, long maxMs, boolean loose) throws InterruptedException {
+        long end = System.currentTimeMillis() + maxMs;
+        long pause = 50;
+        while (true) {
+            n = fresh(n);
+            if (TextMatch.shows(shown(n), want, loose) || System.currentTimeMillis() >= end) return n;
+            Thread.sleep(pause);
+            pause = Math.min(pause * 2, 200);
+        }
     }
 
     /**

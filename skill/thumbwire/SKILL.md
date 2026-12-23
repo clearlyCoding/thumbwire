@@ -200,7 +200,9 @@ app: com.whatsapp | screen: 1080x2400 | keyboard: SHOWN, covers y 1500-2400
   field holds, placeholder text ("Message", "Search") included, so don't retype what's there. To
   add to a draft, pass `append=true`. `text=""` clears a field. `submit=true` presses Enter: only
   when Enter should search/send and the user wants that. Check the returned screen: the field
-  should show exactly the intended text. Emoji, accents and other scripts work. To enter a
+  should show exactly the intended text. If it
+  shows it twice or garbled, run `type_text` again with the full text (it replaces), rather than
+  deleting key by key. Emoji, accents and other scripts work. To enter a
   hidden value (a code, a card number) use `fill_masked` with its placeholder instead.
 - **Scroll**: `direction` is where the content goes (`down` = further down the page).
   `until_text="Privacy"` scrolls until it appears; "end reached" means it isn't there.
