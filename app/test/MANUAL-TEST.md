@@ -11,9 +11,10 @@ Tick each line; note the phone, Android version and what happened when something
 - [ ] Step 1, *Turn on Thumbwire*: *Open settings* lands on Thumbwire's entry (or the list).
       Switching it on shows Android's warning. Installed from a file on Android 13+: the switch is
       grey and the phone says "App was denied access" or "Restricted setting". Coming back shows
-      the *Grey switch* card; *Open app info › ⋮ › Allow restricted settings* works, then *Turn
-      Thumbwire on* opens the switch and it turns on. Note the exact wording on this phone. Back in
-      Thumbwire, step 2 shows by itself.
+      the *Grey switch* card with three steps: *Open Accessibility* (tap the grey Thumbwire, close
+      the warning); *Open app info › ⋮ › Allow restricted settings*; *Turn Thumbwire on* opens the
+      list and the switch turns on. Note the exact wording on this phone. Back in Thumbwire, step 2
+      shows by itself.
 - [ ] The four-step list: step 1 has a check, step 2 is blue. *Allow notifications* opens Thumbwire's
       own switch; turn it on, press Back: you're back in Thumbwire, on step 3.
 - [ ] *Keep it running* shows Android's dialog over Thumbwire; *Allow* returns to Thumbwire on step 4.
@@ -24,8 +25,10 @@ Tick each line; note the phone, Android version and what happened when something
       by itself to "Claude is connected! One last thing". Its *Open Claude* opens your connectors;
       *Thumbwire › Always allow* is where the screen says; *I've set Always allow* moves on to
       *Thumbwire is on*.
-- [ ] The grey-switch card's steps match the phone: *Open app info* opens Thumbwire's App info
-      with *Allow restricted settings* under ⋮; *Turn Thumbwire on* opens Accessibility.
+- [ ] The grey-switch card's steps match the phone, in order: *Open Accessibility* opens
+      Accessibility, where the grey Thumbwire shows the warning; only after that does *Open app
+      info* show *Allow restricted settings* under ⋮ (Samsung hides the ⋮ itself until then);
+      *Turn Thumbwire on* opens Accessibility again.
 - [ ] A phone that was connected to Claude before updating goes straight to *Thumbwire is on*
       (no *Always allow* step).
 - [ ] Developer options stay off throughout; nothing mentions Wireless debugging or pairing.

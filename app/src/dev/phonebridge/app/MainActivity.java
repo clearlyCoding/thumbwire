@@ -298,20 +298,27 @@ public class MainActivity extends Activity {
      * once in App info. That menu item only appears after the phone has shown its warning, which some phones word
      * "App was denied access" (Samsung, Android 17) and others "Restricted setting". A shortcut for each step.
      */
-    LinearLayout restrictedHelp(String retryLabel, String afterRetry, Runnable retry) {
+    LinearLayout restrictedHelp(String openLabel, String tapGrey, String retryLabel, String afterRetry, Runnable open) {
         LinearLayout c = card(null, 0, "Grey switch, or \"App was denied access\"?",
-                "Phones block apps that don't come from the Play Store until you allow them once. Some phones say "
-                        + "\"Restricted setting\". Do this once:", true);
-        c.addView(cardStep(1, "Tap \"Open app info\" below. It opens Thumbwire's App info. Tap the three dots ⋮ at the "
+                "Phones block apps that don't come from the Play Store until you allow them once. Do these three "
+                        + "steps in order:", true);
+        // Android shows "Allow restricted settings" (and on Samsung the ⋮ menu itself) only after its warning.
+        c.addView(cardStep(1, "Tap \"" + openLabel + "\" below, then " + tapGrey + " Your phone says \"App was denied "
+                + "access\" or \"Restricted setting\": tap Close or OK. This makes the three dots ⋮ appear in step 2. "
+                + "Already seen the warning? Go to step 2."));
+        c.addView(button(openLabel, false, v -> open.run()));
+        c.addView(cardStep(2, "Tap \"Open app info\" below. It opens Thumbwire's App info. Tap the three dots ⋮ at the "
                 + "top right, then tap \"Allow restricted settings\". Confirm with your PIN, pattern or fingerprint."));
         c.addView(button("Open app info", false, v -> openFirst(Grants.appInfo(this))));
-        c.addView(cardStep(2, "Press Back to come back here, then tap \"" + retryLabel + "\" below. " + afterRetry));
-        c.addView(button(retryLabel, false, v -> retry.run()));
-        TextView tip = text("No \"Allow restricted settings\" under ⋮? Tap Thumbwire's grey switch once, so your phone "
-                + "shows its warning, and tap Close. Then do step 1 again.", 14, MUTED, false);
-        tip.setPadding(0, dp(14), 0, 0);
-        c.addView(tip);
+        c.addView(cardStep(3, "Press Back to come back here, then tap \"" + retryLabel + "\" below. " + afterRetry));
+        c.addView(button(retryLabel, false, v -> open.run()));
         return c;
+    }
+
+    LinearLayout restrictedAccessibilityHelp() {
+        return restrictedHelp("Open Accessibility", "tap the greyed-out Thumbwire" + (Grants.samsung()
+                ? " (on Samsung: \"Installed apps\" first)." : "."), "Turn Thumbwire on", afterAccessibility(),
+                this::openAccessibility);
     }
 
     /** What to tap once Accessibility opens. Android 14+ won't let apps open their own switch, so it's usually the list. */
@@ -375,7 +382,7 @@ public class MainActivity extends Activity {
             root.addView(small("Your phone warns that Thumbwire can see and control the screen. That's what lets Claude help you."));
             root.addView(button("Open settings", true, v -> openAccessibility()));
             if (android.os.Build.VERSION.SDK_INT >= 33 && b.prefs.getInt("a11y_tries", 0) > 0)
-                root.addView(restrictedHelp("Turn Thumbwire on", afterAccessibility(), this::openAccessibility));
+                root.addView(restrictedAccessibilityHelp());
             root.addView(link("Settings and help", v -> openMore()));
             footer();
             return;
@@ -414,8 +421,8 @@ public class MainActivity extends Activity {
                     + "tap Allow, then come back here."));
             root.addView(button("Allow notifications", true, v -> openNotifications()));
             if (android.os.Build.VERSION.SDK_INT >= 33 && b.prefs.getInt("notif_tries", 0) > 0)
-                root.addView(restrictedHelp("Allow notifications", "It opens Thumbwire's notification access: turn the "
-                        + "switch on, then tap Allow.", this::openNotifications));
+                root.addView(restrictedHelp("Open notification access", "tap Thumbwire's grey switch.", "Allow notifications",
+                        "It opens Thumbwire's notification access: turn the switch on, then tap Allow.", this::openNotifications));
             root.addView(link("Skip for now", v -> {
                 b.prefs.edit().putBoolean("skip_notif", true).apply();
                 render();
@@ -561,7 +568,7 @@ public class MainActivity extends Activity {
             root.addView(button("Turn it on", true, v -> openAccessibility()));
             if (advancedProtection) root.addView(advancedProtectionCard());
             else if (android.os.Build.VERSION.SDK_INT >= 33)
-                root.addView(restrictedHelp("Turn Thumbwire on", afterAccessibility(), this::openAccessibility));
+                root.addView(restrictedAccessibilityHelp());
         } else if (!up) {
             root.addView(statusTag("OFFLINE"));
             headline("Waiting for the internet.", "It connects by itself.");
