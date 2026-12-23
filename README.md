@@ -109,8 +109,9 @@ passes through it (see [Security](#security)); to run your own relay, see [`rela
    Thumbwire's tools, Claude asks again: set *Always allow* once more.
 4. In a chat, turn on *Thumbwire* in the tools menu and ask *"What's on my screen?"*
 
-As soon as Claude connects, Thumbwire's screen changes to *Thumbwire is on*. Later, the link is
-under *Settings and help › Your link for Claude*.
+As soon as Claude connects, Thumbwire asks you to set *Always allow* (step 3 above) and waits
+until you tap *I've set Always allow*; then its screen changes to *Thumbwire is on*. Later, the
+link is under *Settings and help › Your link for Claude*.
 
 ### 5. Add the skill (optional)
 

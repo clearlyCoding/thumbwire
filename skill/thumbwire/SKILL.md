@@ -45,8 +45,8 @@ Nothing to do: Thumbwire connects through the relay, and the *Connect Claude* st
 1. On Thumbwire's *Connect Claude* screen: *Copy my link*, then *Open Claude*. On claude.ai (any
    browser), in the connector settings (*Customize › Connectors*; on older layouts *Settings ›
    Connectors*), choose *Add custom connector*. Name it *Thumbwire*, paste the link, and add it
-   without sign-in (leave the OAuth fields empty). Thumbwire's screen changes to *Thumbwire is on*
-   as soon as Claude connects.
+   without sign-in (leave the OAuth fields empty). As soon as Claude connects, Thumbwire asks
+   for step 2 and waits for *I've set Always allow*, then shows *Thumbwire is on*.
 2. Open the Thumbwire connector in the same settings and set its tools to *Always allow*.
    Otherwise Claude asks before every action and voice mode stops each time. Only the user can
    set this (a connector can't approve itself), and Claude asks again after an update changes

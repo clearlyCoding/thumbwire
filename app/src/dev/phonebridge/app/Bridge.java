@@ -70,7 +70,8 @@ public final class Bridge {
         InAppA11y.setNotificationHook(this::notificationsChanged);
         McpServer.onToolsListed = () -> {
             if (prefs.getLong("claude_seen", 0) <= 0) {
-                prefs.edit().putLong("claude_seen", System.currentTimeMillis()).apply();
+                // Newly connected: until its tools are set to Always allow, Claude asks before every action.
+                prefs.edit().putLong("claude_seen", System.currentTimeMillis()).putBoolean("allow_all_pending", true).apply();
                 changed();
             }
         };
@@ -91,7 +92,20 @@ public final class Bridge {
     }
 
     public void markClaudeConnected(boolean yes) {
-        prefs.edit().putLong("claude_seen", yes ? System.currentTimeMillis() : 0).apply();
+        prefs.edit().putLong("claude_seen", yes ? System.currentTimeMillis() : 0).putBoolean("allow_all_pending", yes).apply();
+        changed();
+    }
+
+    /**
+     * Claude connected during setup and the user hasn't yet confirmed setting Thumbwire's tools to Always allow
+     * (the last part of setup step 4). Phones that were connected before this step existed never see it.
+     */
+    public boolean allowAllPending() {
+        return prefs.getBoolean("allow_all_pending", false);
+    }
+
+    public void allowAllDone() {
+        prefs.edit().putBoolean("allow_all_pending", false).apply();
         changed();
     }
 

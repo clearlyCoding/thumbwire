@@ -189,6 +189,7 @@ public class MainActivity extends Activity {
         if (showMore) renderMore();
         else if (!b.setupDone()) renderWizard();
         else if (!b.claudeConnected()) renderConnect();
+        else if (b.allowAllPending()) renderSteps(4);
         else renderHome();
     }
 
@@ -422,6 +423,8 @@ public class MainActivity extends Activity {
                 b.prefs.edit().putBoolean("skip_battery", true).apply();
                 render();
             }));
+        } else if (b.claudeConnected()) {
+            allowAllSteps();
         } else {
             connectSteps();
         }
@@ -486,6 +489,23 @@ public class MainActivity extends Activity {
                     + "Install Thumbwire from thumbwire.com instead."));
         }
         root.addView(link("I've already connected Claude", v -> b.markClaudeConnected(true)));
+    }
+
+    /**
+     * Step 4, last part: Claude has connected, but asks before every action until Thumbwire's tools are set to
+     * Always allow in its connector settings. Thumbwire can't see that setting, so the user says when it's done.
+     */
+    void allowAllSteps() {
+        TextView intro = body("Claude is connected! One last thing, so Claude doesn't stop to ask you before every tap:");
+        intro.setPadding(0, dp(18), 0, dp(2));
+        root.addView(intro);
+        root.addView(numbered(1, "Tap \"Open Claude\". It opens Claude's connector settings.", null));
+        root.addView(numbered(2, "Tap Thumbwire.", null));
+        root.addView(numbered(3, "Set its tools to \"Always allow\".", null));
+        root.addView(numbered(4, "Come back here and tap \"I've set Always allow\".", null));
+        root.addView(button("Open Claude", true, v -> openClaudeConnectors()));
+        root.addView(button("I've set Always allow", false, v -> b.allowAllDone()));
+        root.addView(small("Claude asks again if a Thumbwire update changes its tools. Then set Always allow once more."));
     }
 
     void copyLink(String url) {
@@ -639,7 +659,7 @@ public class MainActivity extends Activity {
      * because rebuilding the screen while a finger is down swallows the tap.
      */
     String uiState() {
-        return showMore + "|" + b.setupDone() + "|" + b.claudeConnected() + "|" + b.prefs.getBoolean("welcomed", false)
+        return showMore + "|" + b.setupDone() + "|" + b.claudeConnected() + b.allowAllPending() + "|" + b.prefs.getBoolean("welcomed", false)
                 + "|" + b.prefs.getInt("a11y_tries", 0) + b.prefs.getInt("notif_tries", 0) + b.prefs.getBoolean("skip_notif", false)
                 + b.prefs.getBoolean("skip_battery", false) + "|" + b.isRunning() + "|" + notificationsAllowed()
                 + "|" + b.connectorUrl() + "|" + b.linkError() + "|" + b.linkUp() + "|" + b.relayHost()
