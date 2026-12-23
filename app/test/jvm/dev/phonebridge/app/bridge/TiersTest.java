@@ -32,7 +32,7 @@ public class TiersTest {
     /** The only permissions Thumbwire Lite may ask for. Adding one means deciding Google Play is fine with it. */
     static final Set<String> LITE_PERMISSIONS = new TreeSet<>(Arrays.asList(
             "android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE", "android.permission.ACCESS_WIFI_STATE",
-            "android.permission.FOREGROUND_SERVICE", "android.permission.POST_NOTIFICATIONS", "android.permission.RECEIVE_BOOT_COMPLETED",
+            "android.permission.FOREGROUND_SERVICE", "android.permission.POST_NOTIFICATIONS", "android.permission.SYSTEM_ALERT_WINDOW", "android.permission.RECEIVE_BOOT_COMPLETED",
             "android.permission.WAKE_LOCK", "android.permission.READ_CONTACTS"));
 
     static int fails = 0, passes = 0;

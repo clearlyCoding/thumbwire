@@ -624,6 +624,11 @@ public class MainActivity extends Activity {
             }
             if (!Grants.notifications(this)) root.addView(small("Claude can't read your notifications. You can turn that on "
                     + "in Settings and help."));
+            if (b.lite && !Notify.overlay(this)) {
+                root.addView(small("Android asks you to tap a notice each time Claude opens an app. To skip that, turn on "
+                        + "\"Display over other apps\" for Thumbwire Lite."));
+                root.addView(button("Let Claude open apps", false, v -> openOverlay()));
+            }
         }
         if (running) root.addView(button("Pause Thumbwire", false, v -> BridgeService.start(this, BridgeService.ACTION_STOP)));
 
@@ -899,6 +904,12 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** "Display over other apps": Android then lets Thumbwire open apps from the background without accessibility. */
+    void openOverlay() {
+        openFirst(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + getPackageName())),
+                new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
+    }
+
     /** Battery: the full app asks Android directly; Lite opens its app info page (it doesn't hold the permission to ask, for Play). */
     void keepRunning() {
         if (b.lite) openFirst(Grants.appInfo(this), new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
@@ -927,6 +938,8 @@ public class MainActivity extends Activity {
                         (Runnable) this::askContacts},
                 {Grants.battery(this), "Run in the background without Android putting Thumbwire Lite to sleep",
                         (Runnable) this::keepRunning},
+                {Notify.overlay(this), "Display over other apps: Claude opens apps for you without a \"Tap to open\" notice",
+                        (Runnable) this::openOverlay},
         } : new Object[][]{
                 {Grants.notifications(this), "Notification access: read, answer and dismiss notifications", (Runnable) () ->
                         openFirst(Grants.notificationScreen(this), new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))},
@@ -936,6 +949,9 @@ public class MainActivity extends Activity {
                 {Grants.allFiles(), "All files access: read and save files", (Runnable) () -> openFirst(Grants.allFilesScreen(this))},
                 {Grants.battery(this), "Run in the background without Android putting Thumbwire to sleep", (Runnable) () ->
                         openFirst(Grants.batteryPrompt(this), new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))},
+                // Only matters while the accessibility switch is off (Free): with it on, Thumbwire opens apps itself.
+                {Notify.overlay(this) || Grants.accessibility(this), "Display over other apps: open apps while Thumbwire's switch is off",
+                        (Runnable) this::openOverlay},
         };
         for (Object[] r : rows) {
             boolean on = (Boolean) r[0];

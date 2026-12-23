@@ -897,6 +897,15 @@ class Api {
         return svc != null ? svc : l;
     }
 
+    private static String appLabel(android.content.Context c, String pkg) {
+        try {
+            android.content.pm.PackageManager pm = c.getPackageManager();
+            return String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)));
+        } catch (Exception e) {
+            return "the notification";
+        }
+    }
+
     private static Bundle balOptions() {
         if (Build.VERSION.SDK_INT >= 34) {
             ActivityOptions opts = ActivityOptions.makeBasic();
@@ -925,8 +934,13 @@ class Api {
                 return new JSONObject().put("ok", true);
             case "open":
                 if (n.contentIntent == null) return new JSONObject().put("ok", false).put("error", "it has nothing to open");
-                n.contentIntent.send(ctx(l), 0, null, null, null, null, balOptions());
-                return new JSONObject().put("ok", true);
+                if (svc != null) {
+                    n.contentIntent.send(ctx(l), 0, null, null, null, null, balOptions());
+                    return new JSONObject().put("ok", true);
+                }
+                // No accessibility service: open it if Android allows, else a notice the user taps.
+                return new JSONObject().put("ok", true).put("opened", dev.phonebridge.app.Notify.send(ctx(l), n.contentIntent,
+                        balOptions(), appLabel(ctx(l), target.getPackageName())).name());
             case "press": {
                 int idx = b.optInt("index", -1);
                 if (n.actions == null || idx < 0 || idx >= n.actions.length)

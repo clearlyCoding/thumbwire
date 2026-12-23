@@ -23,6 +23,7 @@ import android.view.KeyEvent;
 
 import org.json.JSONArray;
 import org.json.JSONException;
+import dev.phonebridge.app.Notify;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -935,9 +936,12 @@ public final class Tools {
         Map<String, Object> r = dev.launch(pkg, plus());
         String via = String.valueOf(r.get("via"));
         Object note = r.get("route_note");
-        if (!plus()) // Lite: say only whether it opened, never which app is in front (that's the screen, a Plus tool)
-            return ok(Boolean.TRUE.equals(r.get("opened")) ? "Opened " + dev.label(pkg) + " (" + pkg + ")."
+        if (!plus()) { // Lite: say only whether it opened, never which app is in front (that's the screen, a Plus tool)
+            if (Boolean.TRUE.equals(r.get("opened"))) return ok("Opened " + dev.label(pkg) + " (" + pkg + ").");
+            Object how = r.get("direct");
+            return ok(how instanceof Notify.Opened ? Notify.said((Notify.Opened) how, dev.label(pkg) + " (" + pkg + ")")
                     : "Asked Android to open " + dev.label(pkg) + " (" + pkg + "). Thumbwire can't confirm it here, so ask the user if it came up.");
+        }
         String msg = Boolean.TRUE.equals(r.get("opened")) ? "Opened " + dev.label(pkg) + " (" + pkg + ")"
                 + (!via.equals("launch") ? ": Android didn't start it within half a second, so Thumbwire tapped its icon on the " + via + "."
                 : Boolean.TRUE.equals(r.get("tried_visible")) ? " (Android was slow to start it; Thumbwire went to the home screen to open it"
@@ -1028,6 +1032,7 @@ public final class Tools {
             // Without accessibility (Lite, or the full app with its switch off) Android may block the app from coming up,
             // and Thumbwire can't see whether it did, so it doesn't claim it.
             String opened = dev.useCompanion() ? "Opened it."
+                    : r.has("opened") ? Notify.said(Notify.Opened.valueOf(r.getString("opened")), "it")
                     : "Asked Android to open it. Android may block that while Thumbwire isn't on screen, so ask the user if it came up.";
             String done = action.equals("dismiss") ? "Dismissed it." : action.equals("open") ? opened
                     : action.equals("press") ? "Pressed \"" + r.optString("pressed") + "\"." : "Replied (through \"" + r.optString("via") + "\").";
@@ -1114,10 +1119,13 @@ public final class Tools {
                 if (!m.isEmpty()) pkg = m.get(0)[0];
             }
             dev.ensureReady(false);
-            dev.startActivity(new JSONObject().put("action", "android.media.action.MEDIA_PLAY_FROM_SEARCH").put("package", pkg)
-                    .put("extras", new JSONObject().put("query", q).put("android.intent.extra.focus", "vnd.android.cursor.item/*")));
-            return ok("Asked " + (pkg == null ? "the default player" : pkg) + " to play '" + q + "'."
-                    + (dev.useCompanion() ? "" : " Android may block that while Thumbwire isn't on screen, so ask the user if it started."),
+            Notify.Opened how = dev.startActivity(new JSONObject().put("action", "android.media.action.MEDIA_PLAY_FROM_SEARCH").put("package", pkg)
+                    .put("extras", new JSONObject().put("query", q).put("android.intent.extra.focus", "vnd.android.cursor.item/*")),
+                    "'" + q + "'");
+            String player = pkg == null ? "the default player" : dev.label(pkg);
+            if (how == Notify.Opened.NOTICE) return ok(Notify.said(how, player + " for '" + q + "'"));
+            return ok("Asked " + player + " to play '" + q + "'."
+                    + (how == Notify.Opened.OVERLAY ? " Thumbwire can't see the screen here, so ask the user if it started." : ""),
                     observe(2500, "", null));
         }
         int code;

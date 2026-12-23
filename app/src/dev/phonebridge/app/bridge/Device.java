@@ -410,13 +410,14 @@ public final class Device {
             JSONObject spec = obj("component", li.getComponent().flattenToString(), "action", Intent.ACTION_MAIN,
                     "category", Intent.CATEGORY_LAUNCHER, "flags", 0x10200000);
             if (!useCompanion() && directRoute.getAsBoolean()) {
-                // Thumbwire Lite (no accessibility service): start it directly. Thumbwire can't see
-                // which app is in front, so it can't confirm the launch or fall back to tapping the icon.
-                startDirect(spec);
+                // Thumbwire Lite (no accessibility service): start it directly, or post a tap-to-open notice.
+                // Thumbwire can't see which app is in front, so it can't confirm the launch or tap the icon.
+                dev.phonebridge.app.Notify.Opened how = startDirect(spec, label(pkg));
                 Map<String, Object> m = new HashMap<>();
                 m.put("opened", null);
                 m.put("foreground", null);
                 m.put("via", "launch");
+                m.put("direct", how);
                 m.put("tried_visible", false);
                 return m;
             }
@@ -622,14 +623,19 @@ public final class Device {
 
     /** Starts an activity from Thumbwire itself; Android allows that from the background while its accessibility service is on. */
     public void startActivity(JSONObject spec) throws IOException {
+        startActivity(spec, "it");
+    }
+
+    /** As startActivity; without accessibility it returns how it went (else null). what names it for a tap-to-open notice. */
+    public dev.phonebridge.app.Notify.Opened startActivity(JSONObject spec, String what) throws IOException {
         if (!useCompanion()) {
             if (!directRoute.getAsBoolean())
                 throw new IOException("Opening apps and screens needs Thumbwire's accessibility service. " + A11yRouter.OFF);
-            startDirect(spec);
-            return;
+            return startDirect(spec, what);
         }
         JSONObject r = companion.req("POST", "/start", spec, 15000);
         if (!r.optBoolean("ok")) throw new IOException(r.optString("error", "Android didn't start it"));
+        return null;
     }
 
     /**
@@ -642,14 +648,13 @@ public final class Device {
     /**
      * Without the accessibility service (Thumbwire Lite, or the full app with it off): Thumbwire starts
      * the activity itself. Android lets a background app do that only in some cases (Thumbwire is on
-     * screen, or holds "Display over other apps"), so this can be refused where the accessibility route
-     * isn't.
+     * screen, or holds "Display over other apps"). Otherwise it posts a notice the user taps to open it.
      */
-    void startDirect(JSONObject spec) throws IOException {
+    dev.phonebridge.app.Notify.Opened startDirect(JSONObject spec, String what) throws IOException {
         try {
             Intent i = Intents.build(spec);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            ctx.startActivity(i);
+            return dev.phonebridge.app.Notify.open(ctx, i, what);
         } catch (JSONException e) {
             throw new IOException("Bad intent: " + e.getMessage());
         } catch (android.content.ActivityNotFoundException e) {
