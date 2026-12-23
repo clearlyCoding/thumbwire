@@ -178,6 +178,8 @@ public class MainActivity extends Activity {
     private boolean big = true;
     /** The Settings and help screen is open. */
     private boolean showMore;
+    /** The See Plus screen is open (on top of home or Settings and help). */
+    private boolean showPlus;
 
     void render() {
         if (root == null) return;
@@ -186,7 +188,8 @@ public class MainActivity extends Activity {
         root.removeAllViews();
         recentBox = null;
         big = !showMore;
-        if (showMore) renderMore();
+        if (showPlus) renderPlus();
+        else if (showMore) renderMore();
         else if (!b.setupDone()) renderWizard();
         else if (!b.claudeConnected()) renderConnect();
         else if (b.allowAllPending()) renderSteps(4);
@@ -195,7 +198,10 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (showMore) {
+        if (showPlus) {
+            showPlus = false;
+            render();
+        } else if (showMore) {
             showMore = false;
             render();
         } else super.onBackPressed();
@@ -574,13 +580,28 @@ public class MainActivity extends Activity {
             headline("Waiting for the internet.", "It connects by itself.");
             String err = b.linkError();
             if (err != null) root.addView(small(err));
-        } else {
-            root.addView(statusTag("ON"));
+        } else if (Plan.state(b) == Plan.PLUS) {
+            root.addView(statusTag("ON · PLUS"));
             headline("Thumbwire is on.", "Just ask Claude.");
             TextView ex = text("Say things like \"Read my latest messages\", \"Open Maps\" or \"Turn up the volume\".", 18, Brut.DIM, false);
             ex.setPadding(0, dp(14), 0, 0);
             root.addView(ex);
             root.addView(button("Open Claude", true, v -> openClaudeApp()));
+        } else if (Plan.state(b) == Plan.ENDED) {
+            root.addView(statusTag("PLUS ENDED"));
+            headline("Plus has ended.", "You're back on Free.");
+            root.addView(body("Claude still helps with notifications, music, contacts and apps. Renew Plus to get true "
+                    + "hands-free back. Your link for Claude stays the same."));
+            root.addView(button("Renew Plus", true, v -> openPlus()));
+            root.addView(button("Open Claude", false, v -> openClaudeApp()));
+        } else {
+            root.addView(statusTag("ON · FREE"));
+            headline("Just say it.", "You lead. Claude helps.");
+            root.addView(checkList("Claude helps you:", Plan.FREE_ITEMS));
+            root.addView(button("Open Claude", true, v -> openClaudeApp()));
+            LinearLayout up2 = card(null, 0, "Want true hands-free?", "With Plus, Claude can control any app you can use by touch.");
+            up2.addView(button("See Plus", false, v -> openPlus()));
+            root.addView(up2);
             if (!Grants.notifications(this)) root.addView(small("Claude can't read your notifications. You can turn that on "
                     + "in Settings and help."));
         }
@@ -588,6 +609,87 @@ public class MainActivity extends Activity {
 
         root.addView(link("Settings and help", v -> openMore()));
         footer();
+    }
+
+    /** A short heading with a ✓ line for each item. */
+    LinearLayout checkList(String heading, String[] items) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, dp(14), 0, 0);
+        box.addView(text(heading, 18, Brut.WHITE, true));
+        for (String item : items) {
+            LinearLayout row = new LinearLayout(this);
+            row.setPadding(0, dp(8), 0, 0);
+            TextView tick = text("✓", 18, Brut.ACCENT, true);
+            tick.setMinWidth(dp(28));
+            row.addView(tick);
+            row.addView(text(item, 17, Brut.WHITE, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            box.addView(row);
+        }
+        return box;
+    }
+
+    void openPlus() {
+        showPlus = true;
+        render();
+    }
+
+    /** Buying and signing in come with Stripe and Google sign-in; until then the buttons say so. */
+    void plusNotYet() {
+        Toast.makeText(this, "Plus isn't available yet. It's coming soon.", Toast.LENGTH_LONG).show();
+    }
+
+    // ------------------------------------------------------------------ see plus
+
+    void renderPlus() {
+        TextView back = link("‹ Back", v -> {
+            showPlus = false;
+            render();
+        });
+        back.setPadding(0, 0, 0, dp(4));
+        root.addView(back);
+        root.addView(statusTag(Plan.state(b) == Plan.ENDED ? "PLUS ENDED" : "YOU'RE ON FREE"));
+        headline("True hands-free.", "You lead. Claude helps.");
+        root.addView(body("With Plus, your whole phone works by voice. Free keeps notifications, music, contacts and apps."));
+        LinearLayout c = card(null, 0, "Plus", null);
+        TextView price = text(Plan.MONTHLY + " a month", 30, Brut.WHITE, true);
+        price.setPadding(0, dp(6), 0, 0);
+        c.addView(price);
+        c.addView(text("or " + Plan.YEARLY + " a year", 15, MUTED, false));
+        c.addView(checkList("Everything in Free, and Claude helps you:", Plan.PLUS_ITEMS));
+        root.addView(c);
+        root.addView(numbered(1, "One phone per account. Sign in on a new phone and Plus moves there. The old phone is signed out.", null));
+        root.addView(numbered(2, "Claude is yours. Plus pays for Thumbwire, not for Claude. You use your own Claude plan.", null));
+        root.addView(button(Plan.state(b) == Plan.ENDED ? "Renew Plus" : "Get Plus", true, v -> plusNotYet()));
+        root.addView(button("I already have Plus", false, v -> plusNotYet()));
+        root.addView(small("Not now? Claude keeps helping with notifications, music, contacts and apps on Free."));
+        footer();
+    }
+
+    /** The plan card at the top of Settings and help. */
+    LinearLayout planCard() {
+        int st = Plan.state(b);
+        if (st == Plan.PLUS) {
+            LinearLayout c = card("★", ACCENT, "Your plan", null);
+            LinearLayout row = new LinearLayout(this);
+            row.setPadding(0, dp(10), 0, 0);
+            row.addView(Brut.tag(this, "PLUS"));
+            c.addView(row);
+            TextView t = text((Plan.yearly(b) ? Plan.YEARLY + " a year" : Plan.MONTHLY + " a month")
+                    + ". Claude can help you on this phone.", 15, INK, false);
+            t.setPadding(0, dp(10), 0, 0);
+            c.addView(t);
+            TextView note = text("Plus works on one phone at a time. Signing in on another phone moves it there.", 15, MUTED, false);
+            note.setPadding(0, dp(6), 0, 0);
+            c.addView(note);
+            c.addView(button("Manage plan", false, v -> plusNotYet()));
+            return c;
+        }
+        LinearLayout c = card("★", ACCENT, "Your plan", st == Plan.ENDED
+                ? "Plus has ended, so you're on Free. Claude still helps with notifications, music, contacts and apps."
+                : "Free. Claude helps with notifications, music, contacts and apps. Plus adds true hands-free.");
+        c.addView(button(st == Plan.ENDED ? "Renew Plus" : "See Plus", false, v -> openPlus()));
+        return c;
     }
 
     /** The small state label above the home headline. */
@@ -615,6 +717,7 @@ public class MainActivity extends Activity {
         back.setPadding(0, 0, 0, dp(4));
         root.addView(back);
         headline("Settings", "and help.");
+        root.addView(planCard());
         String url = b.connectorUrl();
         LinearLayout lc = card("→", ACCENT, "Your link for Claude", url == null ? "The link appears here once Thumbwire is connected."
                 : "Add it in Claude: Connectors › Add › Custom › Web, name Thumbwire, paste the link, \"No sign in\". Then "
@@ -681,7 +784,7 @@ public class MainActivity extends Activity {
      * because rebuilding the screen while a finger is down swallows the tap.
      */
     String uiState() {
-        return showMore + "|" + b.setupDone() + "|" + b.claudeConnected() + b.allowAllPending() + "|" + b.prefs.getBoolean("welcomed", false)
+        return showMore + "|" + showPlus + Plan.state(b) + Plan.yearly(b) + "|" + b.setupDone() + "|" + b.claudeConnected() + b.allowAllPending() + "|" + b.prefs.getBoolean("welcomed", false)
                 + "|" + b.prefs.getInt("a11y_tries", 0) + b.prefs.getInt("notif_tries", 0) + b.prefs.getBoolean("skip_notif", false)
                 + b.prefs.getBoolean("skip_battery", false) + "|" + b.isRunning() + "|" + notificationsAllowed()
                 + "|" + b.connectorUrl() + "|" + b.linkError() + "|" + b.linkUp() + "|" + b.relayHost()

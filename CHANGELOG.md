@@ -41,6 +41,13 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
 
 ## Thumbwire 2 (in progress on the `v2` branch, not released yet)
 
+- **Free and Plus on screen.** The home screen shows which plan the phone is on. On Free it lists
+  what Claude helps with (notifications with a Reply button, music, contacts, opening apps, battery,
+  Wi-Fi and volume) and offers *See Plus*, a screen with the price ($4.99 a month or $39.99 a year),
+  what Plus adds and the one-phone rule. *Plus has ended* sends people back to Free with *Renew
+  Plus*. Settings and help starts with a *Your plan* card. Buying and signing in aren't wired up
+  yet, so those buttons say Plus is coming soon, and every phone shows Free until the relay reports
+  the plan (`plan_state` in prefs: 0 Free, 1 Plus, 2 ended).
 - **Typed text no longer lands twice.** When Claude typed into a field, the text sometimes
   appeared twice ("hellohello") with Android's "pasted from your clipboard" notice, and Claude
   had to clear the field and type again. Thumbwire set the field's text, then checked it at once;
