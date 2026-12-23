@@ -17,6 +17,8 @@ import android.content.Intent;
  *   am broadcast -n dev.phonebridge.app/.TestControlReceiver -a dev.phonebridge.PLUS --ez on true
  *       (offer Claude the Plus tools; false: the Lite tools only, as without Plus. Until sign-in sets the
  *       account's plan, this is how a test phone gets Plus. The Lite build ignores it.)
+ *   am broadcast -n dev.phonebridge.app/.TestControlReceiver -a dev.phonebridge.PLUS --ei state 2 --ez yearly true
+ *       (any plan state, as the screens show it: 0 Free, 1 Plus, 2 Plus ended)
  */
 public class TestControlReceiver extends BroadcastReceiver {
     @Override
@@ -44,7 +46,8 @@ public class TestControlReceiver extends BroadcastReceiver {
                     break;
                 }
                 case "dev.phonebridge.PLUS":
-                    b.tools.plan.setPlus(intent.getBooleanExtra("on", false));
+                    if (intent.hasExtra("state")) b.tools.plan.set(intent.getIntExtra("state", 0), intent.getBooleanExtra("yearly", false));
+                    else b.tools.plan.setPlus(intent.getBooleanExtra("on", false));
                     setResultData("plan=" + b.tools.plan.name());
                     break;
                 case "dev.phonebridge.STATUS":

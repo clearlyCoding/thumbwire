@@ -40,6 +40,8 @@ public final class Bridge {
     public final Notifs notifs;
     public final Audit audit;
     public final Tools tools;
+    /** Thumbwire Lite, the Google Play build: no accessibility, Lite tools only. */
+    public final boolean lite;
     private McpServer server;
     private RelayClient relay;
     private android.net.ConnectivityManager.NetworkCallback netCallback;
@@ -58,6 +60,7 @@ public final class Bridge {
     private Bridge(Context ctx) throws Exception {
         this.ctx = ctx;
         this.prefs = ctx.getSharedPreferences("bridge", Context.MODE_PRIVATE);
+        this.lite = Plan.liteBuild(ctx);
         if (!prefs.contains("token")) prefs.edit().putString("token", randomHex(24)).putString("ctoken", randomHex(24)).apply();
         forgetWirelessDebugging();
         forgetCloudflare();
@@ -180,8 +183,9 @@ public final class Bridge {
     }
 
     public String token() { return prefs.getString("token", ""); }
-    public int port() { return prefs.getInt("port", 8765); }
-    public int companionPort() { return prefs.getInt("cport", 8766); }
+    /** Lite has ports of its own, so Lite and the full app can run on one phone without taking each other's. */
+    public int port() { return prefs.getInt("port", lite ? 8775 : 8765); }
+    public int companionPort() { return prefs.getInt("cport", lite ? 8776 : 8766); }
 
     public void rotateToken() {
         prefs.edit().putString("token", randomHex(24)).putLong("claude_seen", 0).apply();

@@ -188,6 +188,7 @@ public class MainActivity extends Activity {
         root.removeAllViews();
         recentBox = null;
         big = !showMore;
+        if (b.lite) showPlus = false; // Lite has no plans to show
         if (showPlus) renderPlus();
         else if (showMore) renderMore();
         else if (!b.setupDone()) renderWizard();
@@ -264,7 +265,7 @@ public class MainActivity extends Activity {
         logo.setImageResource(R.drawable.logo_tile);
         logo.setContentDescription("Thumbwire logo");
         row.addView(logo, new LinearLayout.LayoutParams(dp(56), dp(56)));
-        TextView name = text("Thumbwire", 26, Brut.WHITE, true);
+        TextView name = text(b.lite ? "Thumbwire Lite" : "Thumbwire", 26, Brut.WHITE, true);
         name.setPadding(dp(14), 0, 0, 0);
         name.setLetterSpacing(-0.01f);
         row.addView(name);
@@ -348,14 +349,15 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ first-time setup
 
     void renderWizard() {
-        boolean a11y = Grants.accessibility(this);
+        boolean a11y = b.lite || Grants.accessibility(this); // Lite has no accessibility switch to turn on
         if (!b.prefs.getBoolean("welcomed", false)) {
             root.addView(brand());
             headline("You lead.", "Claude helps.");
             TextView bold = text("Don't tap. Just say it.", 22, Brut.WHITE, true);
             bold.setPadding(0, dp(22), 0, 0);
             root.addView(bold);
-            TextView dim = text("You ask, Claude does the tapping.", 18, Brut.DIM, false);
+            TextView dim = text(b.lite ? "You ask, Claude handles your notifications, music, contacts and apps."
+                    : "You ask, Claude does the tapping.", 18, Brut.DIM, false);
             dim.setPadding(0, dp(6), 0, 0);
             root.addView(dim);
             root.addView(tagRow("You stay in charge", "Free, MIT", "Android 11+"));
@@ -410,7 +412,8 @@ public class MainActivity extends Activity {
 
     /** The four steps, the current one solid blue, with its action under the list. */
     void renderSteps(int current) {
-        headline("Four steps.", "All on the phone.");
+        // Lite has no step 1 (it has no accessibility switch), so it shows steps 2 to 4 as three steps.
+        headline(b.lite ? "Three steps." : "Four steps.", "All on the phone.");
         boolean notif = Grants.notifications(this), batt = Grants.battery(this);
         String[] names = {"Turn on Thumbwire", "Allow notifications", "Keep Thumbwire running", "Connect Claude"};
         boolean[] done = {Grants.accessibility(this), notif, batt, false};
@@ -418,14 +421,24 @@ public class MainActivity extends Activity {
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         list.setPadding(0, dp(14), 0, 0);
-        for (int i = 0; i < 4; i++) list.addView(stepRow(i + 1, names[i], done[i] && i + 1 != current, i + 1 == current, skipped[i] && i + 1 != current));
+        int first = b.lite ? 1 : 0;
+        for (int i = first; i < 4; i++)
+            list.addView(stepRow(i + 1 - first, names[i], done[i] && i + 1 != current, i + 1 == current, skipped[i] && i + 1 != current));
         list.setPadding(0, dp(14), 0, dp(14));
         root.addView(list);
 
         if (current == 2) {
-            root.addView(body("So Claude can read and answer your messages when you ask. Tap the button, turn Thumbwire on, "
-                    + "tap Allow, then come back here."));
-            root.addView(button("Allow notifications", true, v -> openNotifications()));
+            if (b.lite) {
+                // Google Play: say plainly what is shared, with whom and when, before asking for access.
+                root.addView(body("Thumbwire Lite reads your notifications so Claude can read and answer them for you. "
+                        + "A notification is sent to Claude, through Thumbwire's relay, only when you ask Claude about it. "
+                        + "One-time codes and card numbers are hidden first."));
+                root.addView(body("Tap the button, turn Thumbwire Lite on, tap Allow, then come back here."));
+            } else {
+                root.addView(body("So Claude can read and answer your messages when you ask. Tap the button, turn Thumbwire on, "
+                        + "tap Allow, then come back here."));
+            }
+            root.addView(button(b.lite ? "Agree and allow notifications" : "Allow notifications", true, v -> openNotifications()));
             if (android.os.Build.VERSION.SDK_INT >= 33 && b.prefs.getInt("notif_tries", 0) > 0)
                 root.addView(restrictedHelp("Open notification access", "tap Thumbwire's grey switch.", "Allow notifications",
                         "It opens Thumbwire's notification access: turn the switch on, then tap Allow.", this::openNotifications));
@@ -435,8 +448,9 @@ public class MainActivity extends Activity {
             }));
         } else if (current == 3) {
             root.addView(body("So Claude can reach your phone even when you're not using it. Tap the button, then tap Allow."));
-            root.addView(button("Keep it running", true, v -> openFirst(Grants.batteryPrompt(this),
-                    new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))));
+            root.addView(button("Keep it running", true, v -> keepRunning()));
+            if (b.lite) root.addView(small("Your phone opens its battery list. Choose \"All apps\", tap Thumbwire Lite, then "
+                    + "\"Don't optimize\" or \"Allow\"."));
             if (Grants.samsung()) root.addView(small("On Samsung phones, also: Settings › Battery › Background usage limits › "
                     + "Never sleeping apps › add Thumbwire."));
             root.addView(link("Skip for now", v -> {
@@ -560,7 +574,7 @@ public class MainActivity extends Activity {
 
     void renderHome() {
         boolean running = b.isRunning();
-        boolean a11y = b.a11y.availableNow(); // never a network call on the main thread
+        boolean a11y = b.lite || b.a11y.availableNow(); // never a network call on the main thread; Lite has no switch
         boolean up = b.linkUp();
         root.addView(brand());
         if (!running) {
@@ -599,9 +613,14 @@ public class MainActivity extends Activity {
             headline("Just say it.", "You lead. Claude helps.");
             root.addView(checkList("Claude helps you:", Plan.FREE_ITEMS));
             root.addView(button("Open Claude", true, v -> openClaudeApp()));
-            LinearLayout up2 = card(null, 0, "Want true hands-free?", "With Plus, Claude can control any app you can use by touch.");
-            up2.addView(button("See Plus", false, v -> openPlus()));
-            root.addView(up2);
+            if (b.lite) {
+                // Plain text only: no link, no plan, no price (Google Play).
+                root.addView(small("Tapping and typing need the full version of Thumbwire (see thumbwire.com)."));
+            } else {
+                LinearLayout up2 = card(null, 0, "Want true hands-free?", "With Plus, Claude can control any app you can use by touch.");
+                up2.addView(button("See Plus", false, v -> openPlus()));
+                root.addView(up2);
+            }
             if (!Grants.notifications(this)) root.addView(small("Claude can't read your notifications. You can turn that on "
                     + "in Settings and help."));
         }
@@ -717,7 +736,7 @@ public class MainActivity extends Activity {
         back.setPadding(0, 0, 0, dp(4));
         root.addView(back);
         headline("Settings", "and help.");
-        root.addView(planCard());
+        if (!b.lite) root.addView(planCard());
         String url = b.connectorUrl();
         LinearLayout lc = card("→", ACCENT, "Your link for Claude", url == null ? "The link appears here once Thumbwire is connected."
                 : "Add it in Claude: Connectors › Add › Custom › Web, name Thumbwire, paste the link, \"No sign in\". Then "
@@ -739,7 +758,7 @@ public class MainActivity extends Activity {
                     render();
                 }).setNegativeButton("Cancel", null).show()));
         root.addView(lc);
-        if (advancedProtection) root.addView(advancedProtectionCard());
+        if (advancedProtection && !b.lite) root.addView(advancedProtectionCard()); // it only blocks accessibility
         root.addView(permissionsCard());
         root.addView(privacyCard());
 
@@ -768,8 +787,8 @@ public class MainActivity extends Activity {
         root.addView(a);
 
         LinearLayout h = card("?", MUTED, "Help", "If something isn't working, copy the logs and send them to whoever helps you "
-                + "(your link's secret is removed). To stop Thumbwire completely, pause it, or switch it off in your phone's "
-                + "Accessibility settings.");
+                + "(your link's secret is removed). " + (b.lite ? "To stop Thumbwire Lite completely, pause it."
+                : "To stop Thumbwire completely, pause it, or switch it off in your phone's Accessibility settings."));
         h.addView(button("Copy logs", false, v -> copyLogs()));
         h.addView(button("Open-source licences", false, v -> showLicences()));
         root.addView(h);
@@ -879,12 +898,35 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Battery: the full app asks Android directly; Lite opens the list (it doesn't hold the permission to ask, for Play). */
+    void keepRunning() {
+        if (b.lite) openFirst(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+        else openFirst(Grants.batteryPrompt(this), new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+    }
+
+    /** Lite: say what contacts are used for and get a yes before Android's own prompt (Google Play). */
+    void askContacts() {
+        new android.app.AlertDialog.Builder(this).setTitle("Let Claude look up your contacts?")
+                .setMessage("When you ask, Thumbwire Lite looks up a contact's name, number or email and sends it to Claude through "
+                        + "Thumbwire's relay. Nothing is sent unless you ask.")
+                .setPositiveButton("Agree", (d, w) -> requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, 2))
+                .setNegativeButton("Not now", null).show();
+    }
+
     /** Optional grants for the tools. */
     LinearLayout permissionsCard() {
         LinearLayout c = card("+", MUTED, "Optional permissions", "Each one lets Claude do a little more. Allow only what you want.");
         boolean data = true;
         for (String perm : DATA_PERMS) data &= Grants.granted(this, perm);
-        Object[][] rows = {
+        Object[][] rows = b.lite ? new Object[][]{
+                // Lite: only what its manifest has, each with what is shared and when (Google Play).
+                {Grants.notifications(this), "Notification access: Claude reads and answers notifications when you ask",
+                        (Runnable) this::openNotifications},
+                {Grants.granted(this, Manifest.permission.READ_CONTACTS), "Contacts: Claude looks up a name or number when you ask",
+                        (Runnable) this::askContacts},
+                {Grants.battery(this), "Run in the background without Android putting Thumbwire Lite to sleep",
+                        (Runnable) this::keepRunning},
+        } : new Object[][]{
                 {Grants.notifications(this), "Notification access: read, answer and dismiss notifications", (Runnable) () ->
                         openFirst(Grants.notificationScreen(this), new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))},
                 {data, "Contacts, call log, text messages and calendar", (Runnable) () -> requestPermissions(DATA_PERMS, 2)},

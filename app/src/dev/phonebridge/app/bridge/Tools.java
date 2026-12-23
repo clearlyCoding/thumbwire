@@ -1025,7 +1025,11 @@ public final class Tools {
             JSONObject r = dev.companion.notif("POST", "/notification", new JSONObject().put("key", key).put("action", action)
                     .put("index", a.isNull("index") ? JSONObject.NULL : a.getInt("index")).put("text", str(a, "text")), 15000);
             if (!r.optBoolean("ok")) return fail("Could not " + action + " the notification: " + r.optString("error"));
-            String done = action.equals("dismiss") ? "Dismissed it." : action.equals("open") ? "Opened it."
+            // Without accessibility (Lite, or the full app with its switch off) Android may block the app from coming up,
+            // and Thumbwire can't see whether it did, so it doesn't claim it.
+            String opened = dev.useCompanion() ? "Opened it."
+                    : "Asked Android to open it. Android may block that while Thumbwire isn't on screen, so ask the user if it came up.";
+            String done = action.equals("dismiss") ? "Dismissed it." : action.equals("open") ? opened
                     : action.equals("press") ? "Pressed \"" + r.optString("pressed") + "\"." : "Replied (through \"" + r.optString("via") + "\").";
             return ok(action.equals("dismiss") ? done : observe(800, done, null));
         }

@@ -118,6 +118,14 @@ public class TiersTest {
         check(!f.plus(), "the full app starts without Plus");
         f.setPlus(true);
         check(f.plus(), "the full app offers Plus tools once Plus is on");
+        // One plan store for the tools and the screens: what the screens show is what Claude gets.
+        check(f.state() == Plan.PLUS && f.name().equals("plus"), "the screens see Plus when the tools have it");
+        f.set(Plan.ENDED, true);
+        check(!f.plus() && f.state() == Plan.ENDED && f.yearly() && f.name().equals("ended"), "Plus ended: back to the Lite tools, screens say ended");
+        f.set(Plan.FREE, false);
+        check(!f.plus() && f.state() == Plan.FREE, "Free: Lite tools, screens say Free");
+        p.set(Plan.PLUS, true);
+        check(!p.plus() && p.state() == Plan.FREE, "the Lite build stays Free whatever is set");
 
         // 7. The Lite manifest: no accessibility service, only allowed permissions, marked lite.
         Document lm = xml("AndroidManifest.lite.xml"), fm = xml("AndroidManifest.xml");
@@ -133,6 +141,8 @@ public class TiersTest {
         check(metaData(fm, Plan.FLAVOR_KEY) == null, "the full app isn't marked lite");
         check(attrs(lm, "category", "android:name").contains("android.intent.category.LAUNCHER")
                 && lm.getElementsByTagName("queries").getLength() == 1, "Lite finds launchable apps through <queries>");
+        check("Thumbwire Lite".equals(lm.getElementsByTagName("application").item(0).getAttributes().getNamedItem("android:label").getNodeValue()),
+                "Lite is named Thumbwire Lite on the phone, so it can't be mistaken for the full app");
         for (String tag : new String[]{"activity", "service", "receiver"})
             check(attrs(fm, tag, "android:name").containsAll(attrs(lm, tag, "android:name")), "every Lite " + tag + " exists in the full app");
 
