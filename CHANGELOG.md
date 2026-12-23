@@ -39,10 +39,10 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   The server itself is hardened, with automatic security updates, a firewall and a locked-down
   service. Abuse reports go to the contact on the relay's home page.
 
-## 1.1.0, December 22, 2026, 23:56 (commits 5426664 and f69ec65)
+## 1.1.0, December 23, 2026, 00:36 (commits 5426664, f69ec65 and f80ec2f)
 
 The last version of Thumbwire 1: the production-ready app, with every tool available to everyone.
-It is beta10 with two changes:
+It is beta10 with three changes:
 
 - **Shortcuts past Android's block on apps from outside the Play Store.** On Android 13 and newer,
   a Thumbwire installed from a file starts with its switches greyed out, and the phone says "App
@@ -55,6 +55,12 @@ It is beta10 with two changes:
   allow* vanished before you could act on it. Now step 4 changes to "Claude is connected! One last
   thing": *Open Claude*, tap Thumbwire, set its tools to *Always allow*, then tap *I've set Always
   allow*. Phones already connected to Claude before updating skip it.
+- **Tap-by-tap setup instructions.** Each button in these steps goes straight to its screen
+  (Thumbwire's App info, Accessibility, Thumbwire's notification access, Claude's connectors), and
+  the steps say exactly what to tap there. *Connect Claude* follows Claude's current screens: *Add
+  › Custom › Web*, the name and link, *Continue*, and *No sign in* under *Authentication*. For
+  *Always allow*, *Open Claude* goes to your connectors, where you tap Thumbwire and choose *Always
+  allow* (not *Always ask*).
 
 ## 1.1.0 beta10, December 22, 2026, 22:12 (commit cb0ea85)
 
@@ -205,7 +211,7 @@ No new app build.
 - f03194c's own date (00:40) is earlier than the GitHub commit it sits on (03:29). It was written
   before the repository existed and placed on top of GitHub's first commit when pushed.
 - beta5 was committed at 16:41 and built at 17:12, after an emulator check; same code.
-- beta8, beta9 and beta10 were built within minutes of their commits. 1.1.0 was built at 23:56,
-  then tested on an Android 17 emulator; its second commit followed after midnight; same code.
+- beta8, beta9 and beta10 were built within minutes of their commits. 1.1.0 was built at 00:36
+  on December 23 and checked on an Android 17 emulator before its last commit; same code.
 - Versions before the GitHub launch (the "Phone Bridge" prototypes) were never in this repository
   and are not covered.
