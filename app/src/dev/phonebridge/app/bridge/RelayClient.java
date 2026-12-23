@@ -35,6 +35,31 @@ public final class RelayClient {
         byte[] publicKey() throws Exception;
 
         byte[] sign(byte[] data) throws Exception;
+
+        /** The key's Android attestation chain (DER, leaf first), or none: the relay checks it at every connect. */
+        default byte[][] chain() throws Exception { return new byte[0][]; }
+    }
+
+    /** Linking this phone to a Thumbwire account (the relay's accounts.go). Called on the relay's thread. */
+    public interface AccountListener {
+        /** The page where the person signs in with Google and confirms. */
+        void onLinkUrl(String url);
+
+        /** The person confirmed on the web: ask them on the phone whether to link to this (masked) account. */
+        void onLinkConfirm(String code, String account);
+
+        /**
+         * Linked: account is the masked email, and base and token are the account's connector link,
+         * which this phone takes over (one phone per account; the newest wins). Unlinked: account is
+         * null, base is the phone's own address, moved says that address now belongs to the account's
+         * newer phone, and message says why, if the relay gave a reason.
+         */
+        void onAccount(String account, String base, String token, boolean moved, String message);
+
+        /** At each connect: the account link if this phone is linked (token empty otherwise), and moved as above. */
+        void onWelcome(String account, String base, String token, boolean moved);
+
+        void onLinkError(String message);
     }
 
     public interface Listener {
@@ -59,6 +84,13 @@ public final class RelayClient {
     public volatile String lastError;
     public volatile String base;
     public volatile boolean connected;
+    /** What the relay made of this phone's key at the last connect: verified, unverified or modified. */
+    public volatile String trust;
+    /** The account this phone is linked to (masked email), or "" if none. */
+    public volatile String account = "";
+    /** This phone's own address now belongs to its account's newer phone: it has no link of its own. */
+    public volatile boolean moved;
+    public volatile AccountListener accountListener;
 
     public RelayClient(String relay, Signer signer, int localPort, String appVersion, Listener listener) {
         this.uri = relayUri(relay);
@@ -160,14 +192,31 @@ public final class RelayClient {
         if (!"challenge".equals(ch.optString("t"))) throw new IOException("unexpected answer from the relay");
         String nonce = ch.getString("nonce");
         byte[] sig = signer.sign((SIGN_PREFIX + WebSocket.hostHeader(uri) + "\n" + nonce).getBytes(StandardCharsets.UTF_8));
-        w.sendText(new JSONObject().put("t", "hello").put("key", Base64.getEncoder().encodeToString(signer.publicKey()))
-                .put("sig", Base64.getEncoder().encodeToString(sig)).put("app", appVersion).toString());
+        JSONObject hello = new JSONObject().put("t", "hello").put("key", Base64.getEncoder().encodeToString(signer.publicKey()))
+                .put("sig", Base64.getEncoder().encodeToString(sig)).put("app", appVersion);
+        byte[][] chain = signer.chain();
+        if (chain != null && chain.length > 0) {
+            org.json.JSONArray a = new org.json.JSONArray();
+            for (byte[] c : chain) a.put(Base64.getEncoder().encodeToString(c));
+            hello.put("chain", a);
+        }
+        w.sendText(hello.toString());
         JSONObject welcome = new JSONObject(need(w.readText()));
         if ("error".equals(welcome.optString("t"))) throw new Refused(welcome.optString("msg", "the relay refused this phone"));
         if (!"welcome".equals(welcome.optString("t"))) throw new IOException("unexpected answer from the relay");
         base = welcome.getString("base");
+        trust = welcome.optString("trust", "");
+        account = welcome.optString("account", "");
+        moved = welcome.optBoolean("moved", false);
         connected = true;
         lastError = null;
+        AccountListener al = accountListener;
+        if (al != null) {
+            try {
+                al.onWelcome(account, base, welcome.optString("token", ""), moved);
+            } catch (Exception ignored) {
+            }
+        }
         notifyState();
         // The relay pings every 25 seconds; three missed pings mean the connection is gone.
         w.setReadTimeout(80000);
@@ -178,7 +227,51 @@ public final class RelayClient {
             String t = m.optString("t");
             if (t.equals("req")) pool.execute(() -> answer(w, m));
             else if (t.equals("error")) throw new Refused(m.optString("msg", "the relay dropped this phone"));
+            else if (t.startsWith("link") || t.equals("unlinked")) accountMessage(m);
         }
+    }
+
+    private void accountMessage(JSONObject m) {
+        AccountListener l = accountListener;
+        String t = m.optString("t");
+        if (t.equals("linked") || t.equals("unlinked")) {
+            account = t.equals("linked") ? m.optString("account", "") : "";
+            moved = m.optBoolean("moved", false);
+            if (!m.optString("base").isEmpty()) base = m.optString("base");
+        }
+        if (l == null) return;
+        try {
+            switch (t) {
+                case "link_url": l.onLinkUrl(m.optString("url")); break;
+                case "link_confirm": l.onLinkConfirm(m.optString("code"), m.optString("account")); break;
+                case "linked": l.onAccount(account, base, m.optString("token", ""), false, null); break;
+                case "unlinked": l.onAccount(null, base, "", moved, m.optString("msg", "")); break;
+                case "link_error": l.onLinkError(m.optString("msg", "Something went wrong.")); break;
+                default: break;
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Ask the relay for a sign-in page for linking this phone (answered with onLinkUrl). */
+    public void startLink() throws Exception { sendAccount(new JSONObject().put("t", "link_start")); }
+
+    /**
+     * The person's answer on the phone to onLinkConfirm. token is this phone's link secret: if the
+     * account has no link yet, this phone's link becomes the account's.
+     */
+    public void answerLink(String code, boolean yes, String token) throws Exception {
+        JSONObject m = new JSONObject().put("t", yes ? "link_ok" : "link_no").put("code", code);
+        if (yes) m.put("token", token);
+        sendAccount(m);
+    }
+
+    public void unlink() throws Exception { sendAccount(new JSONObject().put("t", "unlink")); }
+
+    private void sendAccount(JSONObject m) throws IOException {
+        WebSocket w = ws;
+        if (w == null || !connected) throw new IOException("Thumbwire isn't connected to the relay right now. Try again in a moment.");
+        w.sendText(m.toString());
     }
 
     private static String need(String s) throws IOException {

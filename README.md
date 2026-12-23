@@ -240,6 +240,9 @@ app/build.sh  # the app, as app/build/thumbwire.apk
 - The relay (`relay/`) is a small Go program: `go test ./...` there, and `app/test/relay-e2e.sh`
   runs the app's relay client against a real relay on one computer. `relay/README.md` explains how
   to run one; a build uses the relay named in `app/assets/relay.json`.
+- `app/test/AccountClientTest.java` checks the app's side of Thumbwire 2's sign-in (attestation
+  chain, Sign in with Google, one phone per account) against a scripted stand-in for the hosted
+  relay. `app/test/check-all.sh` runs every automated check and the APK build in one go.
 - The masking rules are plain Java with a corpus test you can run on a computer:
   `javac -d /tmp/rt app/src/dev/phonebridge/app/bridge/{MaskVault,Redactor}.java app/test/RedactorTest.java && java -cp /tmp/rt RedactorTest app/test/redaction_corpus.json`
 - 1.0's separate helper app (`dev.phonebridge.companion`) is gone from 1.1; its source is in the

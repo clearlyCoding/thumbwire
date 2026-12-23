@@ -150,13 +150,21 @@ public final class Tools {
 
     /** The app returnFromClaude brought back during the current call, so the reply can say so. */
     private final ThreadLocal<String> broughtBack = new ThreadLocal<>();
+    /** The tool being run right now (null between calls): tells questions meant for the person that a tap came from Claude. */
+    public static volatile String inCall;
 
     public JSONObject call(String name, JSONObject args) {
         long started = System.currentTimeMillis();
         String[] status = {"ok"};
         broughtBack.remove();
         dev.takeTouchNote();
-        JSONObject r = run(name, args, status);
+        inCall = name;
+        JSONObject r;
+        try {
+            r = run(name, args, status);
+        } finally {
+            inCall = null;
+        }
         String touch = dev.takeTouchNote();
         if (touch != null) prepend(r, touch);
         String back = broughtBack.get();

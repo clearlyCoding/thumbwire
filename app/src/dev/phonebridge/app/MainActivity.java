@@ -189,6 +189,7 @@ public class MainActivity extends Activity {
         recentBox = null;
         big = !showMore;
         if (b.lite) showPlus = false; // Lite has no plans to show
+        if (!b.lite) accountPrompts(); // sign-in is for the full app's Plus
         if (showPlus) renderPlus();
         else if (showMore) renderMore();
         else if (!b.setupDone()) renderWizard();
@@ -502,8 +503,22 @@ public class MainActivity extends Activity {
                 root.addView(body("Getting your link ready…"));
                 String err = b.linkError();
                 if (err != null) root.addView(small("Still trying: " + err + "\nCheck that your phone is online. Thumbwire keeps trying."));
+            } else if (b.linkMoved()) {
+                // Signed out: the account's link now reaches its newer phone.
+                LinearLayout c = card("⚠", WARN, "This phone was signed out",
+                        "Your Thumbwire account moved to a newer phone, and Claude's Thumbwire connector now reaches that "
+                                + "phone. To use Claude with this phone again, sign in here: the connector moves back to this "
+                                + "phone, with nothing to change in Claude.");
+                c.addView(button("Sign in with Google", true, v -> {
+                    b.accountMessage = "Opening the sign-in page…";
+                    b.startAccountLink();
+                    render();
+                }));
+                if (b.accountMessage != null) c.addView(small(b.accountMessage));
+                root.addView(c);
             } else {
-                TextView intro = body("Now tell Claude about your phone:");
+                if (b.linkChanged()) root.addView(linkChangedCard(url));
+                TextView intro = body(b.linkChanged() ? "Then give Claude the new link:" : "Now tell Claude about your phone:");
                 intro.setPadding(0, dp(18), 0, dp(2));
                 root.addView(intro);
                 root.addView(numbered(1, "Tap \"Copy my link\" below.", null));
@@ -654,6 +669,104 @@ public class MainActivity extends Activity {
         return box;
     }
 
+    // ------------------------------------------------------------------ new link, account
+
+    /** Thumbwire 2's new phone key changed the link: say why, and copy it in one tap. */
+    LinearLayout linkChangedCard(String url) {
+        LinearLayout c = card("⚠", WARN, "Your link changed",
+                "Thumbwire 2 gives this phone a new, safer key, which the relay checks every time the phone connects. "
+                        + "So a copied link alone can't reach your phone any more. Because of the new key, your link "
+                        + "changed. Give Claude the new one, once: in Claude, remove the old Thumbwire connector "
+                        + "and add it again with this link.");
+        c.addView(button("Copy my link", true, v -> copyLink(url)));
+        return c;
+    }
+
+    static final String ACCOUNT_PAGE = "https://thumbwire.com/account";
+
+    /** Settings: Sign in with Google, the account this phone is linked to, and whether the relay verified it. */
+    LinearLayout accountCard() {
+        String acct = b.account();
+        String trust = b.trust();
+        String trustLine = trust.equals("verified") ? "✓ Verified: the official Thumbwire app, with its key in this phone's secure hardware."
+                : trust.equals("modified") ? "This copy of Thumbwire isn't the official app, so some features may be off."
+                : trust.equals("unverified") ? "This phone couldn't be verified (no key attestation, or an unlocked bootloader), "
+                + "so some features may be off." : null;
+        LinearLayout c;
+        if (!acct.isEmpty()) {
+            c = card("◉", OK, "Your account", "This phone is linked to " + acct + ". Claude reaches it through your "
+                    + "account's connector, which stays the same if you move to a new phone: just sign in there.");
+            c.addView(button("Manage your account", false, v -> openCustomTab(ACCOUNT_PAGE)));
+            c.addView(button("Unlink this phone", false, v -> new android.app.AlertDialog.Builder(this)
+                    .setTitle("Unlink this phone?").setMessage("It stays on Thumbwire's Free features until you link it again.")
+                    .setPositiveButton("Unlink", (d, w) -> b.unlink()).setNegativeButton("Cancel", null).show()));
+        } else {
+            c = card("◉", MUTED, "Sign in with Google", "Link this phone to your Thumbwire account, which holds your plan. "
+                    + "One phone per account: signing in on a new phone later moves Claude there, with the same connector. "
+                    + "You sign in on thumbwire.com, then confirm here.");
+            c.addView(button("Sign in with Google", true, v -> {
+                b.accountMessage = "Opening the sign-in page…";
+                b.startAccountLink();
+                render();
+            }));
+        }
+        if (trustLine != null) {
+            TextView t = text(trustLine, 14, MUTED, false);
+            t.setPadding(0, dp(10), 0, 0);
+            c.addView(t);
+        }
+        if (b.accountMessage != null) c.addView(small(b.accountMessage));
+        return c;
+    }
+
+    /** Opens a page in a Custom Tab where the browser offers one (Google doesn't allow sign-in inside apps' own web views). */
+    void openCustomTab(String url) {
+        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+        Bundle extras = new Bundle();
+        extras.putBinder("android.support.customtabs.extra.SESSION", null);
+        i.putExtras(extras);
+        open(i);
+    }
+
+    private String shownConfirm;
+
+    /** Opens the sign-in page the relay sent, and asks the person on the phone once they confirmed on the web. */
+    void accountPrompts() {
+        String u = b.linkUrlToOpen;
+        if (u != null) {
+            b.linkUrlToOpen = null;
+            b.accountMessage = "Sign in with Google in the browser, then confirm there and here.";
+            openCustomTab(u);
+        }
+        String code = b.confirmCode, acct = b.confirmAccount;
+        if (code == null || code.equals(shownConfirm)) return;
+        shownConfirm = code;
+        android.app.AlertDialog d = new android.app.AlertDialog.Builder(this)
+                .setTitle("Link this phone to " + acct + "?")
+                .setMessage("Only if that's your account and you just signed in on thumbwire.com. Your account has one phone: "
+                        + "if another phone is linked, it's signed out, and Claude moves to this one with the same connector. "
+                        + "Please answer yourself.")
+                .setPositiveButton("Link", null)
+                .setNegativeButton("Don't link", null)
+                .setCancelable(false)
+                .create();
+        d.setOnShowListener(x -> {
+            d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> answerLink(d, true));
+            d.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> answerLink(d, false));
+        });
+        d.show();
+    }
+
+    /** Only the person may answer: a tap that comes from Claude while a tool runs is turned away. */
+    void answerLink(android.app.Dialog d, boolean yes) {
+        if (Tools.inCall != null) {
+            Toast.makeText(this, "This question is for you, not Claude.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        d.dismiss();
+        b.answerLink(yes);
+    }
+
     void openPlus() {
         showPlus = true;
         render();
@@ -764,6 +877,7 @@ public class MainActivity extends Activity {
                     render();
                 }).setNegativeButton("Cancel", null).show()));
         root.addView(lc);
+        if (!b.lite) root.addView(accountCard());
         if (advancedProtection && !b.lite) root.addView(advancedProtectionCard()); // it only blocks accessibility
         root.addView(permissionsCard());
         root.addView(privacyCard());
@@ -809,7 +923,8 @@ public class MainActivity extends Activity {
      * because rebuilding the screen while a finger is down swallows the tap.
      */
     String uiState() {
-        return showMore + "|" + showPlus + Plan.state(b) + Plan.yearly(b) + "|" + b.setupDone() + "|" + b.claudeConnected() + b.allowAllPending() + "|" + b.prefs.getBoolean("welcomed", false)
+        return b.account() + b.trust() + b.linkChanged() + b.linkMoved() + b.accountMessage + b.confirmCode
+                + b.linkUrlToOpen + "|" + showMore + "|" + showPlus + Plan.state(b) + Plan.yearly(b) + "|" + b.setupDone() + "|" + b.claudeConnected() + b.allowAllPending() + "|" + b.prefs.getBoolean("welcomed", false)
                 + "|" + b.prefs.getInt("a11y_tries", 0) + b.prefs.getInt("notif_tries", 0) + b.prefs.getBoolean("skip_notif", false)
                 + b.prefs.getBoolean("skip_battery", false) + "|" + b.isRunning() + "|" + notificationsAllowed()
                 + "|" + b.connectorUrl() + "|" + b.linkError() + "|" + b.linkUp() + "|" + b.relayHost()
