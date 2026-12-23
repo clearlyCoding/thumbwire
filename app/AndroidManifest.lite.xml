@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Thumbwire Lite, the Google Play build (build.sh FLAVOR=lite). Same code as the full app, but its
+  own app (package com.thumbwire.lite: it never updates the full app or is updated by it), with:
+  - no accessibility service, so no screen reading, tapping, typing, swiping or unlocking;
+  - none of the permissions Google Play restricts (SMS, call log, all files, system settings,
+    query all packages, uninstalling apps, battery-optimization exemption);
+  - meta-data thumbwire.flavor=lite, which makes the app offer Claude only the Lite tools (Plan, Tiers).
+  The JVM test TiersTest checks all of this. When you add something to AndroidManifest.xml, decide
+  whether Lite needs it too.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.phonebridge.app">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Asked for when phone_data kind=contacts first needs it. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+
+    <!-- open_app and list_apps: only the apps that appear in the launcher (no query-all-packages permission). -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- media play_search: the apps that can play something by name. -->
+        <intent>
+            <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+        </intent>
+    </queries>
+
+    <application
+        android:label="@string/app_name"
+        android:icon="@drawable/ic_launcher"
+        android:allowBackup="false"
+        android:usesCleartextTraffic="true">
+
+        <meta-data
+            android:name="thumbwire.flavor"
+            android:value="lite" />
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".PermissionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <service
+            android:name=".BridgeService"
+            android:exported="false" />
+
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Notification access: the notifications tool (list, reply, open, dismiss, snooze). -->
+        <service
+            android:name=".a11y.NotifListener"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

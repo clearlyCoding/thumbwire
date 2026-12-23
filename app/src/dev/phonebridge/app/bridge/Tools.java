@@ -63,11 +63,21 @@ public final class Tools {
     public final AppPolicy policy;
     public final JSONArray specs;
     public final String instructions;
+    /** The server instructions without Plus; {upgrade} is filled in for the build (Tiers.liteInstructions). */
+    public final String instructionsLite;
+    /** Lite or Plus: what Claude is offered and may call (Tiers decides which tool is which). */
+    public final Plan plan;
     private final Map<String, JSONObject> byName = new LinkedHashMap<>();
     private long lastNew;
 
     public Tools(Context ctx, Device dev, Notifs notifs, Audit audit) throws Exception {
+        this(ctx, dev, notifs, audit, new Plan(ctx));
+    }
+
+    public Tools(Context ctx, Device dev, Notifs notifs, Audit audit, Plan plan) throws Exception {
         this.ctx = ctx;
+        this.plan = plan;
+        dev.directRoute = () -> !plan.plus();
         this.dev = dev;
         this.notifs = notifs;
         this.audit = audit;
@@ -81,11 +91,21 @@ public final class Tools {
             JSONObject d = new JSONObject(o.toString("UTF-8"));
             specs = d.getJSONArray("tools");
             instructions = d.getString("instructions");
+            instructionsLite = d.getString("instructions_lite");
         }
         for (int i = 0; i < specs.length(); i++) byName.put(specs.getJSONObject(i).getString("name"), specs.getJSONObject(i));
     }
 
     public boolean has(String name) { return byName.containsKey(name); }
+
+    /** Plus tools are offered and run: the full app with Plus on. Otherwise Thumbwire works like Lite. */
+    public boolean plus() { return plan.plus(); }
+
+    /** tools/list: everything with Plus, otherwise the Lite tools only, described for Lite. */
+    public JSONArray listing() throws JSONException { return Tiers.listing(specs, plus()); }
+
+    /** The server instructions for the current plan. */
+    public String instructions() { return plus() ? instructions : Tiers.liteInstructions(instructionsLite, plan.liteBuild); }
 
     // ------------------------------------------------------------------ results
 
@@ -181,6 +201,10 @@ public final class Tools {
         try {
             JSONObject spec = byName.get(name);
             if (spec == null) return fail("Unknown tool " + name + ".");
+            if (!Tiers.allowed(name, args, plus())) {
+                status = "needs-plus";
+                return fail(Tiers.refusal(name, plan.liteBuild));
+            }
             JSONObject schema = spec.getJSONObject("inputSchema");
             JSONObject props = schema.optJSONObject("properties");
             Set<String> allowed = new HashSet<>();
@@ -200,7 +224,8 @@ public final class Tools {
             return r;
         } catch (Device.Locked e) {
             status = "locked";
-            return safeFail(e.getMessage());
+            // unlock is a Plus tool, so without Plus the only way past the lock is the user.
+            return safeFail(plus() ? e.getMessage() : "The phone is locked. Ask the user to unlock it, then try again.");
         } catch (Bad | IllegalArgumentException e) {
             status = "error";
             return safeFail(e.getMessage());
@@ -258,6 +283,8 @@ public final class Tools {
 
     String observe(int settleMs, String prefix, String before) {
         Device.sleep(Math.max(0, settleMs));
+        // Without Plus, results never carry the screen: reading it is a Plus tool.
+        if (!plus()) return prefix;
         if (before == null && dev.last != null) before = dev.last.signature();
         try {
             UiTree.Screen scr = dev.dumpUi(false);
@@ -375,17 +402,19 @@ public final class Tools {
         boolean kg = (Boolean) st.get("keyguard"), locked = (Boolean) st.get("secure"), awake = (Boolean) st.get("awake");
         boolean kb = false;
         try {
-            kb = dev.keyboardShown();
+            if (plus()) kb = dev.keyboardShown();
         } catch (Exception ignored) {
         }
+        if (!plus()) fg = null; // the app in front comes from the accessibility service: Plus
         StringBuilder s = new StringBuilder();
         s.append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append(", Android ").append(Build.VERSION.RELEASE)
                 .append(" (SDK ").append(Build.VERSION.SDK_INT).append(") — ")
                 .append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss zzz (EEEE)", Locale.US).format(new Date())).append('\n');
         s.append("Screen: ").append(awake ? "on" : String.valueOf(st.get("wakefulness")).toLowerCase(Locale.ROOT))
-                .append(locked ? ", LOCKED" : (kg ? ", lock screen (no PIN)" : ""))
-                .append("; foreground: ").append(fg != null ? dev.label(fg) : focus.getOrDefault("system_window", "?"))
-                .append(" (").append(fg == null ? "-" : fg).append("); keyboard ").append(kb ? "shown" : "hidden").append('\n');
+                .append(locked ? ", LOCKED" : (kg ? ", lock screen (no PIN)" : ""));
+        if (plus()) s.append("; foreground: ").append(fg != null ? dev.label(fg) : focus.getOrDefault("system_window", "?"))
+                .append(" (").append(fg == null ? "-" : fg).append("); keyboard ").append(kb ? "shown" : "hidden");
+        s.append('\n');
         Intent bi = ctx.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         if (bi != null) {
             int level = bi.getIntExtra(BatteryManager.EXTRA_LEVEL, -1), scale = bi.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
@@ -431,8 +460,10 @@ public final class Tools {
         }
         StatFs fs = new StatFs(Environment.getDataDirectory().getPath());
         s.append("Storage: ").append(gb(fs.getAvailableBytes())).append(" free of ").append(gb(fs.getTotalBytes())).append('\n');
-        s.append("Thumbwire: accessibility ").append(dev.useCompanion() ? "on" : "OFF")
-                .append("; notification access ").append(dev.companion.notificationsAvailable() ? "on" : "OFF");
+        s.append("Thumbwire: ");
+        if (plus()) s.append("accessibility ").append(dev.useCompanion() ? "on" : "OFF").append("; ");
+        else s.append(plan.liteBuild ? "Lite" : "Free (no Plus)").append("; ");
+        s.append("notification access ").append(dev.companion.notificationsAvailable() ? "on" : "OFF");
         return ok(s.toString());
     }
 
@@ -888,8 +919,8 @@ public final class Tools {
         }
         if (pkg == null) {
             List<String[]> m = dev.matchApp(name);
-            if (m.isEmpty()) return fail("No installed app matches \"" + name + "\". It may not be installed: offer to search the Play Store "
-                    + "(open_intent url=\"market://search?q=" + name + "\").");
+            if (m.isEmpty()) return fail("No installed app matches \"" + name + "\". It may not be installed"
+                    + (plus() ? ": offer to search the Play Store (open_intent url=\"market://search?q=" + name + "\")." : "."));
             int top = Integer.parseInt(m.get(0)[2]);
             int second = m.size() > 1 ? Integer.parseInt(m.get(1)[2]) : -1000;
             if (top >= 550 && (top - second >= 100 || top >= 900)) pkg = m.get(0)[0];
@@ -900,9 +931,13 @@ public final class Tools {
             }
         }
         dev.ensureReady(false);
-        Map<String, Object> r = dev.launch(pkg, true);
+        // Opening it from the home screen or app drawer taps the screen: Plus only.
+        Map<String, Object> r = dev.launch(pkg, plus());
         String via = String.valueOf(r.get("via"));
         Object note = r.get("route_note");
+        if (!plus()) // Lite: say only whether it opened, never which app is in front (that's the screen, a Plus tool)
+            return ok(Boolean.TRUE.equals(r.get("opened")) ? "Opened " + dev.label(pkg) + " (" + pkg + ")."
+                    : "Asked Android to open " + dev.label(pkg) + " (" + pkg + "). Thumbwire can't confirm it here, so ask the user if it came up.");
         String msg = Boolean.TRUE.equals(r.get("opened")) ? "Opened " + dev.label(pkg) + " (" + pkg + ")"
                 + (!via.equals("launch") ? ": Android didn't start it within half a second, so Thumbwire tapped its icon on the " + via + "."
                 : Boolean.TRUE.equals(r.get("tried_visible")) ? " (Android was slow to start it; Thumbwire went to the home screen to open it"
@@ -983,7 +1018,7 @@ public final class Tools {
         if (action.equals("open") || action.equals("dismiss") || action.equals("reply") || action.equals("press")) {
             if (key == null) return fail("Give the notification key (from notifications action=list).");
             if (!dev.companion.notificationsAvailable()) return fail("Acting on a notification directly needs Thumbwire's notification access. "
-                    + "Instead: notifications action=open_shade, then tap it on screen. (" + Device.NOTIF_OFF + ")");
+                    + (plus() ? "Instead: notifications action=open_shade, then tap it on screen. " : "") + "(" + Device.NOTIF_OFF + ")");
             if (action.equals("reply") && str(a, "text") == null) return fail("Give the reply text.");
             Map<String, Object> target = notifs.current.get(key);
             if (target != null && policy.level((String) target.get("pkg")) == AppPolicy.Level.BLOCKED) throw blocked((String) target.get("pkg"));

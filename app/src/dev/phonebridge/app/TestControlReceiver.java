@@ -14,6 +14,9 @@ import android.content.Intent;
  *       (open_app skips the direct launch and always opens apps from the home screen or app drawer)
  *   am broadcast -n dev.phonebridge.app/.TestControlReceiver -a dev.phonebridge.RELAY --es host ws://127.0.0.1:8080
  *       (another relay, such as a local test relay; an empty host goes back to the app's own)
+ *   am broadcast -n dev.phonebridge.app/.TestControlReceiver -a dev.phonebridge.PLUS --ez on true
+ *       (offer Claude the Plus tools; false: the Lite tools only, as without Plus. Until sign-in sets the
+ *       account's plan, this is how a test phone gets Plus. The Lite build ignores it.)
  */
 public class TestControlReceiver extends BroadcastReceiver {
     @Override
@@ -40,9 +43,13 @@ public class TestControlReceiver extends BroadcastReceiver {
                     setResultData("relay=" + b.relayHost());
                     break;
                 }
+                case "dev.phonebridge.PLUS":
+                    b.tools.plan.setPlus(intent.getBooleanExtra("on", false));
+                    setResultData("plan=" + b.tools.plan.name());
+                    break;
                 case "dev.phonebridge.STATUS":
                     setResultData("running=" + b.isRunning() + " setup=" + b.setupDone() + " accessibility=" + b.a11y.available()
-                            + " relay=" + b.relayHost() + " up=" + b.linkUp() + " url=" + b.connectorUrl() + " error=" + b.linkError());
+                            + " relay=" + b.relayHost() + " up=" + b.linkUp() + " url=" + b.connectorUrl() + " error=" + b.linkError() + " plan=" + b.tools.plan.name());
                     break;
                 default:
                     setResultData("unknown action");

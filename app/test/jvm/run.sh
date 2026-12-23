@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs the JVM tests for code that normally needs a phone (type_text's typing logic), against fake
-# text fields. Needs a JDK and Robolectric's android-all jar (the Android framework as plain Java):
+# Runs the JVM tests for code that normally needs a phone: type_text's typing logic against fake
+# text fields, and the Lite/Plus tool split (TiersTest). Needs a JDK and Robolectric's android-all jar (the Android framework as plain Java):
 #   curl -LO https://repo.maven.apache.org/maven2/org/robolectric/android-all/14-robolectric-10818077/android-all-14-robolectric-10818077.jar
 #   ANDROID_ALL=android-all-14-robolectric-10818077.jar app/test/jvm/run.sh
 set -euo pipefail
@@ -12,3 +12,5 @@ javac --release 11 -nowarn -Xlint:-options -d "$OUT/log" test/jvm/android/util/L
 javac --release 11 -nowarn -Xlint:-options -cp "$ANDROID_ALL" -d "$OUT/classes" @"$OUT/sources.txt"
 # The stand-in Log comes first: Android's own Log is native code.
 java -cp "$OUT/log:$ANDROID_ALL:$OUT/classes" dev.phonebridge.app.a11y.TypeTwiceTest
+# Lite vs Plus: no Plus tool reaches Thumbwire Lite or the full app without Plus.
+java -cp "$OUT/log:$ANDROID_ALL:$OUT/classes" dev.phonebridge.app.bridge.TiersTest

@@ -316,13 +316,14 @@ public final class McpServer extends Thread {
                     return ok(id, new JSONObject().put("protocolVersion", ver)
                             .put("capabilities", new JSONObject().put("tools", new JSONObject().put("listChanged", false)))
                             .put("serverInfo", new JSONObject().put("name", "thumbwire").put("title", "Thumbwire").put("version", version))
-                            .put("instructions", tools.instructions));
+                            .put("instructions", tools.instructions()));
                 }
                 case "ping": case "logging/setLevel": return ok(id, new JSONObject());
                 case "tools/list": {
                     Runnable r = onToolsListed;
                     if (r != null) r.run();
-                    return ok(id, new JSONObject().put("tools", tools.specs));
+                    // Without Plus, only the Lite tools (Tiers): Claude isn't offered what would be refused.
+                    return ok(id, new JSONObject().put("tools", tools.listing()));
                 }
                 case "tools/call": {
                     String name = params.optString("name");

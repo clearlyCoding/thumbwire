@@ -409,6 +409,17 @@ public final class Device {
             if (li == null || li.getComponent() == null) throw new IOException(pkg + " has no screen that can be opened");
             JSONObject spec = obj("component", li.getComponent().flattenToString(), "action", Intent.ACTION_MAIN,
                     "category", Intent.CATEGORY_LAUNCHER, "flags", 0x10200000);
+            if (!useCompanion() && directRoute.getAsBoolean()) {
+                // Thumbwire Lite (no accessibility service): start it directly. Thumbwire can't see
+                // which app is in front, so it can't confirm the launch or fall back to tapping the icon.
+                startDirect(spec);
+                Map<String, Object> m = new HashMap<>();
+                m.put("opened", null);
+                m.put("foreground", null);
+                m.put("via", "launch");
+                m.put("tried_visible", false);
+                return m;
+            }
             String before = foreground().get("package");
             long t0 = System.currentTimeMillis();
             boolean direct = !(visibleFallback && testSkipDirectLaunch);
@@ -611,9 +622,41 @@ public final class Device {
 
     /** Starts an activity from Thumbwire itself; Android allows that from the background while its accessibility service is on. */
     public void startActivity(JSONObject spec) throws IOException {
-        if (!useCompanion()) throw new IOException("Opening apps and screens needs Thumbwire's accessibility service. " + A11yRouter.OFF);
+        if (!useCompanion()) {
+            if (!directRoute.getAsBoolean())
+                throw new IOException("Opening apps and screens needs Thumbwire's accessibility service. " + A11yRouter.OFF);
+            startDirect(spec);
+            return;
+        }
         JSONObject r = companion.req("POST", "/start", spec, 15000);
         if (!r.optBoolean("ok")) throw new IOException(r.optString("error", "Android didn't start it"));
+    }
+
+    /**
+     * Whether apps may be opened without the accessibility service (Thumbwire works like Lite: the
+     * Lite build, or the full app without Plus). With Plus, a missing accessibility service is an
+     * error that says how to turn it back on. Set by Tools from its Plan.
+     */
+    public volatile java.util.function.BooleanSupplier directRoute = () -> false;
+
+    /**
+     * Without the accessibility service (Thumbwire Lite, or the full app with it off): Thumbwire starts
+     * the activity itself. Android lets a background app do that only in some cases (Thumbwire is on
+     * screen, or holds "Display over other apps"), so this can be refused where the accessibility route
+     * isn't.
+     */
+    void startDirect(JSONObject spec) throws IOException {
+        try {
+            Intent i = Intents.build(spec);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+        } catch (JSONException e) {
+            throw new IOException("Bad intent: " + e.getMessage());
+        } catch (android.content.ActivityNotFoundException e) {
+            throw new IOException("No app handles that (" + e.getMessage() + ")");
+        } catch (SecurityException | IllegalStateException e) {
+            throw new IOException("Android didn't let Thumbwire open it from the background: " + e.getMessage());
+        }
     }
 
     /** open_intent: activities through the accessibility service; broadcasts and services from Thumbwire. */

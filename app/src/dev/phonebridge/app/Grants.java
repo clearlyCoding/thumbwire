@@ -19,19 +19,20 @@ final class Grants {
 
     static final String OLD_HELPER = "dev.phonebridge.companion";
 
+    // From the app's own package, not a fixed name: Thumbwire Lite is the same code under another package.
     static ComponentName service(Context c) {
-        return ComponentName.unflattenFromString(InAppA11y.SERVICE);
+        return new ComponentName(c, dev.phonebridge.app.a11y.ThumbwireA11yService.class);
     }
 
     static ComponentName listener(Context c) {
-        return ComponentName.unflattenFromString(InAppA11y.LISTENER);
+        return new ComponentName(c, dev.phonebridge.app.a11y.NotifListener.class);
     }
 
     /** Thumbwire's accessibility switch is on (Android binds the service shortly after). */
     static boolean accessibility(Context c) {
         if (new InAppA11y().available()) return true;
         String on = Settings.Secure.getString(c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-        return on != null && on.contains(InAppA11y.SERVICE);
+        return on != null && on.contains(service(c).flattenToString());
     }
 
     static boolean notifications(Context c) {
@@ -87,13 +88,13 @@ final class Grants {
     static Intent accessibilityScreen(Context c) {
         // Thumbwire's own switch (Android 12+); not in the public SDK, so the caller falls back to the accessibility list.
         if (Build.VERSION.SDK_INT >= 31)
-            return new Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS").putExtra(Intent.EXTRA_COMPONENT_NAME, InAppA11y.SERVICE);
+            return new Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS").putExtra(Intent.EXTRA_COMPONENT_NAME, service(c).flattenToString());
         return new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
     }
 
     static Intent notificationScreen(Context c) {
         return new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
-                .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, InAppA11y.LISTENER);
+                .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, listener(c).flattenToString());
     }
 
     static Intent appInfo(Context c) {
