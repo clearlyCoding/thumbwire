@@ -19,9 +19,13 @@ Tick each line; note the phone, Android version and what happened when something
 - [ ] *Keep it running* shows Android's dialog over Thumbwire; *Allow* returns to Thumbwire on step 4.
       (Samsung: add to *Never sleeping apps*.) *Skip for now* also moves on.
 - [ ] Step 4, *Connect Claude*: with a relay built in, the link appears within seconds. *Copy my
-      link* and *Open Claude* work; after adding the connector in Claude, step 4 changes by itself
-      to "Claude is connected! One last thing": set the tools to *Always allow*. *Open Claude*
-      opens the connector settings; *I've set Always allow* moves on to *Thumbwire is on*.
+      link* and *Open Claude* work, and the five steps on screen (*Add › Custom › Web*, name, link,
+      *Continue*, *No sign in*) match what Claude shows. After adding the connector, step 4 changes
+      by itself to "Claude is connected! One last thing". Its *Open Claude* opens your connectors;
+      *Thumbwire › Always allow* is where the screen says; *I've set Always allow* moves on to
+      *Thumbwire is on*.
+- [ ] The grey-switch card's steps match the phone: *Open app info* opens Thumbwire's App info
+      with *Allow restricted settings* under ⋮; *Turn Thumbwire on* opens Accessibility.
 - [ ] A phone that was connected to Claude before updating goes straight to *Thumbwire is on*
       (no *Always allow* step).
 - [ ] Developer options stay off throughout; nothing mentions Wireless debugging or pairing.

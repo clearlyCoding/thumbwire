@@ -298,20 +298,26 @@ public class MainActivity extends Activity {
      * once in App info. That menu item only appears after the phone has shown its warning, which some phones word
      * "App was denied access" (Samsung, Android 17) and others "Restricted setting". A shortcut for each step.
      */
-    LinearLayout restrictedHelp(String retryLabel, Runnable retry) {
+    LinearLayout restrictedHelp(String retryLabel, String afterRetry, Runnable retry) {
         LinearLayout c = card(null, 0, "Grey switch, or \"App was denied access\"?",
                 "Phones block apps that don't come from the Play Store until you allow them once. Some phones say "
-                        + "\"Restricted setting\".", true);
-        c.addView(cardStep(1, "Tap \"Open app info\". Tap the three dots ⋮ at the top right, then \"Allow restricted "
-                + "settings\", and confirm."));
+                        + "\"Restricted setting\". Do this once:", true);
+        c.addView(cardStep(1, "Tap \"Open app info\" below. It opens Thumbwire's App info. Tap the three dots ⋮ at the "
+                + "top right, then tap \"Allow restricted settings\". Confirm with your PIN, pattern or fingerprint."));
         c.addView(button("Open app info", false, v -> openFirst(Grants.appInfo(this))));
-        c.addView(cardStep(2, "Come back here and tap \"" + retryLabel + "\"."));
+        c.addView(cardStep(2, "Press Back to come back here, then tap \"" + retryLabel + "\" below. " + afterRetry));
         c.addView(button(retryLabel, false, v -> retry.run()));
         TextView tip = text("No \"Allow restricted settings\" under ⋮? Tap Thumbwire's grey switch once, so your phone "
-                + "shows its warning, then look again.", 14, MUTED, false);
+                + "shows its warning, and tap Close. Then do step 1 again.", 14, MUTED, false);
         tip.setPadding(0, dp(14), 0, 0);
         c.addView(tip);
         return c;
+    }
+
+    /** What to tap once Accessibility opens. Android 14+ won't let apps open their own switch, so it's usually the list. */
+    String afterAccessibility() {
+        return "It opens Accessibility. Tap Thumbwire" + (Grants.samsung() ? " (on Samsung: \"Installed apps\", then Thumbwire)" : "")
+                + ", turn the switch on, then tap Allow.";
     }
 
     /** A numbered line inside a card. */
@@ -369,7 +375,7 @@ public class MainActivity extends Activity {
             root.addView(small("Your phone warns that Thumbwire can see and control the screen. That's what lets Claude help you."));
             root.addView(button("Open settings", true, v -> openAccessibility()));
             if (android.os.Build.VERSION.SDK_INT >= 33 && b.prefs.getInt("a11y_tries", 0) > 0)
-                root.addView(restrictedHelp("Turn Thumbwire on", this::openAccessibility));
+                root.addView(restrictedHelp("Turn Thumbwire on", afterAccessibility(), this::openAccessibility));
             root.addView(link("Settings and help", v -> openMore()));
             footer();
             return;
@@ -408,7 +414,8 @@ public class MainActivity extends Activity {
                     + "tap Allow, then come back here."));
             root.addView(button("Allow notifications", true, v -> openNotifications()));
             if (android.os.Build.VERSION.SDK_INT >= 33 && b.prefs.getInt("notif_tries", 0) > 0)
-                root.addView(restrictedHelp("Allow notifications", this::openNotifications));
+                root.addView(restrictedHelp("Allow notifications", "It opens Thumbwire's notification access: turn the "
+                        + "switch on, then tap Allow.", this::openNotifications));
             root.addView(link("Skip for now", v -> {
                 b.prefs.edit().putBoolean("skip_notif", true).apply();
                 render();
@@ -472,12 +479,13 @@ public class MainActivity extends Activity {
                 TextView intro = body("Now tell Claude about your phone:");
                 intro.setPadding(0, dp(18), 0, dp(2));
                 root.addView(intro);
-                root.addView(numbered(1, "Tap \"Copy my link\".", null));
-                root.addView(numbered(2, "Tap \"Open Claude\". Sign in if Claude asks.", null));
-                root.addView(numbered(3, "Tap \"Add custom connector\" (it may be behind a + button). Type Thumbwire as the name, "
-                        + "paste your link, and tap Add.", null));
-                root.addView(numbered(4, "Tap Thumbwire in the list and set its tools to \"Always allow\", so Claude doesn't stop to "
-                        + "ask every time.", null));
+                root.addView(numbered(1, "Tap \"Copy my link\" below.", null));
+                root.addView(numbered(2, "Tap \"Open Claude\" below. It opens Claude's connectors page. Sign in if asked.", null));
+                root.addView(numbered(3, "Tap \"Add\", then \"Custom\", then \"Web\". (Older versions: \"Add custom "
+                        + "connector\".)", null));
+                root.addView(numbered(4, "Type Thumbwire as the name. Paste your link as the URL. Tap \"Continue\".", null));
+                root.addView(numbered(5, "Under \"Authentication\", choose \"No sign in\". Tap \"Continue\" or \"Add\" until "
+                        + "Thumbwire is added.", null));
                 root.addView(button("Copy my link", true, v -> copyLink(url)));
                 root.addView(button("Open Claude", false, v -> openClaudeConnectors()));
                 LinearLayout w = card(null, 0, "Waiting for Claude…", "This screen moves on by itself as soon as Claude connects.");
@@ -499,13 +507,15 @@ public class MainActivity extends Activity {
         TextView intro = body("Claude is connected! One last thing, so Claude doesn't stop to ask you before every tap:");
         intro.setPadding(0, dp(18), 0, dp(2));
         root.addView(intro);
-        root.addView(numbered(1, "Tap \"Open Claude\". It opens Claude's connector settings.", null));
+        root.addView(numbered(1, "Tap \"Open Claude\" below. It opens your connectors on claude.ai. Sign in if asked.", null));
         root.addView(numbered(2, "Tap Thumbwire.", null));
-        root.addView(numbered(3, "Set its tools to \"Always allow\".", null));
+        root.addView(numbered(3, "Where it lists Thumbwire's tools, choose \"Always allow\" (not \"Always ask\"). If the tools "
+                + "are in groups, do it for each group.", null));
         root.addView(numbered(4, "Come back here and tap \"I've set Always allow\".", null));
-        root.addView(button("Open Claude", true, v -> openClaudeConnectors()));
+        root.addView(button("Open Claude", true, v -> open(new Intent(Intent.ACTION_VIEW, Uri.parse(YOUR_CONNECTORS)))));
         root.addView(button("I've set Always allow", false, v -> b.allowAllDone()));
-        root.addView(small("Claude asks again if a Thumbwire update changes its tools. Then set Always allow once more."));
+        root.addView(small("If Claude still asks in a chat, choose \"Always allow\" there. After an update that changes "
+                + "Thumbwire's tools, Claude asks again: set Always allow once more."));
     }
 
     void copyLink(String url) {
@@ -513,8 +523,11 @@ public class MainActivity extends Activity {
         Toast.makeText(this, "Link copied", Toast.LENGTH_SHORT).show();
     }
 
+    /** Claude's connectors page (where "Add" is) and the list of your own connectors (where each one's permissions are). */
+    static final String CONNECTORS = "https://claude.ai/customize/connectors", YOUR_CONNECTORS = CONNECTORS + "/yours";
+
     void openClaudeConnectors() {
-        open(new Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/customize/connectors")));
+        open(new Intent(Intent.ACTION_VIEW, Uri.parse(CONNECTORS)));
     }
 
     /** The Claude app if it's installed, otherwise claude.ai in the browser. */
@@ -547,7 +560,8 @@ public class MainActivity extends Activity {
             root.addView(body("Thumbwire's switch in your phone's settings is off, so Claude can't see or tap your screen."));
             root.addView(button("Turn it on", true, v -> openAccessibility()));
             if (advancedProtection) root.addView(advancedProtectionCard());
-            else if (android.os.Build.VERSION.SDK_INT >= 33) root.addView(restrictedHelp("Turn Thumbwire on", this::openAccessibility));
+            else if (android.os.Build.VERSION.SDK_INT >= 33)
+                root.addView(restrictedHelp("Turn Thumbwire on", afterAccessibility(), this::openAccessibility));
         } else if (!up) {
             root.addView(statusTag("OFFLINE"));
             headline("Waiting for the internet.", "It connects by itself.");
@@ -596,8 +610,9 @@ public class MainActivity extends Activity {
         headline("Settings", "and help.");
         String url = b.connectorUrl();
         LinearLayout lc = card("→", ACCENT, "Your link for Claude", url == null ? "The link appears here once Thumbwire is connected."
-                : "Add it in Claude: Settings › Connectors › Add custom connector. Then set Thumbwire to \"Always allow\". "
-                + "Keep it private: anyone with it can use this phone.");
+                : "Add it in Claude: Connectors › Add › Custom › Web, name Thumbwire, paste the link, \"No sign in\". Then "
+                + "open Thumbwire in your connectors and choose \"Always allow\" for its tools. Keep the link private: anyone "
+                + "with it can use this phone.");
         if (url != null) {
             TextView u = text(url, 13, INK, false);
             u.setTextIsSelectable(true);

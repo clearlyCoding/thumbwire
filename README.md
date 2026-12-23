@@ -100,10 +100,12 @@ passes through it (see [Security](#security)); to run your own relay, see [`rela
 
 1. On Thumbwire's *Connect Claude* screen, tap *Copy my link*, then *Open Claude*. The link looks
    like `https://relay.thumbwire.com/p/<id>/<secret>/mcp`.
-2. On claude.ai, in the connector settings (*Customize › Connectors*; on older layouts,
-   *Settings › Connectors*), choose *Add custom connector*. Name it `Thumbwire`, paste the link
-   and add it without sign-in, leaving the OAuth fields empty.
-3. Open the Thumbwire connector in the same settings and set its tools to *Always allow*.
+2. On claude.ai's [connectors page](https://claude.ai/customize/connectors), tap *Add*, then
+   *Custom*, then *Web* (older layouts: *Add custom connector*). Type `Thumbwire` as the name,
+   paste the link as the URL and tap *Continue*. Under *Authentication*, choose *No sign in*,
+   then tap *Continue* or *Add* until Thumbwire is added.
+3. Open [your connectors](https://claude.ai/customize/connectors/yours), tap *Thumbwire*, and
+   choose *Always allow* (not *Always ask*) for its tools, for each group if they're grouped.
    Otherwise Claude asks you to approve every action, and voice mode stops each time. Claude
    decides this, not Thumbwire: a connector can't approve itself. If an update changes
    Thumbwire's tools, Claude asks again: set *Always allow* once more.
