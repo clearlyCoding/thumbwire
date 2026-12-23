@@ -39,6 +39,18 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   The server itself is hardened, with automatic security updates, a firewall and a locked-down
   service. Abuse reports go to the contact on the relay's home page.
 
+## Thumbwire 2 (in progress on the `v2` branch, not released yet)
+
+- **Typed text no longer lands twice.** When Claude typed into a field, the text sometimes
+  appeared twice ("hellohello") with Android's "pasted from your clipboard" notice, and Claude
+  had to clear the field and type again. Thumbwire set the field's text, then checked it at once;
+  many apps (newer Google apps, web pages, the Claude app) show new text a moment later, so the
+  check saw the old text, counted typing as failed and pasted a second copy. Fields that reformat
+  what they get, such as phone numbers, or trim a trailing space failed the check the same way.
+  Typing now waits up to about a second for the text to show, reads the field again before any
+  paste and stops if the text is there, counts a paste as done when the text shows even if the
+  app reports a failure, and tries again only when nothing can have been typed. (Commit 30b955e.)
+
 ## 1.1.0, December 23, 2026, 02:33 (commits 5426664, f69ec65, f80ec2f and 3fc4c58)
 
 The last version of Thumbwire 1: the production-ready app, with every tool available to everyone.
