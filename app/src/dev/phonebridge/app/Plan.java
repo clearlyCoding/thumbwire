@@ -11,7 +11,7 @@ final class Plan {
     static final String[] FREE_ITEMS = {"Read and answer notifications that have a Reply button", "Play, pause and skip music",
             "Look up your contacts", "Open your apps", "Check battery, Wi-Fi and volume"};
     /** What Plus adds on top of Free. */
-    static final String[] PLUS_ITEMS = {"Control any app you can use by touch", "Read what's on your screen",
+    static final String[] PLUS_ITEMS = {"Start with a wake word, no tap needed", "Control any app you can use by touch", "Read what's on your screen",
             "Tap, type, swipe and scroll, zoom", "Copy and paste between apps", "Answer any message, handle any notification",
             "Change any system setting you can get to with taps"};
 
