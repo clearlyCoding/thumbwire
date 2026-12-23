@@ -1003,6 +1003,11 @@ public final class Device {
      * text clears it); replace=false adds it after what the field holds.
      */
     public String typeText(String text, boolean enter, boolean replace) throws IOException {
+        return typeText(text, enter, replace, null);
+    }
+
+    /** bounds: the target field's screen bounds {left, top, right, bottom}, or null for the focused field. */
+    public String typeText(String text, boolean enter, boolean replace, int[] bounds) throws IOException {
         synchronized (uiLock) {
             String method = null;
             if (replace || !text.isEmpty()) {
@@ -1014,7 +1019,9 @@ public final class Device {
                 for (int attempt = 0; attempt < 2 && method == null; attempt++) {
                     if (attempt > 0) sleep(500);
                     try {
-                        JSONObject r = companion.req("POST", "/type", obj("text", text, "mode", replace ? "replace" : "append"), 15000);
+                        JSONObject body = obj("text", text, "mode", replace ? "replace" : "append");
+                        if (bounds != null) body.put("bounds", new org.json.JSONArray().put(bounds[0]).put(bounds[1]).put(bounds[2]).put(bounds[3]));
+                        JSONObject r = companion.req("POST", "/type", body, 15000);
                         if (r.optBoolean("ok")) method = r.optString("method", "accessibility");
                         else {
                             String why = r.optString("error", "the field refused the text");

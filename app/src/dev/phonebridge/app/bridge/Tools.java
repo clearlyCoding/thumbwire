@@ -753,7 +753,7 @@ public final class Tools {
         boolean append = a.has("append") ? bool(a, "append", false) : (a.has("clear") && !bool(a, "clear", true));
         boolean submit = bool(a, "submit", false);
         if (maskedAs != null) append = false;
-        String method = dev.typeText(text, submit, !append);
+        String method = dev.typeText(text, submit, !append, target != null ? target.b : null);
         String shown = maskedAs != null ? maskedAs : text.length() <= 60 ? text : text.substring(0, 57) + "…";
         String msg = (text.isEmpty() ? "Cleared the field" : (maskedAs != null ? "Filled " : "Typed ") + (maskedAs != null ? shown : "\"" + shown + "\"")
                 + " (" + text.length() + " chars, " + (append ? "after the existing text" : "replacing the field's content") + ")") + " via " + method

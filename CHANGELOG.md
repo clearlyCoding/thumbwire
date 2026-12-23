@@ -58,6 +58,7 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   paste and stops if the text is there, counts a paste as done when the text shows even if the
   app reports a failure, and tries again only when nothing can have been typed. (Commit 30b955e.)
 - **A code filled twice stays hidden.** The same doubling could hit `fill_masked`, which fills a
+- **Typing reaches the right box without a tap first.** `type_text` and `fill_masked` now type into the box they were given, focusing it themselves and waiting for slow pages, instead of whatever box had focus. Before, a code could fail to go in, or go into another field.
   hidden code into a field (seen on a Chrome page: 482913482913). The fix above covers it, and as a
   second guard a hidden value typed twice or more in a row now shows as one placeholder per copy
   (`[code·a1][code·a1]`) instead of as the plain digits. A code inside an unrelated longer number

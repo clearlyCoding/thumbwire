@@ -25,6 +25,19 @@ public class TypeTwiceTest {
         boolean refuseSet = false, pasteReports = true;
         java.util.function.UnaryOperator<String> format = s -> s;
         int pastes = 0;
+        // Focus: focused=false fields gain focus focusDelayMs after ACTION_FOCUS (or only after
+        // ACTION_CLICK when clickOnly), or at focusAt (a tap that reports focus late), or never.
+        boolean focused = true, clickOnly = false, neverFocus = false;
+        long focusDelayMs = 0, focusAt = 0;
+        android.graphics.Rect bounds = new android.graphics.Rect(0, 0, 100, 50);
+
+        boolean focusedNow() {
+            if (!focused && focusAt > 0 && System.currentTimeMillis() >= focusAt) focused = true;
+            return focused;
+        }
+        @Override public boolean isFocused() { return focusedNow(); }
+        @Override public void getBoundsInScreen(android.graphics.Rect r) { r.set(bounds); }
+        @Override public int getChildCount() { return 0; }
 
         String visible() {
             if (pending != null && System.currentTimeMillis() >= due) { text = pending; pending = null; }
@@ -44,7 +57,7 @@ public class TypeTwiceTest {
             l.add(AccessibilityAction.ACTION_SET_SELECTION);
             return l;
         }
-        @Override public AccessibilityNodeInfo findFocus(int focus) { return this; }
+        @Override public AccessibilityNodeInfo findFocus(int focus) { return focusedNow() ? this : null; }
         @Override public boolean performAction(int action) { return performAction(action, null); }
         @Override public boolean performAction(int action, Bundle a) {
             String cur = visible();
@@ -66,6 +79,11 @@ public class TypeTwiceTest {
                     text = format.apply(cur.substring(0, s) + clip + cur.substring(e));
                     selS = selE = s + clip.length();
                     return pasteReports;
+                case ACTION_FOCUS:
+                case ACTION_CLICK:
+                    if (neverFocus || (clickOnly && action == ACTION_FOCUS)) return false;
+                    if (!focused && focusAt == 0) focusAt = System.currentTimeMillis() + Math.max(1, focusDelayMs);
+                    return true;
                 case ACTION_CUT:
                     text = cur.substring(0, s) + cur.substring(e);
                     selS = selE = s;
@@ -75,30 +93,53 @@ public class TypeTwiceTest {
         }
     }
 
+    /** A screen holding several fields; input focus is whichever of them reports it. */
+    static class FakeRoot extends AccessibilityNodeInfo {
+        List<FakeField> kids = new ArrayList<>();
+        @Override public int getChildCount() { return kids.size(); }
+        @Override public AccessibilityNodeInfo getChild(int i) { return kids.get(i); }
+        @Override public boolean isEditable() { return false; }
+        @Override public boolean refresh() { return true; }
+        @Override public void getBoundsInScreen(android.graphics.Rect r) { r.set(0, 0, 1080, 2400); }
+        @Override public AccessibilityNodeInfo findFocus(int focus) {
+            for (FakeField k : kids) if (k.focusedNow()) return k;
+            return null;
+        }
+    }
+
     static class FakeService extends ThumbwireA11yService {
-        FakeField field;
+        AccessibilityNodeInfo field;
         @Override public AccessibilityNodeInfo getRootInActiveWindow() { return field; }
+        @Override public List<android.view.accessibility.AccessibilityWindowInfo> getWindows() { return new ArrayList<>(); }
         @Override void setClipboard(String t) { clip = t; }
     }
 
     static int failures = 0;
 
     static void run(String name, FakeField f, String mode, String text, String want) throws Exception {
+        run(name, f, f, null, mode, text, want, null, null);
+    }
+
+    /** Types with root as the screen and the target box's bounds (or none); other must keep otherWant. */
+    static void run(String name, AccessibilityNodeInfo root, FakeField f, android.graphics.Rect bounds, String mode, String text,
+                    String want, FakeField other, String otherWant) throws Exception {
         Field uf = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe");
         uf.setAccessible(true);
         Object unsafe = uf.get(null);
         FakeService svc = (FakeService) unsafe.getClass().getMethod("allocateInstance", Class.class).invoke(unsafe, FakeService.class);
-        svc.field = f;
+        svc.field = root;
         Api api = new Api(svc);
         Method type = Api.class.getDeclaredMethod("type", JSONObject.class);
         type.setAccessible(true);
-        JSONObject r = (JSONObject) type.invoke(api, new JSONObject().put("text", text).put("mode", mode));
+        JSONObject req = new JSONObject().put("text", text).put("mode", mode);
+        if (bounds != null) req.put("bounds", new org.json.JSONArray().put(bounds.left).put(bounds.top).put(bounds.right).put(bounds.bottom));
+        JSONObject r = (JSONObject) type.invoke(api, req);
         Thread.sleep(Math.max(0, f.delayMs) + 50); // let anything still pending show
         String got = f.visible();
-        boolean pass = got.equals(want) && r.optBoolean("ok");
+        boolean pass = got.equals(want) && r.optBoolean("ok") && (other == null || other.visible().equals(otherWant));
         if (!pass) failures++;
         System.out.println((pass ? "PASS " : "FAIL ") + name + ": field=\"" + got + "\" want=\"" + want + "\" ok=" + r.optBoolean("ok")
-                + " method=" + r.optString("method") + " pastes=" + f.pastes);
+                + " method=" + r.optString("method") + " pastes=" + f.pastes + (other == null ? "" : " other box=\"" + other.visible() + "\""));
     }
 
     public static void main(String[] a) throws Exception {
@@ -116,6 +157,21 @@ public class TypeTwiceTest {
         f = new FakeField(); f.format = String::trim; run("field that trims a trailing space", f, "replace", "hello ", "hello");
         f = new FakeField(); f.delayMs = 120; run("slow field, text equal to its hint", f, "replace", "Message", "Message");
         f = new FakeField(); f.delayMs = 150; run("slow web field, filling a 6-digit code (fill_masked)", f, "replace", "482913", "482913");
+        // fill_masked into a box that hasn't been tapped: the bridge passes the box's bounds.
+        FakeField a1, b1; FakeRoot root;
+        a1 = new FakeField(); a1.bounds.set(0, 100, 1080, 200); a1.text = "jane@example.com";
+        b1 = new FakeField(); b1.bounds.set(0, 300, 1080, 400); b1.focused = false; b1.focusDelayMs = 200; b1.delayMs = 120;
+        root = new FakeRoot(); root.kids.add(a1); root.kids.add(b1);
+        run("code box not tapped, another field focused", root, b1, new android.graphics.Rect(b1.bounds), "replace", "482913", "482913", a1, "jane@example.com");
+        b1 = new FakeField(); b1.bounds.set(0, 300, 1080, 400); b1.focused = false; b1.focusDelayMs = 300; b1.clickOnly = true;
+        root = new FakeRoot(); root.kids.add(b1);
+        run("web code box that takes focus only on a click", root, b1, new android.graphics.Rect(b1.bounds), "replace", "482913", "482913", null, null);
+        b1 = new FakeField(); b1.bounds.set(0, 300, 1080, 400); b1.focused = false; b1.neverFocus = true;
+        root = new FakeRoot(); root.kids.add(b1);
+        run("box that never reports focus but takes set-text", root, b1, new android.graphics.Rect(b1.bounds), "replace", "482913", "482913", null, null);
+        b1 = new FakeField(); b1.bounds.set(0, 300, 1080, 400); b1.focused = false; b1.focusAt = System.currentTimeMillis() + 400;
+        root = new FakeRoot(); root.kids.add(b1);
+        run("no bounds, focus shows 400 ms after the tap", root, b1, null, "replace", "482913", "482913", null, null);
         System.out.println(failures == 0 ? "ALL PASS" : failures + " FAILED");
         System.exit(failures == 0 ? 0 : 1);
     }

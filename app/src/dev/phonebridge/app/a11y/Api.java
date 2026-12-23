@@ -535,7 +535,14 @@ class Api {
     private JSONObject type(JSONObject b) throws Exception {
         String text = b.optString("text", "");
         boolean replace = "replace".equals(b.optString("mode", "append"));
-        AccessibilityNodeInfo n = focusedInput();
+        // With the target field's bounds, type into that field itself: focus it, and use it even if
+        // the app is slow to report it focused. Relying on whatever had input focus failed when the
+        // box hadn't been tapped yet, or when a web page reported focus a moment after the tap.
+        AccessibilityNodeInfo n = null;
+        JSONArray tb = b.optJSONArray("bounds");
+        if (tb != null && tb.length() == 4)
+            n = focusTarget(new Rect(tb.getInt(0), tb.getInt(1), tb.getInt(2), tb.getInt(3)));
+        if (n == null) n = waitFocusedInput(1000);
         if (n == null) return new JSONObject().put("ok", false).put("error", "no focused text field");
         CharSequence cur = n.getText();
         String existing = cur == null ? "" : cur.toString();
@@ -586,6 +593,83 @@ class Api {
         boolean ok = pasted || shows;
         return new JSONObject().put("ok", ok).put("method", "clipboard paste")
                 .put("error", ok ? JSONObject.NULL : "the field refused both set-text and paste");
+    }
+
+    /** The focused field, waiting up to maxMs for one: after a tap, focus can show up a moment later. */
+    private AccessibilityNodeInfo waitFocusedInput(long maxMs) throws InterruptedException {
+        long end = System.currentTimeMillis() + maxMs;
+        long pause = 50;
+        while (true) {
+            AccessibilityNodeInfo f = focusedInput();
+            if (f != null || System.currentTimeMillis() >= end) return f;
+            Thread.sleep(pause);
+            pause = Math.min(pause * 2, 200);
+        }
+    }
+
+    /**
+     * The editable field at these screen bounds, given input focus if it hasn't got it: ACTION_FOCUS
+     * first, then a click (web fields often take focus only on a click). Returns the field even if it
+     * never reports focus, since set-text on the field itself works without it. Null if none matches.
+     */
+    private AccessibilityNodeInfo focusTarget(Rect want) throws InterruptedException {
+        AccessibilityNodeInfo t = editableAt(want);
+        if (t == null) return null;
+        if (t.isFocused()) return t;
+        int[] tries = {AccessibilityNodeInfo.ACTION_FOCUS, AccessibilityNodeInfo.ACTION_CLICK};
+        for (int action : tries) {
+            t.performAction(action);
+            long end = System.currentTimeMillis() + 800;
+            long pause = 50;
+            while (System.currentTimeMillis() < end) {
+                Thread.sleep(pause);
+                pause = Math.min(pause * 2, 200);
+                if (t.refresh() && t.isFocused()) return t;
+                AccessibilityNodeInfo f = focusedInput();
+                if (f != null && sameBounds(f, want)) return f;
+            }
+        }
+        return t;
+    }
+
+    /** The editable node whose bounds equal want, else the smallest one holding want's centre. */
+    private AccessibilityNodeInfo editableAt(Rect want) {
+        List<AccessibilityNodeInfo> roots = new ArrayList<>();
+        AccessibilityNodeInfo active = svc.getRootInActiveWindow();
+        if (active != null) roots.add(active);
+        List<AccessibilityWindowInfo> wins = svc.getWindows();
+        if (wins != null) for (AccessibilityWindowInfo w : wins) {
+            AccessibilityNodeInfo r = w.getRoot();
+            if (r != null) roots.add(r);
+        }
+        AccessibilityNodeInfo best = null;
+        long bestArea = Long.MAX_VALUE;
+        Rect r = new Rect();
+        int visited = 0;
+        for (AccessibilityNodeInfo root : roots) {
+            List<AccessibilityNodeInfo> queue = new ArrayList<>();
+            queue.add(root);
+            for (int i = 0; i < queue.size() && visited < 4000; i++, visited++) {
+                AccessibilityNodeInfo n = queue.get(i);
+                if (n.isEditable()) {
+                    n.getBoundsInScreen(r);
+                    if (r.equals(want)) return n;
+                    long area = (long) r.width() * r.height();
+                    if (r.contains(want.centerX(), want.centerY()) && area < bestArea) { best = n; bestArea = area; }
+                }
+                for (int c = 0; c < n.getChildCount(); c++) {
+                    AccessibilityNodeInfo k = n.getChild(c);
+                    if (k != null) queue.add(k);
+                }
+            }
+        }
+        return best;
+    }
+
+    private static boolean sameBounds(AccessibilityNodeInfo n, Rect want) {
+        Rect r = new Rect();
+        n.getBoundsInScreen(r);
+        return r.equals(want);
     }
 
     /** The field's text, or "" when what it reports is only a placeholder ("Message", "Search"). */
