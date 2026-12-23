@@ -35,6 +35,28 @@ Tick each line; note the phone, Android version and what happened when something
 - [ ] Home: *Open Claude* opens the Claude app; *Pause Thumbwire* then *Turn Thumbwire on* work;
       *Settings and help* opens, and the back button returns home.
 
+## A2. Thumbwire 2: new phone key and Sign in with Google
+- [ ] Update from 1.1 on a phone that was connected: Thumbwire shows *Connect Claude* again with
+      ⚠ *Your link changed* and *Copy my link*. The link's address part (after `/p/`) is new.
+      Remove the old Thumbwire connector in Claude and add it with the new link: Claude works.
+- [ ] The old link no longer reaches the phone.
+- [ ] The relay's log shows `trust=verified` for this phone (an official build on a stock phone).
+      A debug build signed with another key shows `trust=modified`; an emulator `unverified`.
+- [ ] Settings and help shows ✓ *Verified* in the account card.
+- [ ] *Sign in with Google* opens thumbwire.com in the browser (not inside Thumbwire). Sign in,
+      tap *Link*: Thumbwire on the phone asks "Link this phone to a•••@…?" (with a notification
+      if Thumbwire isn't in front). *Link*: the card shows "This phone is linked to a•••@…".
+- [ ] *Don't link* leaves it unlinked. Asking Claude to tap *Link* is refused.
+- [ ] thumbwire.com/account lists the phone; *Unlink* there updates the phone's card.
+- [ ] One phone per account, the newest wins: on a second phone, *Sign in with Google* with the
+      same account. The web page says it signs out the first phone. After *Link* on the second
+      phone, Claude's existing Thumbwire connector reaches the **second** phone with no change
+      in Claude. The first phone shows ⚠ *This phone was signed out* with *Sign in with Google*;
+      signing in there moves Claude back.
+- [ ] *Unlink this phone* on the phone removes it from the account page.
+- [ ] thumbwire.com/account/delete asks for a fresh Google sign-in, then DELETE; the phone shows
+      it isn't linked any more.
+
 ## B. Tools
 - [ ] `phone_status` ends with "Thumbwire: accessibility on; notification access on".
 - [ ] `screen`, `screen mode=screenshot` (marks drawn), `tap` by id and by text, `scroll`, `swipe`.

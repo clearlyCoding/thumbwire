@@ -71,7 +71,8 @@ public final class Bridge {
         McpServer.onToolsListed = () -> {
             if (prefs.getLong("claude_seen", 0) <= 0) {
                 // Newly connected: until its tools are set to Always allow, Claude asks before every action.
-                prefs.edit().putLong("claude_seen", System.currentTimeMillis()).putBoolean("allow_all_pending", true).apply();
+                prefs.edit().putLong("claude_seen", System.currentTimeMillis()).putBoolean("allow_all_pending", true)
+                        .putBoolean("link_changed", false).apply();
                 changed();
             }
         };
@@ -91,8 +92,146 @@ public final class Bridge {
         return seen > 0;
     }
 
+    // ------------------------------------------------------------------ account (Sign in with Google)
+
+    /** The sign-in page to open in the browser (the screen opens it once and clears it). */
+    public volatile String linkUrlToOpen;
+    /** The web page was confirmed: the person must now confirm on the phone. */
+    public volatile String confirmCode, confirmAccount;
+    /** The last word on the account to show: linked, unlinked, or what went wrong. */
+    public volatile String accountMessage;
+
+    private final RelayClient.AccountListener accountListener = new RelayClient.AccountListener() {
+        @Override
+        public void onLinkUrl(String url) {
+            linkUrlToOpen = url;
+            changed();
+        }
+
+        @Override
+        public void onLinkConfirm(String code, String account) {
+            confirmCode = code;
+            confirmAccount = account;
+            // The person is in the browser: bring them back to answer on the phone.
+            Notify.alert(ctx, "Confirm in Thumbwire", "Link this phone to " + account + "? Open Thumbwire to answer.");
+            changed();
+        }
+
+        @Override
+        public void onAccount(String account, String base, String token, boolean moved, String message) {
+            confirmCode = null;
+            if (account != null) {
+                boolean moving = useAccountLink(base, token);
+                accountMessage = "Linked to " + account + "." + (moving ? " Claude now reaches this phone through your account's "
+                        + "connector: nothing to change in Claude." : "");
+            } else if (moved) {
+                // The account moved to a newer phone, which now answers this phone's old address. Give this
+                // phone a fresh secret, so nothing reaches it with the account's.
+                prefs.edit().putString("token", randomHex(24)).putLong("claude_seen", 0).apply();
+                restartLater();
+                accountMessage = message != null && !message.isEmpty() ? message : "This phone was signed out.";
+            } else {
+                // Back to the phone's own address: if that's not the link Claude has, it has to be given it.
+                if (base != null && !base.equals(prefs.getString("relay_base", null)))
+                    prefs.edit().putString("relay_base", base).putLong("claude_seen", 0).putBoolean("link_changed", true).apply();
+                accountMessage = message != null && !message.isEmpty() ? message : "This phone isn't linked to an account any more.";
+            }
+            changed();
+        }
+
+        @Override
+        public void onWelcome(String account, String base, String token, boolean moved) {
+            if (!account.isEmpty() && !token.isEmpty()) useAccountLink(base, token);
+        }
+
+        @Override
+        public void onLinkError(String message) {
+            accountMessage = message;
+            changed();
+        }
+    };
+
+    /**
+     * Takes over the account's connector link (base and secret), for one phone per account: the link
+     * stays the same when the account moves to a newer phone, so the connector in Claude, already set
+     * to Always allow, keeps working. Returns true if this phone's link changed.
+     */
+    private boolean useAccountLink(String base, String token) {
+        boolean changedBase = base != null && !base.equals(prefs.getString("relay_base", null));
+        boolean changedToken = token != null && !token.isEmpty() && !token.equals(token());
+        if (!changedBase && !changedToken) return false;
+        android.content.SharedPreferences.Editor e = prefs.edit();
+        if (changedBase) e.putString("relay_base", base);
+        if (changedToken) e.putString("token", token);
+        // Claude already has this link: no setup to redo.
+        e.putLong("claude_seen", System.currentTimeMillis()).putBoolean("allow_all_pending", false).putBoolean("link_changed", false);
+        e.apply();
+        if (changedToken) restartLater();
+        return true;
+    }
+
+    /** Restarts the MCP server (and the relay connection) with the new secret, off the relay's own thread. */
+    private void restartLater() {
+        new Thread(() -> {
+            if (isRunning()) {
+                stopAll();
+                startAll();
+            }
+        }, "restart").start();
+    }
+
+    /** This phone's address now belongs to its account's newer phone: it was signed out and has no link of its own. */
+    public boolean linkMoved() {
+        RelayClient r = relay;
+        return r != null && r.moved;
+    }
+
+    /** The account this phone is linked to (masked email), or "" if none or not known yet. */
+    public String account() {
+        RelayClient r = relay;
+        return r == null ? "" : r.account;
+    }
+
+    /** What the relay made of this phone's key: verified, unverified, modified, or "" before it connected. */
+    public String trust() {
+        RelayClient r = relay;
+        return r == null || r.trust == null ? "" : r.trust;
+    }
+
+    /** Starts Sign in with Google: the relay answers with the page to open. Off the main thread. */
+    public void startAccountLink() { accountCall(() -> relay.startLink()); }
+
+    public void answerLink(boolean yes) {
+        String code = confirmCode;
+        confirmCode = null;
+        Notify.clearAlert(ctx);
+        if (code != null) accountCall(() -> relay.answerLink(code, yes, token()));
+        changed();
+    }
+
+    public void unlink() { accountCall(() -> relay.unlink()); }
+
+    private interface IoCall { void run() throws Exception; }
+
+    private void accountCall(IoCall c) {
+        new Thread(() -> {
+            try {
+                if (relay == null) throw new java.io.IOException("Thumbwire isn't running.");
+                c.run();
+            } catch (Exception e) {
+                accountMessage = e.getMessage();
+                changed();
+            }
+        }, "account").start();
+    }
+
+    /** Thumbwire 2's new phone key changed this phone's link; cleared once Claude connects with the new one. */
+    public boolean linkChanged() { return prefs.getBoolean("link_changed", false); }
+
     public void markClaudeConnected(boolean yes) {
-        prefs.edit().putLong("claude_seen", yes ? System.currentTimeMillis() : 0).putBoolean("allow_all_pending", yes).apply();
+        android.content.SharedPreferences.Editor e = prefs.edit().putLong("claude_seen", yes ? System.currentTimeMillis() : 0).putBoolean("allow_all_pending", yes);
+        if (yes) e.putBoolean("link_changed", false);
+        e.apply();
         changed();
     }
 
@@ -380,11 +519,20 @@ public final class Bridge {
 
             @Override
             public byte[] sign(byte[] data) throws Exception { return keys().sign(data); }
+
+            @Override
+            public byte[][] chain() throws Exception { return keys().chain(); }
         };
         try {
             relay = new RelayClient(relayHost(), signer, port(), version, (connected, base, error) -> {
-                if (connected && base != null && !base.equals(prefs.getString("relay_base", null)))
-                    prefs.edit().putString("relay_base", base).apply();
+                String before = prefs.getString("relay_base", null);
+                if (connected && base != null && !base.equals(before)) {
+                    android.content.SharedPreferences.Editor e = prefs.edit().putString("relay_base", base);
+                    // The address changed (Thumbwire 2's new phone key): the old link no longer reaches
+                    // this phone, so Claude has to be given the new one, once.
+                    if (before != null) e.putLong("claude_seen", 0).putBoolean("link_changed", true);
+                    e.apply();
+                }
                 Log.i(TAG, "relay: " + (connected ? "connected " : "down ") + (error != null ? error : ""));
                 changed();
             });
@@ -393,6 +541,7 @@ public final class Bridge {
             linkStartError = "Couldn't use the relay: " + e.getMessage();
             return;
         }
+        relay.accountListener = accountListener;
         relay.start();
         // A new network (Wi-Fi to mobile data, and back) silently breaks the old connection: reconnect at once.
         netCallback = new android.net.ConnectivityManager.NetworkCallback() {
