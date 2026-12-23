@@ -3,7 +3,7 @@
 # offered, that every Lite request works, and the fail tests (every request Plus allows is refused
 # in Thumbwire Lite and in the full app without Plus, and never refused with Plus).
 #
-# Needs a JDK, adb on PATH with one device, and Robolectric's android-all jar (for org.json):
+# Needs a JDK, adb on PATH with one device (or ANDROID_SERIAL set to the one to test), and Robolectric's android-all jar (for org.json):
 #   ANDROID_ALL=android-all-14-robolectric-10818077.jar app/test/device/tiers-e2e.sh full
 #       The full app, already set up: runs full-free, then full-plus, then puts its plan back.
 #       Turn on its accessibility service first, so full-plus also shows the Plus tools working.
@@ -34,6 +34,7 @@ case "$MODE" in
     adb forward "tcp:$port" "tcp:$port" > /dev/null
     hook PLUS --ez on false; check "$url" full-free || rc=1
     hook PLUS --ez on true;  check "$url" full-plus || rc=1
+    adb shell cmd statusbar collapse > /dev/null 2>&1  # full-plus pulled the notification shade down
     case "$before" in plus) hook PLUS --ei state 1 ;; ended) hook PLUS --ei state 2 ;; *) hook PLUS --ei state 0 ;; esac
     echo "full app plan after: $(hook STATUS | sed -n 's/.* plan=\([a-z-]*\).*/\1/p')"
     ;;

@@ -27,7 +27,8 @@ import java.util.TreeSet;
  *
  * The requests are chosen to change nothing on the phone: reads, a tap and typing on text that
  * isn't on screen, made-up placeholders, a short wait. open_app opens Clock; press_key presses Home
- * (full-plus only, as the refused calls never run).
+ * (full-plus only, as the refused calls never run). "Plus allows" means only "not refused": files
+ * fails without All files access, and the typing tools answer "not found" for their made-up targets.
  */
 public class TierCheck {
     static String url, session;
