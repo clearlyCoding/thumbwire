@@ -39,7 +39,7 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   The server itself is hardened, with automatic security updates, a firewall and a locked-down
   service. Abuse reports go to the contact on the relay's home page.
 
-## 1.1.0, December 23, 2026, 00:36 (commits 5426664, f69ec65 and f80ec2f)
+## 1.1.0, December 23, 2026, 02:33 (commits 5426664, f69ec65, f80ec2f and 3fc4c58)
 
 The last version of Thumbwire 1: the production-ready app, with every tool available to everyone.
 It is beta10 with three changes:
@@ -47,9 +47,11 @@ It is beta10 with three changes:
 - **Shortcuts past Android's block on apps from outside the Play Store.** On Android 13 and newer,
   a Thumbwire installed from a file starts with its switches greyed out, and the phone says "App
   was denied access" (Android 17) or "Restricted setting". Thumbwire's help card now uses
-  those words and has a button for each step: *Open app info* (then *⋮ › Allow restricted
-  settings*), then *Turn Thumbwire on*, or *Allow notifications* on the notification step. It shows
-  after a first try in setup, and whenever Thumbwire is switched off.
+  those words and walks through the fix in Android's own order, a button for each step: *Open
+  Accessibility*, tap the grey Thumbwire and close the warning (Android shows the next option only
+  after that); *Open app info › ⋮ › Allow restricted settings*; then *Turn Thumbwire on*. The
+  notification step has the same card. It shows after a first try in setup, and whenever Thumbwire
+  is switched off.
 - **Setup waits for "Always allow".** Setup step 4 used to move on the moment Claude connected,
   which is when you tap *Add* in Claude, so its reminder to set Thumbwire's tools to *Always
   allow* vanished before you could act on it. Now step 4 changes to "Claude is connected! One last
@@ -211,7 +213,7 @@ No new app build.
 - f03194c's own date (00:40) is earlier than the GitHub commit it sits on (03:29). It was written
   before the repository existed and placed on top of GitHub's first commit when pushed.
 - beta5 was committed at 16:41 and built at 17:12, after an emulator check; same code.
-- beta8, beta9 and beta10 were built within minutes of their commits. 1.1.0 was built at 00:36
+- beta8, beta9 and beta10 were built within minutes of their commits. 1.1.0 was built at 02:33
   on December 23 and checked on an Android 17 emulator before its last commit; same code.
 - Versions before the GitHub launch (the "Phone Bridge" prototypes) were never in this repository
   and are not covered.
