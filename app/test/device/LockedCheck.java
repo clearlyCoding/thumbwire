@@ -35,7 +35,8 @@ public class LockedCheck {
                 new JSONObject().put("action", "emergency").put("number", "5551234"));
 
         String n = TierCheck.text(TierCheck.call("notifications", new JSONObject().put("action", "list")));
-        TierCheck.check("notifications list works while locked", !locked(n), n);
+        // Its note "The phone is locked, so this lists only which apps..." is not a refusal.
+        TierCheck.check("notifications list works while locked", !n.contains("locked-phone mode"), n);
         TierCheck.check("notifications list names apps only (no keys, senders or text)", !n.contains("key=")
                 && (n.startsWith("Notifications from:") || n.startsWith("No notifications")), n);
         String h = TierCheck.text(TierCheck.call("notifications", new JSONObject().put("action", "history").put("since_minutes", 600)));
