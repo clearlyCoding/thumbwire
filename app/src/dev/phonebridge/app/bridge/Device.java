@@ -117,6 +117,18 @@ public final class Device {
 
     private boolean keyguard() { return ((KeyguardManager) ctx.getSystemService(Context.KEYGUARD_SERVICE)).isKeyguardLocked(); }
 
+    /**
+     * Whether the phone is locked with a PIN, pattern or password (not a swipe-only lock): what
+     * turns on locked-phone mode (see LockedMode).
+     */
+    public boolean secureLocked() {
+        try {
+            return keyguard() && deviceLocked();
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     private boolean deviceLocked() { return ((KeyguardManager) ctx.getSystemService(Context.KEYGUARD_SERVICE)).isDeviceLocked(); }
 
     private boolean dozing() {

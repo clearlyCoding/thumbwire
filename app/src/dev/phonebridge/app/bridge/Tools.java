@@ -214,6 +214,14 @@ public final class Tools {
                 status = "needs-plus";
                 return fail(Tiers.refusal(name, plan.liteBuild));
             }
+            // Locked-phone mode: while the phone is securely locked, only harmless things (see LockedMode).
+            if (dev.secureLocked()) {
+                String no = LockedMode.refusal(name, args);
+                if (no != null) {
+                    status = "locked-mode";
+                    return fail(no);
+                }
+            }
             JSONObject schema = spec.getJSONObject("inputSchema");
             JSONObject props = schema.optJSONObject("properties");
             Set<String> allowed = new HashSet<>();
@@ -281,6 +289,8 @@ public final class Tools {
             case "phone_data": return phoneData(a);
             case "clipboard": return clipboard(a);
             case "wait": return waitFor(a);
+            case "call": return CallsAndTimers.call(this, a);
+            case "timer": return CallsAndTimers.timer(this, a);
             default: return fail("Unknown tool " + name);
         }
     }
@@ -1065,6 +1075,12 @@ public final class Tools {
             }
             List<String> lines = new ArrayList<>();
             SimpleDateFormat hm = new SimpleDateFormat("HH:mm", Locale.US);
+            if (dev.secureLocked()) {
+                List<Map<String, Object>> seen = new ArrayList<>();
+                for (Notifs.Event e : notifs.since(since))
+                    if (matches(e.n, app, query) && !e.kind.equals("removed")) seen.add(e.n);
+                return ok(appCounts(seen, action.equals("new") ? "Nothing new." : "No notifications in the last " + ((now - since) / 60000) + " minutes."));
+            }
             for (Notifs.Event e : notifs.since(since)) {
                 if (!matches(e.n, app, query) || (action.equals("new") && e.kind.equals("removed"))) continue;
                 String line = notifLine(e.n, now);
@@ -1083,12 +1099,32 @@ public final class Tools {
         }
         items.sort((x, y) -> Long.compare(t(y), t(x)));
         if (items.isEmpty()) return ok("No notifications" + (app != null || query != null ? " matching that." : " in the shade."));
+        if (dev.secureLocked()) return ok(appCounts(items, "No notifications in the shade."));
         int limit = Math.max(1, Math.min(a.optInt("limit", 30), 100));
         StringBuilder s = new StringBuilder(Math.min(limit, items.size()) + " notification(s), newest first:");
         for (Map<String, Object> n : items.subList(0, Math.min(limit, items.size())))
             s.append('\n').append(notifLine(n, now));
         lastNew = now;
         return ok(s.toString() + otpNote(items));
+    }
+
+    /**
+     * Locked-phone mode: which apps have notifications and how many, newest app first, without a
+     * sender, title or text. Apps the user blocked in Thumbwire are left out, as in the full list.
+     */
+    String appCounts(List<Map<String, Object>> items, String none) {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        for (Map<String, Object> n : items) {
+            if (Notifs.noise(n) || Boolean.TRUE.equals(n.get("ongoing"))) continue;
+            if (policy.level((String) n.get("pkg")) == AppPolicy.Level.BLOCKED) continue;
+            String name = dev.label((String) n.get("pkg"));
+            counts.merge(name, 1, Integer::sum);
+        }
+        if (counts.isEmpty()) return none;
+        StringBuilder s = new StringBuilder();
+        for (Map.Entry<String, Integer> e : counts.entrySet())
+            s.append(s.length() == 0 ? "" : ", ").append(e.getKey()).append(e.getValue() > 1 ? " (" + e.getValue() + ")" : "");
+        return "Notifications from: " + s + ".\n" + LockedMode.NAMES_NOTE;
     }
 
     /** Android 15+ hides detected one-time codes from notification listeners (Thumbwire reads notifications through one). */

@@ -17,3 +17,5 @@ javac --release 11 -nowarn -Xlint:-options -cp "$ANDROID_ALL" -d "$OUT/classes" 
 java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.a11y.TypeTwiceTest
 # Lite vs Plus: no Plus tool reaches Thumbwire Lite or the full app without Plus.
 java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.TiersTest
+# Locked-phone mode: only the harmless list while the phone is locked, and the call/timer tools' logic.
+java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.LockedModeTest

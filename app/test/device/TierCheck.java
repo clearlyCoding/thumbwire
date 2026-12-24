@@ -98,6 +98,8 @@ public class TierCheck {
         plusOnly.put("open_intent", new JSONObject().put("action", "android.settings.SETTINGS").put("kind", "broadcast").put("package", "zz.tier.check"));
         plusOnly.put("device_setting", new JSONObject().put("setting", "dark_mode"));
         plusOnly.put("files", new JSONObject().put("action", "list").put("path", "/sdcard/Download").put("limit", 1));
+        plusOnly.put("call", new JSONObject().put("action", "zz-tier-check"));   // an unknown action: answers, changes nothing
+        plusOnly.put("timer", new JSONObject().put("action", "zz-tier-check"));
         plusOnly.put("notifications open_shade", new JSONObject().put("action", "open_shade"));
         plusOnly.put("phone_data sms", new JSONObject().put("kind", "sms").put("limit", 1));
         plusOnly.put("phone_data calls", new JSONObject().put("kind", "calls").put("limit", 1));

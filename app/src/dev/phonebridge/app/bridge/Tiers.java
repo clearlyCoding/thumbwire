@@ -56,6 +56,9 @@ public final class Tiers {
         m.put("open_intent", Tier.PLUS);
         m.put("device_setting", Tier.PLUS);
         m.put("files", Tier.PLUS);
+        // Plus, new with locked-phone mode (Dec 24): both work while the phone is locked (LockedMode).
+        m.put("call", Tier.PLUS);            // answer or end a ringing call, open the emergency dialer
+        m.put("timer", Tier.PLUS);           // timers and alarms through the clock app
         TIER = Collections.unmodifiableMap(m);
     }
 
