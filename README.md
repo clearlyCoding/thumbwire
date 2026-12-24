@@ -150,6 +150,8 @@ Every result passes through the phone's masking before Claude sees it.
   value becomes a placeholder such as `[code·a1]`; the real value stays in the phone's memory for
   10 minutes. Password fields are never read.
 - **Screenshots** black out password fields and anything holding a hidden value, wherever Thumbwire can read the page. A page that hides its content from Thumbwire (some Android 14+ pages do) can't be masked, and the reply says so.
+- **The line at the top** that says what Claude is doing is for you: it isn't in Claude's
+  screenshots or in what Claude reads from the screen, and it never holds codes or long numbers.
 - **"Enter the code from my texts"** works without Claude seeing the code: `fill_masked` types
   it into the field on the phone.
 - **Seeing a hidden value** takes your approval: `reveal_masked` shows *Allow once* / *Deny* on

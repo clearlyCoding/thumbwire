@@ -176,7 +176,7 @@ class Api {
         }
         if (global >= 0) {
             for (int i = 0; i < times; i++) {
-                if (!svc.performGlobalAction(global)) {
+                if (!perform(global)) {
                     // System UI offers "dismiss the shade" only while the shade is open.
                     if (k.equals("collapse")) return new JSONObject().put("ok", true).put("note", "the shade wasn't open");
                     return new JSONObject().put("ok", false).put("error", "Android refused the " + k + " action");
@@ -851,7 +851,21 @@ class Api {
             case "split_screen": code = AccessibilityService.GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN; break;
             default: return new JSONObject().put("ok", false).put("error", "unknown global action " + a);
         }
-        return new JSONObject().put("ok", svc.performGlobalAction(code));
+        return new JSONObject().put("ok", perform(code));
+    }
+
+    /** A global action; Android's own screenshot is taken without Thumbwire's status line too, since Claude can open the file. */
+    private boolean perform(int code) {
+        if (code != AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT) return svc.performGlobalAction(code);
+        try {
+            svc.strip.blank();
+            return svc.performGlobalAction(code);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        } finally {
+            svc.strip.unblank(1500);
+        }
     }
 
     private Call.Response screenshot(Call.Request r) throws Exception {

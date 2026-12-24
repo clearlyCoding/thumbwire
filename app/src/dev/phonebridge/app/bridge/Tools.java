@@ -64,6 +64,9 @@ public final class Tools {
     public final AppPolicy policy;
     /** Claude's floating call card, swiped away before Thumbwire touches the screen. */
     final CallCard callCard;
+    /** The line at the top of the phone that says what Claude is doing. */
+    final NowLine now;
+    private final JSONObject doingSpec;
     public final JSONArray specs;
     public final String instructions;
     /** The server instructions without Plus; {upgrade} is filled in for the build (Tiers.liteInstructions). */
@@ -88,6 +91,7 @@ public final class Tools {
         this.callCard = new CallCard(dev, p -> policy.level(p) != AppPolicy.Level.BLOCKED);
         dev.callCard = callCard;
         redactor.opts = policy.options();
+        this.now = new NowLine(InAppA11y.STRIP, redactor::hasSecret);
         try (InputStream in = ctx.getAssets().open("tools.json")) {
             ByteArrayOutputStream o = new ByteArrayOutputStream();
             byte[] b = new byte[8192];
@@ -97,6 +101,7 @@ public final class Tools {
             specs = d.getJSONArray("tools");
             instructions = d.getString("instructions");
             instructionsLite = d.getString("instructions_lite");
+            doingSpec = d.optJSONObject(NowLine.ARG);
         }
         for (int i = 0; i < specs.length(); i++) byName.put(specs.getJSONObject(i).getString("name"), specs.getJSONObject(i));
     }
@@ -106,8 +111,11 @@ public final class Tools {
     /** Plus tools are offered and run: the full app with Plus on. Otherwise Thumbwire works like Lite. */
     public boolean plus() { return plan.plus(); }
 
-    /** tools/list: everything with Plus, otherwise the Lite tools only, described for Lite. */
-    public JSONArray listing() throws JSONException { return Tiers.listing(specs, plus()); }
+    /** tools/list: everything with Plus (each tool also taking NowLine.ARG), otherwise the Lite tools only, described for Lite. */
+    public JSONArray listing() throws JSONException {
+        JSONArray l = Tiers.listing(specs, plus());
+        return plus() ? NowLine.offer(l, doingSpec) : l;
+    }
 
     /** The server instructions for the current plan. */
     public String instructions() { return plus() ? instructions : Tiers.liteInstructions(instructionsLite, plan.liteBuild); }
@@ -160,13 +168,14 @@ public final class Tools {
     public JSONObject call(String name, JSONObject args) {
         long started = System.currentTimeMillis();
         String[] status = {"ok"};
+        String doing = NowLine.take(args);
         broughtBack.remove();
         callCard.begin();
         dev.takeTouchNote();
         inCall = name;
         JSONObject r;
         try {
-            r = run(name, args, status);
+            r = run(name, args, doing, status);
         } finally {
             inCall = null;
         }
@@ -212,7 +221,7 @@ public final class Tools {
         return n[0];
     }
 
-    private JSONObject run(String name, JSONObject args, String[] statusOut) {
+    private JSONObject run(String name, JSONObject args, String doing, String[] statusOut) {
         String status = "ok";
         try {
             JSONObject spec = byName.get(name);
@@ -222,7 +231,8 @@ public final class Tools {
                 return fail(Tiers.refusal(name, plan.liteBuild));
             }
             // Locked-phone mode: while the phone is securely locked, only harmless things (see LockedMode).
-            if (dev.secureLocked()) {
+            boolean locked = dev.secureLocked();
+            if (locked) {
                 String no = LockedMode.refusal(name, args);
                 if (no != null) {
                     status = "locked-mode";
@@ -243,7 +253,14 @@ public final class Tools {
                 return fail("Invalid arguments for " + name + ":" + (unknown.isEmpty() ? "" : " unknown " + unknown + ";")
                         + (missing.isEmpty() ? "" : " missing required " + missing + ";") + " allowed: " + allowed + ".");
             }
-            JSONObject r = dispatch(name, args);
+            UiTree.Screen seen = dev.last;
+            now.start(name, args, doing, locked, seen == null || seen.focusPkg.isEmpty() ? null : dev.label(seen.focusPkg), dev::label);
+            JSONObject r;
+            try {
+                r = dispatch(name, args);
+            } finally {
+                now.end(name.equals("open_app") && NowLine.isClaude(args.optString("app")));
+            }
             if (r.optBoolean("isError")) status = "error";
             return r;
         } catch (Device.Locked e) {

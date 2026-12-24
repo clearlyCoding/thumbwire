@@ -70,6 +70,17 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   later tuck it away, and a pop-up call notification goes back up; neither closes the card or
   presses its buttons. If it won't move, Thumbwire says so and never taps through it. Other apps'
   floating windows (a video, a map), Claude's approval requests and phone calls are left alone.
+- **See what Claude is doing.** While Claude works, a small see-through line under the status bar
+  says what it's on ("Opening Amna's chat to get the address"), with a blue wire running along its
+  bottom edge. Claude can send the words with any tool call (`doing`, new and optional); without
+  them Thumbwire writes a plain line ("Opening Maps"). It goes about ten seconds after the last
+  step, or two seconds after Claude goes back to its own app. Touches go straight through it, and
+  Claude never sees it: the line blanks itself for the moment a screenshot is taken (you may see it
+  blink), and its window is left out of what Thumbwire reads from the screen. Your own screenshots and
+  recordings do show it. Codes, card numbers and other long numbers never show in it, and on a
+  locked phone it names no app or person. The wire stands still when animations are off. It needs
+  Thumbwire's accessibility service, so Thumbwire Lite doesn't have it; the full app without Plus
+  shows Thumbwire's own plain lines.
 - **Lite and Plus tools.** One map in the app (`Tiers`) says which tools are Lite and which need
   Plus. Lite: `phone_status`, `notifications` (all but pulling the shade down), `media`,
   `open_app`, `list_apps` and `phone_data` contacts. Every other tool, and any tool added later

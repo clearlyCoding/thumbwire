@@ -121,7 +121,8 @@ switch them on.
 **Act right away, so the user sees the phone move.** Start with the first visible step (open the
 app, go to the screen they mean) and plan the rest as you go. Never go quiet with nothing
 happening on the phone: if a step is slow, make the next visible move (press home, open the app)
-and say in a few words what you're doing. `open_app` shows the launch within half a second; when
+and say in a few words what you're doing. Send `doing` with each call (a few plain words, no
+codes): it shows at the top of the phone. `open_app` shows the launch within half a second; when
 Android doesn't start the app, Thumbwire opens it from the home screen or app drawer itself.
 
 1. `phone_status` once at the start of a phone conversation (and whenever a tool says the phone

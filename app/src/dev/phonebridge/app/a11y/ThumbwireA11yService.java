@@ -2,9 +2,12 @@ package dev.phonebridge.app.a11y;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.ColorSpace;
@@ -31,6 +34,7 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
@@ -52,11 +56,23 @@ public class ThumbwireA11yService extends AccessibilityService {
     private final ArrayDeque<JSONObject> events = new ArrayDeque<>();
     private volatile Boolean torchOn = null;
     private CameraManager.TorchCallback torchCallback;
+    /** The line at the top of the screen that says what Claude is doing. */
+    final NowStrip strip = new NowStrip(this);
+    private BroadcastReceiver screenOff;
 
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
+        // The line never outlives the screen going off, so it can't be there on the lock screen
+        // with a name or an address in it.
+        screenOff = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context c, Intent i) {
+                strip.hideNow();
+            }
+        };
+        registerReceiver(screenOff, new IntentFilter(Intent.ACTION_SCREEN_OFF));
         try {
             CameraManager cm = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
             torchCallback = new CameraManager.TorchCallback() {
@@ -136,7 +152,23 @@ public class ThumbwireA11yService extends AccessibilityService {
         super.onDestroy();
     }
 
+    /** The windows on the screen, without Thumbwire's own status line: it's no app and covers nothing. */
+    @Override
+    public List<AccessibilityWindowInfo> getWindows() {
+        List<AccessibilityWindowInfo> all = super.getWindows();
+        if (all == null) return new ArrayList<>();
+        List<AccessibilityWindowInfo> out = new ArrayList<>(all.size());
+        for (AccessibilityWindowInfo w : all) if (!NowStrip.isMine(w.getType(), w.getTitle())) out.add(w);
+        return out;
+    }
+
     private void shutdown() {
+        strip.hideNow();
+        try {
+            if (screenOff != null) unregisterReceiver(screenOff);
+        } catch (RuntimeException ignored) {
+        }
+        screenOff = null;
         try {
             if (torchCallback != null) {
                 ((CameraManager) getSystemService(Context.CAMERA_SERVICE)).unregisterTorchCallback(torchCallback);
@@ -202,8 +234,17 @@ public class ThumbwireA11yService extends AccessibilityService {
         return p;
     }
 
-    /** Screenshot through the accessibility API (Android 11+), scaled and JPEG-compressed. */
-    byte[] screenshot(int maxDim, int quality, JSONObject meta) throws Exception {
+    /** The screen as it is, without Thumbwire's status line. */
+    private Bitmap capture() throws Exception {
+        try {
+            strip.blank();
+            return takePicture();
+        } finally {
+            strip.unblank(0);
+        }
+    }
+
+    private Bitmap takePicture() throws Exception {
         final CountDownLatch latch = new CountDownLatch(1);
         final AtomicReference<Bitmap> result = new AtomicReference<>();
         final AtomicReference<String> error = new AtomicReference<>();
@@ -235,6 +276,12 @@ public class ThumbwireA11yService extends AccessibilityService {
         }
         Bitmap bmp = result.get();
         if (bmp == null) throw new Exception(error.get() != null ? error.get() : "screenshot timed out");
+        return bmp;
+    }
+
+    /** Screenshot through the accessibility API (Android 11+), scaled and JPEG-compressed. */
+    byte[] screenshot(int maxDim, int quality, JSONObject meta) throws Exception {
+        Bitmap bmp = capture();
         int w = bmp.getWidth(), h = bmp.getHeight();
         float scale = Math.min(1f, (float) maxDim / Math.max(w, h));
         Bitmap out = scale < 1f ? Bitmap.createScaledBitmap(bmp, Math.round(w * scale), Math.round(h * scale), true) : bmp;

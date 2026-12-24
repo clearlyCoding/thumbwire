@@ -21,6 +21,27 @@ public final class InAppA11y implements A11yApi {
         return ThumbwireA11yService.instance != null;
     }
 
+    /** The line at the top of the phone. Only Thumbwire's own accessibility service can draw it: without that, nothing shows. */
+    public static final dev.phonebridge.app.bridge.NowLine.Strip STRIP = new dev.phonebridge.app.bridge.NowLine.Strip() {
+        @Override
+        public void show(String text) {
+            ThumbwireA11yService s = ThumbwireA11yService.instance;
+            if (s != null) s.strip.show(text);
+        }
+
+        @Override
+        public boolean showing() {
+            ThumbwireA11yService s = ThumbwireA11yService.instance;
+            return s != null && s.strip.showing();
+        }
+
+        @Override
+        public void hideAfter(long ms) {
+            ThumbwireA11yService s = ThumbwireA11yService.instance;
+            if (s != null) s.strip.hideAfter(ms);
+        }
+    };
+
     public static boolean listenerConnected() {
         return NotifListener.instance != null;
     }

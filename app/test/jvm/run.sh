@@ -27,3 +27,5 @@ java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.Devic
 java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.HiddenPageTest
 # Claude's call card: spotted, swiped aside before a touch, other floating windows left alone, never tapped through.
 java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.CallCardTest
+# The line at the top that says what Claude is doing: the words, what never shows, and when it goes.
+java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.NowLineTest
