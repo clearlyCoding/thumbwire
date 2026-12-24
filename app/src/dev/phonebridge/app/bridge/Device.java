@@ -520,15 +520,27 @@ public final class Device {
             }
             try {
                 // /state only: the full-tree fallback in foreground() is far too slow for this.
-                String fg = companion.req("GET", "/state", null, 1000).optString("package", "");
+                JSONObject st = companion.req("GET", "/state", null, 1000);
                 measured = true;
-                if (pkg.equals(fg) || (!fg.equals(was) && !fg.equals(own))) return true;
+                if (launchShows(pkg, was, own, st)) return true;
             } catch (IOException ignored) {
             }
             if (!measured) return true;
             if (System.currentTimeMillis() >= until) return false;
             sleep(50);
         }
+    }
+
+    /**
+     * From one /state answer: the launch shows when pkg is in front, or the app that was in front
+     * left (or its window went blank: its app then comes only from memory, which would otherwise
+     * keep naming the home screen while the new app starts).
+     */
+    static boolean launchShows(String pkg, String was, String own, JSONObject state) {
+        String fg = state == null ? "" : state.optString("package", "");
+        if (pkg.equals(fg)) return true;
+        if (state != null && state.optBoolean("package_remembered")) fg = "";
+        return !fg.equals(was) && !fg.equals(own);
     }
 
     private boolean inFront(String pkg) {

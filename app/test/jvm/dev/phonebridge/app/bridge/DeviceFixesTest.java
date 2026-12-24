@@ -87,6 +87,39 @@ public final class DeviceFixesTest {
         check("nothing in front: look for the PIN screen as usual",
                 dev.phonebridge.app.a11y.LockScreen.next(false, false) == dev.phonebridge.app.a11y.LockScreen.Step.FIND);
 
+        // M14: Android's "Viewing full screen" tip (a system window) is active over the Clock app.
+        java.util.List<String> shown = java.util.Arrays.asList("com.google.android.deskclock");
+        String me = "dev.phonebridge.app";
+        check("tip active over the Clock: the listed Clock window still counts as covering",
+                "com.google.android.deskclock".equals(dev.phonebridge.app.a11y.LockScreen.coveringApp("android", false, shown, me)));
+        check("Clock active: it covers",
+                "com.google.android.deskclock".equals(dev.phonebridge.app.a11y.LockScreen.coveringApp("com.google.android.deskclock", true, shown, me)));
+        check("plain lock screen, no app window listed: nothing covers",
+                dev.phonebridge.app.a11y.LockScreen.coveringApp("com.android.systemui", false, java.util.Collections.<String>emptyList(), me) == null);
+        check("only the lock screen's and Thumbwire's own windows listed: nothing covers",
+                dev.phonebridge.app.a11y.LockScreen.coveringApp("com.android.systemui", false, java.util.Arrays.asList("com.android.systemui", me), me) == null);
+        check("stale active window, nothing listed: nothing covers (as before)",
+                dev.phonebridge.app.a11y.LockScreen.coveringApp("com.google.android.deskclock", false, java.util.Collections.<String>emptyList(), me) == null);
+        check("no list at all: nothing covers",
+                dev.phonebridge.app.a11y.LockScreen.coveringApp(null, false, null, me) == null);
+
+        // open_app on an app that isn't running: the home screen's window goes blank as the app starts.
+        String launcher = "com.google.android.apps.nexuslauncher", clock = "com.google.android.deskclock";
+        check("home screen still in front, read from its content: no launch yet",
+                !Device.launchShows(clock, launcher, me, new JSONObject().put("package", launcher)));
+        check("home screen's window blank (app only remembered): the launch shows",
+                Device.launchShows(clock, launcher, me, new JSONObject().put("package", launcher).put("package_remembered", true)));
+        check("the app is in front: the launch shows",
+                Device.launchShows(clock, launcher, me, new JSONObject().put("package", clock)));
+        check("the app in front, only remembered (a page that hides its content): the launch shows",
+                Device.launchShows(clock, launcher, me, new JSONObject().put("package", clock).put("package_remembered", true)));
+        check("Thumbwire's own window in front: no launch yet",
+                !Device.launchShows(clock, launcher, me, new JSONObject().put("package", me)));
+        check("nothing readable before or now: no launch yet",
+                !Device.launchShows(clock, "", me, new JSONObject()));
+        check("another app came up: the launch shows",
+                Device.launchShows(clock, launcher, me, new JSONObject().put("package", "com.android.settings")));
+
         // Settings pages: open_intent's own NEW_TASK isn't a flag of the caller's.
         try {
             org.json.JSONObject none = new org.json.JSONObject();

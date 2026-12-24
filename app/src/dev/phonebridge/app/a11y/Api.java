@@ -113,7 +113,11 @@ class Api {
             }
         }
         JSONObject o = new JSONObject().put("ok", true).put("keyboard", keyboard);
+        AccessibilityNodeInfo appRoot = app == null ? null : app.getRoot();
         String pkg = windowPackage(app);
+        // The window shows no content now, so its app comes from memory (WindowOwners). Launch
+        // detection reads this as the window going blank, as an app's start does on the home screen.
+        if (pkg != null && (appRoot == null || appRoot.getPackageName() == null)) o.put("package_remembered", true);
         if (pkg == null) {
             AccessibilityNodeInfo r = svc.getRootInActiveWindow();
             if (r != null && r.getPackageName() != null) pkg = r.getPackageName().toString();
@@ -264,6 +268,17 @@ class Api {
         return false;
     }
 
+    /** The apps of the application windows Android lists now (a floating video or call left out). */
+    private List<String> shownAppPackages() {
+        List<String> out = new ArrayList<>();
+        for (AccessibilityWindowInfo w : svc.getWindows()) {
+            if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION || w.isInPictureInPictureMode()) continue;
+            String pkg = windowPackage(w);
+            if (pkg != null) out.add(pkg);
+        }
+        return out;
+    }
+
     /** Only the system UI's windows (lock screen, PIN screen, status bar), never an app's. */
     private List<AccessibilityNodeInfo> systemUiNodes() {
         List<AccessibilityNodeInfo> nodes = new ArrayList<>();
@@ -324,7 +339,8 @@ class Api {
         String activePkg = active == null || active.getPackageName() == null ? null : active.getPackageName().toString();
         // Right after waking, the active window can still name the app that was open before the lock;
         // it only counts as in front when Android lists a window of that app right now.
-        boolean covered = LockScreen.covered(activePkg, svc.getPackageName(), appWindowShown(activePkg));
+        String cover = LockScreen.coveringApp(activePkg, appWindowShown(activePkg), shownAppPackages(), svc.getPackageName());
+        boolean covered = cover != null;
         List<AccessibilityNodeInfo> nodes;
         if (covered) {
             // Another app is in front of the lock screen: look only at the system UI's windows, so a
@@ -333,7 +349,7 @@ class Api {
             List<AccessibilityNodeInfo> system = systemUiNodes();
             if (LockScreen.next(true, pinScreen(system)) == LockScreen.Step.OCCLUDED)
                 return new JSONObject().put("ok", false).put("pressed", 0).put("occluded", true)
-                        .put("error", "another app is showing over the lock screen (" + activePkg + ")");
+                        .put("error", "another app is showing over the lock screen (" + cover + ")");
             nodes = system;
         } else {
             nodes = showPinScreen();

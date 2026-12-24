@@ -33,6 +33,18 @@ public final class LockScreen {
     }
 
     /**
+     * The app covering the lock screen, or null. The active window counts first. When it doesn't
+     * (Android's own "Viewing full screen" tip, or another system window, can be active over the
+     * Clock app), any app window that Android lists right now counts too: behind the lock screen an
+     * app's windows aren't listed, so a listed one is showing over it.
+     */
+    public static String coveringApp(String activePkg, boolean activeShown, Iterable<String> shownApps, String ownPkg) {
+        if (covered(activePkg, ownPkg, activeShown)) return activePkg;
+        if (shownApps != null) for (String p : shownApps) if (covered(p, ownPkg, true)) return p;
+        return null;
+    }
+
+    /**
      * The next step. With another app in front, only the system UI's PIN screen counts (a keypad
      * in that app never does) and nothing is swiped; without it, the lock screen is searched as usual.
      */
