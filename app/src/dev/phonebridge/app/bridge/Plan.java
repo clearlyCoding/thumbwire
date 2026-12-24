@@ -23,8 +23,14 @@ public final class Plan {
     public static final int FREE = 0, PLUS = 1, ENDED = 2;
     private static final String PREFS = "plan", KEY_STATE = "state", KEY_YEARLY = "yearly", OLD_KEY_PLUS = "plus";
 
+    /** Told after every change of plan, e.g. so Hey Thumbwire can stop and delete its model off Plus. */
+    public interface Listener {
+        void onPlanChanged(int state);
+    }
+
     private final SharedPreferences prefs;
     public final boolean liteBuild;
+    public volatile Listener listener;
     private volatile int state;
     private volatile boolean yearly;
 
@@ -63,9 +69,23 @@ public final class Plan {
 
     /** The one place the plan is set, for the tools and the screens alike. The Lite build ignores it. */
     public void set(int newState, boolean newYearly) {
+        int before = state;
         state = liteBuild ? FREE : newState;
         yearly = newYearly;
         if (prefs != null) prefs.edit().putInt(KEY_STATE, newState).putBoolean(KEY_YEARLY, newYearly).remove(OLD_KEY_PLUS).apply();
+        Listener l = listener;
+        if (l != null && state != before) {
+            try {
+                l.onPlanChanged(state);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    /** The relay's word for the plan ("plus", "free", "ended"), as told to RelayClient.PlanListener. */
+    public void setFromRelay(String relayPlan) {
+        int st = "plus".equals(relayPlan) ? PLUS : "ended".equals(relayPlan) ? ENDED : FREE;
+        if (st != state) set(st, yearly);
     }
 
     public void setPlus(boolean on) { set(on ? PLUS : FREE, yearly); }

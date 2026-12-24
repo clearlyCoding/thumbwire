@@ -19,3 +19,5 @@ java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.a11y.TypeTwi
 java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.TiersTest
 # Locked-phone mode: only the harmless list while the phone is locked, and the call/timer tools' logic.
 java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.LockedModeTest
+# The plan the relay tells the phone: applied both ways, heard by listeners, ignored by the Lite build.
+java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.PlanFromRelayTest

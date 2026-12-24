@@ -546,6 +546,11 @@ public final class Bridge {
             return;
         }
         relay.accountListener = accountListener;
+        relay.planListener = plan -> {
+            // The relay is the one that knows the account's plan (and enforces it): follow it.
+            tools.plan.setFromRelay(plan);
+            changed();
+        };
         relay.start();
         // A new network (Wi-Fi to mobile data, and back) silently breaks the old connection: reconnect at once.
         netCallback = new android.net.ConnectivityManager.NetworkCallback() {
