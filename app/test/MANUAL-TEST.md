@@ -40,8 +40,8 @@ Tick each line; note the phone, Android version and what happened when something
       ⚠ *Your link changed* and *Copy my link*. The link's address part (after `/p/`) is new.
       Remove the old Thumbwire connector in Claude and add it with the new link: Claude works.
 - [ ] The old link no longer reaches the phone.
-- [ ] The relay's log shows `trust=verified` for this phone (an official build on a stock phone).
-      A debug build signed with another key shows `trust=modified`; an emulator `unverified`.
+- [ ] The relay's admin page shows this phone as *verified* (an official build on a stock phone).
+      A debug build signed with another key shows *modified*; an emulator *unverified*.
 - [ ] *Settings and help* shows ✓ *Verified* on the *Your link for Claude* card (in Lite, nothing).
 - [ ] There is no sign-in anywhere, in the full app or in Lite.
 - [ ] A second phone gets its own link, and the first phone keeps working.
