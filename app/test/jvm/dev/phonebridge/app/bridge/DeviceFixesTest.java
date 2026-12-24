@@ -106,19 +106,26 @@ public final class DeviceFixesTest {
         // open_app on an app that isn't running: the home screen's window goes blank as the app starts.
         String launcher = "com.google.android.apps.nexuslauncher", clock = "com.google.android.deskclock";
         check("home screen still in front, read from its content: no launch yet",
-                !Device.launchShows(clock, launcher, me, new JSONObject().put("package", launcher)));
+                !Device.launchShows(clock, launcher, false, me, new JSONObject().put("package", launcher)));
         check("home screen's window blank (app only remembered): the launch shows",
-                Device.launchShows(clock, launcher, me, new JSONObject().put("package", launcher).put("package_remembered", true)));
+                Device.launchShows(clock, launcher, false, me, new JSONObject().put("package", launcher).put("package_remembered", true)));
         check("the app is in front: the launch shows",
-                Device.launchShows(clock, launcher, me, new JSONObject().put("package", clock)));
+                Device.launchShows(clock, launcher, false, me, new JSONObject().put("package", clock)));
         check("the app in front, only remembered (a page that hides its content): the launch shows",
-                Device.launchShows(clock, launcher, me, new JSONObject().put("package", clock).put("package_remembered", true)));
+                Device.launchShows(clock, launcher, false, me, new JSONObject().put("package", clock).put("package_remembered", true)));
         check("Thumbwire's own window in front: no launch yet",
-                !Device.launchShows(clock, launcher, me, new JSONObject().put("package", me)));
+                !Device.launchShows(clock, launcher, false, me, new JSONObject().put("package", me)));
         check("nothing readable before or now: no launch yet",
-                !Device.launchShows(clock, "", me, new JSONObject()));
+                !Device.launchShows(clock, "", false, me, new JSONObject()));
+        String hiddenPage = "com.android.settings";
+        check("hidden page in front before the launch (already remembered), still remembered: no launch yet",
+                !Device.launchShows(clock, hiddenPage, true, me, new JSONObject().put("package", hiddenPage).put("package_remembered", true)));
+        check("hidden page in front before, the app now in front: the launch shows",
+                Device.launchShows(clock, hiddenPage, true, me, new JSONObject().put("package", clock)));
+        check("hidden page in front before, home screen came up: the launch shows",
+                Device.launchShows(clock, hiddenPage, true, me, new JSONObject().put("package", launcher)));
         check("another app came up: the launch shows",
-                Device.launchShows(clock, launcher, me, new JSONObject().put("package", "com.android.settings")));
+                Device.launchShows(clock, launcher, false, me, new JSONObject().put("package", "com.android.settings")));
 
         // Settings pages: open_intent's own NEW_TASK isn't a flag of the caller's.
         try {

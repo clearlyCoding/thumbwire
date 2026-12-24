@@ -465,13 +465,20 @@ public final class Device {
                 return m;
             }
             String before = foreground().get("package");
-            long t0 = System.currentTimeMillis();
             boolean direct = !(visibleFallback && testSkipDirectLaunch);
+            boolean beforeRemembered = false;
+            if (visibleFallback && direct) {
+                try {
+                    beforeRemembered = companion.req("GET", "/state", null, 1000).optBoolean("package_remembered");
+                } catch (IOException ignored) {
+                }
+            }
+            long t0 = System.currentTimeMillis();
             if (direct) startActivity(spec);
             String via = "launch";
             routeNote = null;
             boolean tried = false;
-            if (visibleFallback && !pkg.equals(before) && (!direct || !launchMoved(pkg, before, t0, t0 + LAUNCH_MOTION_MS))) {
+            if (visibleFallback && !pkg.equals(before) && (!direct || !launchMoved(pkg, before, beforeRemembered, t0, t0 + LAUNCH_MOTION_MS))) {
                 tried = true;
                 String r = openLikeAPerson(pkg);
                 if (r != null) via = r;
@@ -505,7 +512,7 @@ public final class Device {
      * and the app in front, cheaply, until `until`. Where neither can be read (1.0's helper), it
      * can't tell, so it reports a launch rather than taking the visible route for nothing.
      */
-    private boolean launchMoved(String pkg, String before, long since, long until) {
+    private boolean launchMoved(String pkg, String before, boolean beforeRemembered, long since, long until) {
         String own = ctx.getPackageName(), was = before == null ? "" : before;
         while (true) {
             boolean measured = false;
@@ -522,7 +529,7 @@ public final class Device {
                 // /state only: the full-tree fallback in foreground() is far too slow for this.
                 JSONObject st = companion.req("GET", "/state", null, 1000);
                 measured = true;
-                if (launchShows(pkg, was, own, st)) return true;
+                if (launchShows(pkg, was, beforeRemembered, own, st)) return true;
             } catch (IOException ignored) {
             }
             if (!measured) return true;
@@ -533,13 +540,15 @@ public final class Device {
 
     /**
      * From one /state answer: the launch shows when pkg is in front, or the app that was in front
-     * left (or its window went blank: its app then comes only from memory, which would otherwise
-     * keep naming the home screen while the new app starts).
+     * left. A window that goes blank counts as leaving (its app then comes only from memory, which
+     * would otherwise keep naming the home screen while the new app starts), but only when the
+     * window in front was read from its content before the launch: a page that hides its content
+     * (the Wi-Fi page) is remembered from the start, so being remembered tells nothing there.
      */
-    static boolean launchShows(String pkg, String was, String own, JSONObject state) {
+    static boolean launchShows(String pkg, String was, boolean wasRemembered, String own, JSONObject state) {
         String fg = state == null ? "" : state.optString("package", "");
         if (pkg.equals(fg)) return true;
-        if (state != null && state.optBoolean("package_remembered")) fg = "";
+        if (!wasRemembered && state != null && state.optBoolean("package_remembered")) fg = "";
         return !fg.equals(was) && !fg.equals(own);
     }
 
