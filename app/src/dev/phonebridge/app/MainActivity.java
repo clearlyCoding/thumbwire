@@ -189,7 +189,7 @@ public class MainActivity extends Activity {
         recentBox = null;
         big = !showMore;
         if (b.lite) showPlus = false; // Lite has no plans to show
-        if (!b.lite) accountPrompts(); // sign-in is for the full app's Plus
+        accountPrompts(); // Lite signs in too, to link the phone to its account (no plans in Lite)
         if (showPlus) renderPlus();
         else if (showMore) renderMore();
         else if (!b.setupDone()) renderWizard();
@@ -689,19 +689,24 @@ public class MainActivity extends Activity {
         String acct = b.account();
         String trust = b.trust();
         String trustLine = trust.equals("verified") ? "✓ Verified: the official Thumbwire app, with its key in this phone's secure hardware."
-                : trust.equals("modified") ? "This copy of Thumbwire isn't the official app, so some features may be off."
+                // The relay only knows the full app's package and key yet, so it calls Lite "modified": say nothing.
+                : trust.equals("modified") ? b.lite ? null : "This copy of Thumbwire isn't the official app, so some features may be off."
                 : trust.equals("unverified") ? "This phone couldn't be verified (no key attestation, or an unlocked bootloader), "
                 + "so some features may be off." : null;
         LinearLayout c;
         if (!acct.isEmpty()) {
             c = card("◉", OK, "Your account", "This phone is linked to " + acct + ". Claude reaches it through your "
                     + "account's connector, which stays the same if you move to a new phone: just sign in there.");
-            c.addView(button("Manage your account", false, v -> openCustomTab(ACCOUNT_PAGE)));
+            // Lite links no web page: the account page sells Plus, and Lite carries no Plus offer.
+            if (!b.lite) c.addView(button("Manage your account", false, v -> openCustomTab(ACCOUNT_PAGE)));
             c.addView(button("Unlink this phone", false, v -> new android.app.AlertDialog.Builder(this)
-                    .setTitle("Unlink this phone?").setMessage("It stays on Thumbwire's Free features until you link it again.")
+                    .setTitle("Unlink this phone?").setMessage(b.lite
+                            ? "Thumbwire Lite keeps working with its own link, and Claude needs that link again."
+                            : "It stays on Thumbwire's Free features until you link it again.")
                     .setPositiveButton("Unlink", (d, w) -> b.unlink()).setNegativeButton("Cancel", null).show()));
         } else {
-            c = card("◉", MUTED, "Sign in with Google", "Link this phone to your Thumbwire account, which holds your plan. "
+            c = card("◉", MUTED, "Sign in with Google", "Link this phone to your Thumbwire account"
+                    + (b.lite ? ". " : ", which holds your plan. ")
                     + "One phone per account: signing in on a new phone later moves Claude there, with the same connector. "
                     + "You sign in on thumbwire.com, then confirm here.");
             c.addView(button("Sign in with Google", true, v -> {
@@ -877,7 +882,7 @@ public class MainActivity extends Activity {
                     render();
                 }).setNegativeButton("Cancel", null).show()));
         root.addView(lc);
-        if (!b.lite) root.addView(accountCard());
+        root.addView(accountCard());
         if (advancedProtection && !b.lite) root.addView(advancedProtectionCard()); // it only blocks accessibility
         root.addView(permissionsCard());
         root.addView(privacyCard());
