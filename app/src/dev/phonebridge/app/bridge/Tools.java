@@ -69,21 +69,21 @@ public final class Tools {
     private final JSONObject doingSpec;
     public final JSONArray specs;
     public final String instructions;
-    /** The server instructions without Plus; {upgrade} is filled in for the build (Tiers.liteInstructions). */
+    /** The server instructions of Thumbwire Lite. */
     public final String instructionsLite;
-    /** Lite or Plus: what Claude is offered and may call (Tiers decides which tool is which). */
-    public final Plan plan;
+    /** Full or Lite: what Claude is offered and may call (Tiers decides which tool is which). */
+    public final Flavor flavor;
     private final Map<String, JSONObject> byName = new LinkedHashMap<>();
     private long lastNew;
 
     public Tools(Context ctx, Device dev, Notifs notifs, Audit audit) throws Exception {
-        this(ctx, dev, notifs, audit, new Plan(ctx));
+        this(ctx, dev, notifs, audit, new Flavor(ctx));
     }
 
-    public Tools(Context ctx, Device dev, Notifs notifs, Audit audit, Plan plan) throws Exception {
+    public Tools(Context ctx, Device dev, Notifs notifs, Audit audit, Flavor flavor) throws Exception {
         this.ctx = ctx;
-        this.plan = plan;
-        dev.directRoute = () -> !plan.plus();
+        this.flavor = flavor;
+        dev.directRoute = () -> flavor.lite;
         this.dev = dev;
         this.notifs = notifs;
         this.audit = audit;
@@ -108,17 +108,17 @@ public final class Tools {
 
     public boolean has(String name) { return byName.containsKey(name); }
 
-    /** Plus tools are offered and run: the full app with Plus on. Otherwise Thumbwire works like Lite. */
-    public boolean plus() { return plan.plus(); }
+    /** The full app, where every tool is offered and runs. Thumbwire Lite has the Lite tools only. */
+    public boolean full() { return !flavor.lite; }
 
-    /** tools/list: everything with Plus (each tool also taking NowLine.ARG), otherwise the Lite tools only, described for Lite. */
+    /** tools/list: everything (each tool also taking NowLine.ARG); in Thumbwire Lite the Lite tools only, described for Lite. */
     public JSONArray listing() throws JSONException {
-        JSONArray l = Tiers.listing(specs, plus());
-        return plus() ? NowLine.offer(l, doingSpec) : l;
+        JSONArray l = Tiers.listing(specs, full());
+        return full() ? NowLine.offer(l, doingSpec) : l;
     }
 
-    /** The server instructions for the current plan. */
-    public String instructions() { return plus() ? instructions : Tiers.liteInstructions(instructionsLite, plan.liteBuild); }
+    /** The server instructions for this build. */
+    public String instructions() { return full() ? instructions : instructionsLite; }
 
     // ------------------------------------------------------------------ results
 
@@ -226,9 +226,9 @@ public final class Tools {
         try {
             JSONObject spec = byName.get(name);
             if (spec == null) return fail("Unknown tool " + name + ".");
-            if (!Tiers.allowed(name, args, plus())) {
-                status = "needs-plus";
-                return fail(Tiers.refusal(name, plan.liteBuild));
+            if (!Tiers.allowed(name, args, full())) {
+                status = "not-in-lite";
+                return fail(Tiers.refusal(name));
             }
             // Locked-phone mode: while the phone is securely locked, only harmless things (see LockedMode).
             boolean locked = dev.secureLocked();
@@ -265,8 +265,8 @@ public final class Tools {
             return r;
         } catch (Device.Locked e) {
             status = "locked";
-            // unlock is a Plus tool, so without Plus the only way past the lock is the user.
-            return safeFail(plus() ? e.getMessage() : "The phone is locked. Ask the user to unlock it, then try again.");
+            // Lite has no unlock tool, so there the only way past the lock is the user.
+            return safeFail(full() ? e.getMessage() : "The phone is locked. Ask the user to unlock it, then try again.");
         } catch (Bad | IllegalArgumentException e) {
             status = "error";
             return safeFail(e.getMessage());
@@ -331,8 +331,8 @@ public final class Tools {
     /** compare false: don't hold the new screen against the last reading (it may rightly be the same). */
     String observe(int settleMs, String prefix, String before, boolean compare) {
         Device.sleep(Math.max(0, settleMs));
-        // Without Plus, results never carry the screen: reading it is a Plus tool.
-        if (!plus()) return prefix;
+        // In Lite, results never carry the screen: reading it is for the full app.
+        if (!full()) return prefix;
         if (!compare) before = null;
         else if (before == null && dev.last != null) before = dev.last.signature();
         try {
@@ -461,17 +461,17 @@ public final class Tools {
         boolean kg = (Boolean) st.get("keyguard"), locked = (Boolean) st.get("secure"), awake = (Boolean) st.get("awake");
         boolean kb = false;
         try {
-            if (plus()) kb = dev.keyboardShown();
+            if (full()) kb = dev.keyboardShown();
         } catch (Exception ignored) {
         }
-        if (!plus()) fg = null; // the app in front comes from the accessibility service: Plus
+        if (!full()) fg = null; // the app in front comes from the accessibility service, which Lite doesn't have
         StringBuilder s = new StringBuilder();
         s.append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append(", Android ").append(Build.VERSION.RELEASE)
                 .append(" (SDK ").append(Build.VERSION.SDK_INT).append(") — ")
                 .append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss zzz (EEEE)", Locale.US).format(new Date())).append('\n');
         s.append("Screen: ").append(awake ? "on" : String.valueOf(st.get("wakefulness")).toLowerCase(Locale.ROOT))
                 .append(locked ? ", LOCKED" : (kg ? ", lock screen (no PIN)" : ""));
-        if (plus()) s.append("; foreground: ").append(fg != null ? dev.label(fg) : focus.getOrDefault("system_window", "?"))
+        if (full()) s.append("; foreground: ").append(fg != null ? dev.label(fg) : focus.getOrDefault("system_window", "?"))
                 .append(" (").append(fg == null ? "-" : fg).append("); keyboard ").append(kb ? "shown" : "hidden");
         s.append('\n');
         Intent bi = ctx.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
@@ -520,8 +520,8 @@ public final class Tools {
         StatFs fs = new StatFs(Environment.getDataDirectory().getPath());
         s.append("Storage: ").append(gb(fs.getAvailableBytes())).append(" free of ").append(gb(fs.getTotalBytes())).append('\n');
         s.append("Thumbwire: ");
-        if (plus()) s.append("accessibility ").append(dev.useCompanion() ? "on" : "OFF").append("; ");
-        else s.append(plan.liteBuild ? "Lite" : "Free (no Plus)").append("; ");
+        if (full()) s.append("accessibility ").append(dev.useCompanion() ? "on" : "OFF").append("; ");
+        else s.append("Lite; ");
         s.append("notification access ").append(dev.companion.notificationsAvailable() ? "on" : "OFF");
         return ok(s.toString());
     }
@@ -788,7 +788,7 @@ public final class Tools {
     /** After going to the home screen or an app: a call card that came up with it goes first, then the screen is read. */
     JSONObject arrived(String msg, boolean obs, int settleMs) throws Exception {
         if (obs) Device.sleep(settleMs);
-        if (plus()) callCard.clear();
+        if (full()) callCard.clear();
         return ok(obs ? observe(0, msg, null) : msg);
     }
 
@@ -1046,7 +1046,7 @@ public final class Tools {
         if (pkg == null) {
             List<String[]> m = dev.matchApp(name);
             if (m.isEmpty()) return fail("No installed app matches \"" + name + "\". It may not be installed"
-                    + (plus() ? ": offer to search the Play Store (open_intent url=\"market://search?q=" + name + "\")." : "."));
+                    + (full() ? ": offer to search the Play Store (open_intent url=\"market://search?q=" + name + "\")." : "."));
             int top = Integer.parseInt(m.get(0)[2]);
             int second = m.size() > 1 ? Integer.parseInt(m.get(1)[2]) : -1000;
             if (top >= 550 && (top - second >= 100 || top >= 900)) pkg = m.get(0)[0];
@@ -1057,11 +1057,11 @@ public final class Tools {
             }
         }
         dev.ensureReady(false);
-        // Opening it from the home screen or app drawer taps the screen: Plus only.
-        Map<String, Object> r = dev.launch(pkg, plus());
+        // Opening it from the home screen or app drawer taps the screen: not in Lite.
+        Map<String, Object> r = dev.launch(pkg, full());
         String via = String.valueOf(r.get("via"));
         Object note = r.get("route_note");
-        if (!plus()) { // Lite: say only whether it opened, never which app is in front (that's the screen, a Plus tool)
+        if (!full()) { // Lite: say only whether it opened, never which app is in front (that's the screen)
             if (Boolean.TRUE.equals(r.get("opened"))) return ok("Opened " + dev.label(pkg) + " (" + pkg + ").");
             Object how = r.get("direct");
             return ok(how instanceof Notify.Opened ? Notify.said((Notify.Opened) how, dev.label(pkg) + " (" + pkg + ")")
@@ -1075,11 +1075,11 @@ public final class Tools {
         // Claude opens it again): that isn't "unchanged", so don't compare with the old reading.
         if (CallCard.CALL_APPS.contains(pkg)) return ok(obs ? observe(900, msg, null, !opened) : msg); // back to the call itself
         if (obs) Device.sleep(900);
-        if (plus()) callCard.clear();
+        if (full()) callCard.clear();
         return ok(obs ? observe(0, msg, null, !opened) : msg);
     }
 
-    /** open_app's reply line (Plus): whether it opened, and by which route, as it happened. */
+    /** open_app's reply line (full app): whether it opened, and by which route, as it happened. */
     static String openMessage(String label, String pkg, boolean opened, String via, boolean triedVisible, String note, String foreground) {
         long secs = Device.LAUNCH_MOTION_MS / 1000;
         if (!opened) return "Asked Android to open " + pkg + "; the foreground app is now " + foreground + " (it may still be loading"
@@ -1162,7 +1162,7 @@ public final class Tools {
         if (action.equals("open") || action.equals("dismiss") || action.equals("reply") || action.equals("press")) {
             if (key == null) return fail("Give the notification key (from notifications action=list).");
             if (!dev.companion.notificationsAvailable()) return fail("Acting on a notification directly needs Thumbwire's notification access. "
-                    + (plus() ? "Instead: notifications action=open_shade, then tap it on screen. " : "") + "(" + Device.NOTIF_OFF + ")");
+                    + (full() ? "Instead: notifications action=open_shade, then tap it on screen. " : "") + "(" + Device.NOTIF_OFF + ")");
             if (action.equals("reply") && str(a, "text") == null) return fail("Give the reply text.");
             Map<String, Object> target = notifs.current.get(key);
             if (target != null && policy.level((String) target.get("pkg")) == AppPolicy.Level.BLOCKED) throw blocked((String) target.get("pkg"));
@@ -1251,21 +1251,21 @@ public final class Tools {
 
     /** Android 15+ hides detected one-time codes from notification listeners (Thumbwire reads notifications through one). */
     String otpNote(List<Map<String, Object>> items) {
-        return otpNote(items, Build.VERSION.SDK_INT, plus());
+        return otpNote(items, Build.VERSION.SDK_INT, full());
     }
 
     /**
      * Android 15 and later hide notifications that hold a code ("Sensitive notification content
      * hidden"). A texted code can still be read from the texts, where Thumbwire masks it as a
-     * placeholder that fill_masked can enter; reading texts is a Plus tool, so without Plus the
-     * note sends the user to their texts app instead (and says nothing about Plus).
+     * placeholder that fill_masked can enter; Thumbwire Lite can't read texts, so there the
+     * note sends the user to their texts app instead.
      */
-    static String otpNote(List<Map<String, Object>> items, int sdk, boolean plus) {
+    static String otpNote(List<Map<String, Object>> items, int sdk, boolean full) {
         if (sdk < 35) return "";
         for (Map<String, Object> n : items) {
             String blob = n.get("title") + " " + n.get("text") + " " + n.get("big_text");
             if (blob.toLowerCase(Locale.ROOT).contains("content hidden"))
-                return plus
+                return full
                         ? "\n(Android hides one-time codes in notifications from Thumbwire. For a code that came by text, read the "
                                 + "texts instead: phone_data kind=sms returns the code as a placeholder, and fill_masked enters it. "
                                 + "For a code from another app, open the message in that app.)"

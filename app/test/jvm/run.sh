@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the JVM tests for code that normally needs a phone: type_text's typing logic against fake
-# text fields, and the Lite/Plus tool split (TiersTest). Needs a JDK and Robolectric's android-all jar (the Android framework as plain Java):
+# text fields, and Thumbwire Lite's tool limit (TiersTest). Needs a JDK and Robolectric's android-all jar (the Android framework as plain Java):
 #   curl -LO https://repo.maven.apache.org/maven2/org/robolectric/android-all/14-robolectric-10818077/android-all-14-robolectric-10818077.jar
 #   ANDROID_ALL=android-all-14-robolectric-10818077.jar app/test/jvm/run.sh
 set -euo pipefail
@@ -15,12 +15,10 @@ javac --release 11 -nowarn -Xlint:-options -d "$OUT/log" test/jvm/android/util/L
 javac --release 11 -nowarn -Xlint:-options -cp "$ANDROID_ALL" -d "$OUT/classes" @"$OUT/sources.txt"
 # The stand-in Log comes first: Android's own Log is native code.
 java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.a11y.TypeTwiceTest
-# Lite vs Plus: no Plus tool reaches Thumbwire Lite or the full app without Plus.
+# Thumbwire Lite has only its own tools; the full app has every tool.
 java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.TiersTest
 # Locked-phone mode: only the harmless list while the phone is locked, and the call/timer tools' logic.
 java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.LockedModeTest
-# The plan the relay tells the phone: applied both ways, heard by listeners, ignored by the Lite build.
-java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.PlanFromRelayTest
 # The fixes from the v2 device run: Settings pages, PIN retry, dark mode switch, hidden codes.
 java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.DeviceFixesTest
 # Pages that hide their content from Thumbwire (Android 14+): named, screenshot suggested, no long wait.

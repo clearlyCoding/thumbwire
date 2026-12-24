@@ -62,15 +62,6 @@ public final class RelayClient {
         void onLinkError(String message);
     }
 
-    /**
-     * The plan the relay applies to this phone: "plus", "free" or "ended" (Free after paid Plus ran
-     * out). Told in the welcome and again whenever it changes. A relay that doesn't say (Thumbwire 1's,
-     * or a self-hosted one) never calls this. Called on the relay's thread.
-     */
-    public interface PlanListener {
-        void onPlan(String plan);
-    }
-
     public interface Listener {
         /** connected: the relay accepted the phone; base: its address, e.g. https://relay/p/<id>; error: why not. */
         void onState(boolean connected, String base, String error);
@@ -100,9 +91,6 @@ public final class RelayClient {
     /** This phone's own address now belongs to its account's newer phone: it has no link of its own. */
     public volatile boolean moved;
     public volatile AccountListener accountListener;
-    public volatile PlanListener planListener;
-    /** The plan the relay last told this phone, or "" if it never did. */
-    public volatile String plan = "";
 
     public RelayClient(String relay, Signer signer, int localPort, String appVersion, Listener listener) {
         this.uri = relayUri(relay);
@@ -229,7 +217,6 @@ public final class RelayClient {
             } catch (Exception ignored) {
             }
         }
-        if (!welcome.optString("plan").isEmpty()) planMessage(welcome.optString("plan"));
         notifyState();
         // The relay pings every 25 seconds; three missed pings mean the connection is gone.
         w.setReadTimeout(80000);
@@ -241,18 +228,6 @@ public final class RelayClient {
             if (t.equals("req")) pool.execute(() -> answer(w, m));
             else if (t.equals("error")) throw new Refused(m.optString("msg", "the relay dropped this phone"));
             else if (t.startsWith("link") || t.equals("unlinked")) accountMessage(m);
-            else if (t.equals("plan")) planMessage(m.optString("plan"));
-        }
-    }
-
-    private void planMessage(String p) {
-        if (!p.equals("plus") && !p.equals("free") && !p.equals("ended")) return; // a plan this app doesn't know
-        plan = p;
-        PlanListener l = planListener;
-        if (l == null) return;
-        try {
-            l.onPlan(p);
-        } catch (Exception ignored) {
         }
     }
 

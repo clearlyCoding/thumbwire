@@ -179,11 +179,11 @@ public final class DeviceFixesTest {
         // Codes hidden in notifications.
         List<Map<String, Object>> hidden = new ArrayList<>();
         hidden.add(notif("Messages", "Sensitive notification content hidden"));
-        String plusNote = Tools.otpNote(hidden, 37, true);
-        check("Plus: points to the texts", plusNote.contains("phone_data kind=sms") && plusNote.contains("fill_masked"));
-        String freeNote = Tools.otpNote(hidden, 37, false);
-        check("without Plus: texts app, no Plus tool or upsell", freeNote.contains("texts app") && !freeNote.contains("phone_data")
-                && !freeNote.toLowerCase().contains("plus"));
+        String fullNote = Tools.otpNote(hidden, 37, true);
+        check("full app: points to the texts", fullNote.contains("phone_data kind=sms") && fullNote.contains("fill_masked"));
+        String liteNote = Tools.otpNote(hidden, 37, false);
+        check("Lite: texts app, no tool it lacks, no offer", liteNote.contains("texts app") && !liteNote.contains("phone_data")
+                && !liteNote.toLowerCase().contains("plus"));
         List<Map<String, Object>> plain = new ArrayList<>();
         plain.add(notif("Sara", "Dinner at 7?"));
         check("no note when nothing is hidden", Tools.otpNote(plain, 37, true).isEmpty());

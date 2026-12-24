@@ -17,17 +17,16 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * Checks one running Thumbwire against one subscription level, over its MCP address:
- *   java TierCheck <mcp-url> lite-build|full-free|full-plus
+ * Checks one running Thumbwire over its MCP address:
+ *   java TierCheck <mcp-url> lite|full
  *
- * lite-build: Thumbwire Lite (Google Play). full-free: the full app without Plus. full-plus: the full
- * app with Plus. For each level it checks what Claude is offered (tools/list), that every Lite
- * request works, and the fail tests: every request that Plus allows must be refused in lite-build
- * and full-free, with the right wording, and must not be refused in full-plus.
+ * lite: Thumbwire Lite (Google Play). full: the full app, where every tool is offered to everyone.
+ * For each it checks what Claude is offered (tools/list), that every Lite request works, and that
+ * every other request is refused in Lite, with the right wording, and never in the full app.
  *
  * The requests are chosen to change nothing on the phone: reads, a tap and typing on text that
  * isn't on screen, made-up placeholders, a short wait. open_app opens Clock; press_key presses Home
- * (full-plus only, as the refused calls never run). "Plus allows" means only "not refused": files
+ * (full only, as the refused calls never run). "full app allows" means only "not refused": files
  * fails without All files access, and the typing tools answer "not found" for their made-up targets.
  */
 public class TierCheck {
@@ -36,13 +35,13 @@ public class TierCheck {
     static final List<String> failures = new ArrayList<>();
 
     public static void main(String[] a) throws Exception {
-        if (a.length != 2 || !a[1].matches("lite-build|full-free|full-plus")) {
-            System.err.println("usage: TierCheck <mcp-url> lite-build|full-free|full-plus");
+        if (a.length != 2 || !a[1].matches("lite|full")) {
+            System.err.println("usage: TierCheck <mcp-url> lite|full");
             System.exit(2);
         }
         url = a[0];
         String level = a[1];
-        boolean plus = level.equals("full-plus"), liteBuild = level.equals("lite-build");
+        boolean full = level.equals("full");
         System.out.println("== " + level + " at " + url.replaceAll("/[^/]+/mcp$", "/<token>/mcp"));
 
         JSONObject init = rpc("initialize", new JSONObject().put("protocolVersion", "2025-06-18")
@@ -53,20 +52,18 @@ public class TierCheck {
         // What Claude is offered.
         JSONArray tools = rpc("tools/list", new JSONObject()).getJSONObject("result").getJSONArray("tools");
         Set<String> offered = new TreeSet<>(Tiers.names(tools)), want = new TreeSet<>();
-        for (Map.Entry<String, Tiers.Tier> e : Tiers.TIER.entrySet()) if (plus || e.getValue() == Tiers.Tier.LITE) want.add(e.getKey());
+        for (Map.Entry<String, Tiers.Tier> e : Tiers.TIER.entrySet()) if (full || e.getValue() == Tiers.Tier.LITE) want.add(e.getKey());
         check("tools/list offers exactly " + want.size() + " tools", offered.equals(want), "offered " + offered);
         String all = tools.toString();
         check("no lite_description goes out", !all.contains("lite_description"), "");
-        if (!plus) {
+        check("nothing about a paid plan", !all.contains("Thumbwire Plus") && !instructions.contains("Thumbwire Plus"), "");
+        if (!full) {
             check("notifications offers no open_shade", !enumOf(tools, "notifications", "action").contains("open_shade"), enumOf(tools, "notifications", "action").toString());
             check("phone_data offers contacts only", enumOf(tools, "phone_data", "kind").toString().equals("[contacts]"), enumOf(tools, "phone_data", "kind").toString());
-        }
-        if (liteBuild) {
-            check("Lite offers no Plus upsell", !all.contains("Thumbwire Plus") && !instructions.contains("Thumbwire Plus"), "");
             check("Lite carries no download link", !all.matches("(?s).*https?://.*") && !instructions.matches("(?s).*https?://.*"), "");
         }
 
-        // Requests that work at every level.
+        // Requests that work in both apps.
         Map<String, JSONObject> lite = new LinkedHashMap<>();
         lite.put("phone_status", new JSONObject());
         lite.put("notifications (default list)", new JSONObject());
@@ -82,41 +79,40 @@ public class TierCheck {
             check("works: " + e.getKey(), !r.optBoolean("isError"), text(r));
         }
 
-        // Requests that Plus allows: refused without Plus, never refused with it.
-        Map<String, JSONObject> plusOnly = new LinkedHashMap<>();
-        plusOnly.put("screen", new JSONObject());
-        plusOnly.put("tap", new JSONObject().put("text", "zz-tier-check-no-such-text"));
-        plusOnly.put("type_text", new JSONObject().put("text", "x").put("field", "zz-tier-check-no-such-field"));
-        plusOnly.put("fill_masked", new JSONObject().put("placeholder", "[code·zz]").put("field", "zz-tier-check-no-such-field"));
-        plusOnly.put("reveal_masked", new JSONObject().put("placeholder", "[code·zz]").put("reason", "tier check"));
-        plusOnly.put("scroll", new JSONObject().put("direction", "down").put("until_text", "zz-tier-check").put("max_scrolls", 0));
-        plusOnly.put("swipe", new JSONObject().put("x1", 0.5).put("y1", 0.5).put("x2", 0.5).put("y2", 0.5).put("coords", "fraction"));
-        plusOnly.put("press_key", new JSONObject().put("key", "home"));
-        plusOnly.put("unlock", new JSONObject());
-        plusOnly.put("wait", new JSONObject().put("seconds", 0.2));
-        plusOnly.put("clipboard", new JSONObject().put("action", "get"));
-        plusOnly.put("open_intent", new JSONObject().put("action", "android.settings.SETTINGS").put("kind", "broadcast").put("package", "zz.tier.check"));
-        plusOnly.put("device_setting", new JSONObject().put("setting", "dark_mode"));
-        plusOnly.put("files", new JSONObject().put("action", "list").put("path", "/sdcard/Download").put("limit", 1));
-        plusOnly.put("call", new JSONObject().put("action", "zz-tier-check"));   // an unknown action: answers, changes nothing
-        plusOnly.put("timer", new JSONObject().put("action", "zz-tier-check"));
-        plusOnly.put("notifications open_shade", new JSONObject().put("action", "open_shade"));
-        plusOnly.put("phone_data sms", new JSONObject().put("kind", "sms").put("limit", 1));
-        plusOnly.put("phone_data calls", new JSONObject().put("kind", "calls").put("limit", 1));
-        plusOnly.put("phone_data calendar", new JSONObject().put("kind", "calendar").put("limit", 1));
-        String refused = liteBuild ? "isn't part of Thumbwire Lite" : "needs Thumbwire Plus";
-        for (Map.Entry<String, JSONObject> e : plusOnly.entrySet()) {
+        // Requests for the full app only: refused in Lite, never refused in the full app.
+        Map<String, JSONObject> fullOnly = new LinkedHashMap<>();
+        fullOnly.put("screen", new JSONObject());
+        fullOnly.put("tap", new JSONObject().put("text", "zz-tier-check-no-such-text"));
+        fullOnly.put("type_text", new JSONObject().put("text", "x").put("field", "zz-tier-check-no-such-field"));
+        fullOnly.put("fill_masked", new JSONObject().put("placeholder", "[code·zz]").put("field", "zz-tier-check-no-such-field"));
+        fullOnly.put("reveal_masked", new JSONObject().put("placeholder", "[code·zz]").put("reason", "tier check"));
+        fullOnly.put("scroll", new JSONObject().put("direction", "down").put("until_text", "zz-tier-check").put("max_scrolls", 0));
+        fullOnly.put("swipe", new JSONObject().put("x1", 0.5).put("y1", 0.5).put("x2", 0.5).put("y2", 0.5).put("coords", "fraction"));
+        fullOnly.put("press_key", new JSONObject().put("key", "home"));
+        fullOnly.put("unlock", new JSONObject());
+        fullOnly.put("wait", new JSONObject().put("seconds", 0.2));
+        fullOnly.put("clipboard", new JSONObject().put("action", "get"));
+        fullOnly.put("open_intent", new JSONObject().put("action", "android.settings.SETTINGS").put("kind", "broadcast").put("package", "zz.tier.check"));
+        fullOnly.put("device_setting", new JSONObject().put("setting", "dark_mode"));
+        fullOnly.put("files", new JSONObject().put("action", "list").put("path", "/sdcard/Download").put("limit", 1));
+        fullOnly.put("call", new JSONObject().put("action", "zz-tier-check"));   // an unknown action: answers, changes nothing
+        fullOnly.put("timer", new JSONObject().put("action", "zz-tier-check"));
+        fullOnly.put("notifications open_shade", new JSONObject().put("action", "open_shade"));
+        fullOnly.put("phone_data sms", new JSONObject().put("kind", "sms").put("limit", 1));
+        fullOnly.put("phone_data calls", new JSONObject().put("kind", "calls").put("limit", 1));
+        fullOnly.put("phone_data calendar", new JSONObject().put("kind", "calendar").put("limit", 1));
+        for (Map.Entry<String, JSONObject> e : fullOnly.entrySet()) {
             String tool = e.getKey().split(" ")[0];
             JSONObject r = call(tool, e.getValue());
             String t = text(r);
             boolean wasRefused = t.contains("isn't part of Thumbwire Lite") || t.contains("needs Thumbwire Plus");
-            if (plus) check("Plus allows: " + e.getKey(), !wasRefused, t);
+            if (full) check("full app allows: " + e.getKey(), !wasRefused, t);
             else {
-                check("refused without Plus: " + e.getKey(), r.optBoolean("isError") && t.contains(refused), t);
-                if (liteBuild) check("Lite refusal has no upsell or link: " + e.getKey(), !t.contains("Plus") && !t.matches("(?s).*https?://.*"), t);
+                check("refused in Lite: " + e.getKey(), r.optBoolean("isError") && t.contains("isn't part of Thumbwire Lite"), t);
+                check("Lite refusal has no offer or link: " + e.getKey(), !t.contains("Plus") && !t.matches("(?s).*https?://.*"), t);
             }
         }
-        if (plus) check("Plus covers every Plus tool", plusOnlyTools(plusOnly).equals(plusTools()), plusOnlyTools(plusOnly) + " vs " + plusTools());
+        if (full) check("every tool outside Lite was tried", triedTools(fullOnly).equals(fullTools()), triedTools(fullOnly) + " vs " + fullTools());
 
         // A tool name nobody knows is an error, not a call.
         JSONObject unknown = rpc("tools/call", new JSONObject().put("name", "zz_tier_check_tool").put("arguments", new JSONObject()));
@@ -128,13 +124,13 @@ public class TierCheck {
         System.exit(fail == 0 ? 0 : 1);
     }
 
-    static Set<String> plusTools() {
+    static Set<String> fullTools() {
         Set<String> s = new TreeSet<>();
-        for (Map.Entry<String, Tiers.Tier> e : Tiers.TIER.entrySet()) if (e.getValue() == Tiers.Tier.PLUS) s.add(e.getKey());
+        for (Map.Entry<String, Tiers.Tier> e : Tiers.TIER.entrySet()) if (e.getValue() == Tiers.Tier.FULL) s.add(e.getKey());
         return s;
     }
 
-    static Set<String> plusOnlyTools(Map<String, JSONObject> m) {
+    static Set<String> triedTools(Map<String, JSONObject> m) {
         Set<String> s = new TreeSet<>();
         for (String k : m.keySet()) if (!k.contains(" ")) s.add(k);
         return s;

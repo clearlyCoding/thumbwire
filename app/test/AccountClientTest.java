@@ -75,7 +75,6 @@ public class AccountClientTest {
 
             public void onLinkError(String message) { events.add("error " + message); }
         };
-        rc.planListener = plan -> events.add("plan " + plan);
         rc.start();
 
         // The hello carries the attestation chain; the welcome's trust and (empty) account are taken in.
@@ -124,13 +123,6 @@ public class AccountClientTest {
         rc.unlink();
         check(relay.next().getString("t").equals("unlink"), "Unlink this phone tells the relay");
 
-        // The relay tells the phone its plan whenever it changes; a plan this app doesn't know is ignored.
-        relay.send(new JSONObject().put("t", "plan").put("plan", "plus"));
-        check(take(events).equals("plan plus") && rc.plan.equals("plus"), "plan message: Plus passed on");
-        relay.send(new JSONObject().put("t", "plan").put("plan", "gold"));
-        relay.send(new JSONObject().put("t", "plan").put("plan", "ended"));
-        check(take(events).equals("plan ended"), "unknown plan ignored, then Plus ended passed on");
-
         // Reconnecting while linked: the welcome brings the account's link.
         relay.drop();
         relay.next(); // the new hello
@@ -139,13 +131,15 @@ public class AccountClientTest {
         String w = take(events);
         check(w.equals("welcome a•••@example.com http://relay/p/bbbbbbbbbbbbbbbb account-secret-0123456789 false"), "welcome brings the account's link: " + w);
 
-        // The welcome carries the plan too.
+        // Thumbwire is free: a plan from an older relay means nothing to the app.
         relay.drop();
         relay.next();
         relay.send(new JSONObject().put("t", "welcome").put("id", "aaaaaaaaaaaaaaaa").put("base", "http://relay/p/bbbbbbbbbbbbbbbb")
                 .put("trust", "verified").put("account", "a•••@example.com").put("token", "account-secret-0123456789").put("plan", "free"));
         take(events); // the welcome
-        check(take(events).equals("plan free") && rc.plan.equals("free"), "welcome's plan passed on");
+        relay.send(new JSONObject().put("t", "plan").put("plan", "ended"));
+        relay.send(new JSONObject().put("t", "link_url").put("url", "https://thumbwire.com/link?c=xyz"));
+        check(take(events).equals("url https://thumbwire.com/link?c=xyz") && rc.connected, "an older relay's plan messages are ignored");
 
         rc.stop();
         System.out.println(failures == 0 ? "PASS" : "FAIL (" + failures + ")");

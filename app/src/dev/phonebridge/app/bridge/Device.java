@@ -719,9 +719,9 @@ public final class Device {
     }
 
     /**
-     * Whether apps may be opened without the accessibility service (Thumbwire works like Lite: the
-     * Lite build, or the full app without Plus). With Plus, a missing accessibility service is an
-     * error that says how to turn it back on. Set by Tools from its Plan.
+     * Whether apps may be opened without the accessibility service (Thumbwire Lite). In the full
+     * app, a missing accessibility service is an error that says how to turn it back on. Set by
+     * Tools from its Flavor.
      */
     public volatile java.util.function.BooleanSupplier directRoute = () -> false;
 

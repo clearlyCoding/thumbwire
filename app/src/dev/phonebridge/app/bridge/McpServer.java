@@ -322,7 +322,7 @@ public final class McpServer extends Thread {
                 case "tools/list": {
                     Runnable r = onToolsListed;
                     if (r != null) r.run();
-                    // Without Plus, only the Lite tools (Tiers): Claude isn't offered what would be refused.
+                    // Thumbwire Lite lists only its own tools (Tiers): Claude isn't offered what would be refused.
                     return ok(id, new JSONObject().put("tools", tools.listing()));
                 }
                 case "tools/call": {

@@ -18,6 +18,7 @@ import dev.phonebridge.app.bridge.A11yRouter;
 import dev.phonebridge.app.bridge.Companion;
 import dev.phonebridge.app.bridge.Device;
 import dev.phonebridge.app.bridge.McpServer;
+import dev.phonebridge.app.bridge.Flavor;
 import dev.phonebridge.app.bridge.Notifs;
 import dev.phonebridge.app.bridge.RelayClient;
 import dev.phonebridge.app.bridge.Tools;
@@ -60,7 +61,7 @@ public final class Bridge {
     private Bridge(Context ctx) throws Exception {
         this.ctx = ctx;
         this.prefs = ctx.getSharedPreferences("bridge", Context.MODE_PRIVATE);
-        this.lite = Plan.liteBuild(ctx);
+        this.lite = Flavor.isLite(ctx);
         if (!prefs.contains("token")) prefs.edit().putString("token", randomHex(24)).putString("ctoken", randomHex(24)).apply();
         forgetWirelessDebugging();
         forgetCloudflare();
@@ -546,11 +547,6 @@ public final class Bridge {
             return;
         }
         relay.accountListener = accountListener;
-        relay.planListener = plan -> {
-            // The relay is the one that knows the account's plan (and enforces it): follow it.
-            tools.plan.setFromRelay(plan);
-            changed();
-        };
         relay.start();
         // A new network (Wi-Fi to mobile data, and back) silently breaks the old connection: reconnect at once.
         netCallback = new android.net.ConnectivityManager.NetworkCallback() {

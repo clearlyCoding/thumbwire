@@ -178,8 +178,6 @@ public class MainActivity extends Activity {
     private boolean big = true;
     /** The Settings and help screen is open. */
     private boolean showMore;
-    /** The See Plus screen is open (on top of home or Settings and help). */
-    private boolean showPlus;
 
     void render() {
         if (root == null) return;
@@ -188,10 +186,8 @@ public class MainActivity extends Activity {
         root.removeAllViews();
         recentBox = null;
         big = !showMore;
-        if (b.lite) showPlus = false; // Lite has no plans to show
-        accountPrompts(); // Lite signs in too, to link the phone to its account (no plans in Lite)
-        if (showPlus) renderPlus();
-        else if (showMore) renderMore();
+        accountPrompts(); // Lite signs in too, to link the phone to its account
+        if (showMore) renderMore();
         else if (!b.setupDone()) renderWizard();
         else if (!b.claudeConnected()) renderConnect();
         else if (b.allowAllPending()) renderSteps(4);
@@ -200,10 +196,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (showPlus) {
-            showPlus = false;
-            render();
-        } else if (showMore) {
+        if (showMore) {
             showMore = false;
             render();
         } else super.onBackPressed();
@@ -610,36 +603,23 @@ public class MainActivity extends Activity {
             headline("Waiting for the internet.", "It connects by itself.");
             String err = b.linkError();
             if (err != null) root.addView(small(err));
-        } else if (Plan.state(b) == Plan.PLUS) {
-            root.addView(statusTag("ON · PLUS"));
+        } else if (!b.lite) {
+            root.addView(statusTag("ON"));
             headline("Thumbwire is on.", "Just ask Claude.");
             TextView ex = text("Say things like \"Read my latest messages\", \"Open Maps\" or \"Turn up the volume\".", 18, Brut.DIM, false);
             ex.setPadding(0, dp(14), 0, 0);
             root.addView(ex);
             root.addView(button("Open Claude", true, v -> openClaudeApp()));
-        } else if (Plan.state(b) == Plan.ENDED) {
-            root.addView(statusTag("PLUS ENDED"));
-            headline("Plus has ended.", "You're back on Free.");
-            root.addView(body("Claude still helps with notifications, music, contacts and apps. Renew Plus to get true "
-                    + "hands-free back. Your link for Claude stays the same."));
-            root.addView(button("Renew Plus", true, v -> openPlus()));
-            root.addView(button("Open Claude", false, v -> openClaudeApp()));
         } else {
-            root.addView(statusTag(b.lite ? "ON" : "ON · FREE")); // Lite has no plans
+            root.addView(statusTag("ON"));
             headline("Just say it.", "You lead. Claude helps.");
-            root.addView(checkList("Claude helps you:", Plan.FREE_ITEMS));
+            root.addView(checkList("Claude helps you:", LITE_ITEMS));
             root.addView(button("Open Claude", true, v -> openClaudeApp()));
-            if (b.lite) {
-                // Plain text only: no link, no plan, no price (Google Play).
-                root.addView(small("Tapping and typing need the full version of Thumbwire (see thumbwire.com)."));
-            } else {
-                LinearLayout up2 = card(null, 0, "Want true hands-free?", "With Plus, Claude can control any app you can use by touch.");
-                up2.addView(button("See Plus", false, v -> openPlus()));
-                root.addView(up2);
-            }
+            // Plain text only: no link (Google Play).
+            root.addView(small("Tapping and typing need the full version of Thumbwire (see thumbwire.com)."));
             if (!Grants.notifications(this)) root.addView(small("Claude can't read your notifications. You can turn that on "
                     + "in Settings and help."));
-            if (b.lite && !Notify.overlay(this)) {
+            if (!Notify.overlay(this)) {
                 root.addView(small("Android asks you to tap a notice each time Claude opens an app. To skip that, tap the "
                         + "button, choose Thumbwire Lite in the list and turn on \"Allow display over other apps\"."));
                 root.addView(button("Let Claude open apps", false, v -> openOverlay()));
@@ -650,6 +630,10 @@ public class MainActivity extends Activity {
         root.addView(link("Settings and help", v -> openMore()));
         footer();
     }
+
+    /** What Thumbwire Lite does, in the words its home screen uses. */
+    static final String[] LITE_ITEMS = {"Read and answer notifications that have a Reply button", "Play, pause and skip music",
+            "Look up your contacts", "Open your apps", "Check battery, Wi-Fi and volume"};
 
     /** A short heading with a ✓ line for each item. */
     LinearLayout checkList(String heading, String[] items) {
@@ -691,22 +675,20 @@ public class MainActivity extends Activity {
         String trustLine = trust.equals("verified") ? "✓ Verified: the official Thumbwire app, with its key in this phone's secure hardware."
                 // The relay only knows the full app's package and key yet, so it calls Lite "modified": say nothing.
                 : trust.equals("modified") ? b.lite ? null : "This copy of Thumbwire isn't the official app, so some features may be off."
-                : trust.equals("unverified") ? "This phone couldn't be verified (no key attestation, or an unlocked bootloader), "
-                + "so some features may be off." : null;
+                : trust.equals("unverified") ? "This phone couldn't be verified (no key attestation, or an unlocked bootloader). "
+                + "Everything still works." : null;
         LinearLayout c;
         if (!acct.isEmpty()) {
             c = card("◉", OK, "Your account", "This phone is linked to " + acct + ". Claude reaches it through your "
                     + "account's connector, which stays the same if you move to a new phone: just sign in there.");
-            // Lite links no web page: the account page sells Plus, and Lite carries no Plus offer.
+            // Lite links no web page (Google Play).
             if (!b.lite) c.addView(button("Manage your account", false, v -> openCustomTab(ACCOUNT_PAGE)));
             c.addView(button("Unlink this phone", false, v -> new android.app.AlertDialog.Builder(this)
-                    .setTitle("Unlink this phone?").setMessage(b.lite
-                            ? "Thumbwire Lite keeps working with its own link, and Claude needs that link again."
-                            : "It stays on Thumbwire's Free features until you link it again.")
+                    .setTitle("Unlink this phone?").setMessage((b.lite ? "Thumbwire Lite" : "Thumbwire")
+                            + " keeps working with its own link, and Claude needs that link again.")
                     .setPositiveButton("Unlink", (d, w) -> b.unlink()).setNegativeButton("Cancel", null).show()));
         } else {
-            c = card("◉", MUTED, "Sign in with Google", "Link this phone to your Thumbwire account"
-                    + (b.lite ? ". " : ", which holds your plan. ")
+            c = card("◉", MUTED, "Sign in with Google", "Link this phone to your Thumbwire account. "
                     + "One phone per account: signing in on a new phone later moves Claude there, with the same connector. "
                     + "You sign in on thumbwire.com, then confirm here.");
             c.addView(button("Sign in with Google", true, v -> {
@@ -772,69 +754,6 @@ public class MainActivity extends Activity {
         b.answerLink(yes);
     }
 
-    void openPlus() {
-        showPlus = true;
-        render();
-    }
-
-    /** Buying and signing in come with Stripe and Google sign-in; until then the buttons say so. */
-    void plusNotYet() {
-        Toast.makeText(this, "Plus isn't available yet. It's coming soon.", Toast.LENGTH_LONG).show();
-    }
-
-    // ------------------------------------------------------------------ see plus
-
-    void renderPlus() {
-        TextView back = link("‹ Back", v -> {
-            showPlus = false;
-            render();
-        });
-        back.setPadding(0, 0, 0, dp(4));
-        root.addView(back);
-        root.addView(statusTag(Plan.state(b) == Plan.ENDED ? "PLUS ENDED" : "YOU'RE ON FREE"));
-        headline("True hands-free.", "You lead. Claude helps.");
-        root.addView(body("With Plus, your whole phone works by voice. Free keeps notifications, music, contacts and apps."));
-        LinearLayout c = card(null, 0, "Plus", null);
-        TextView price = text(Plan.MONTHLY + " a month", 30, Brut.WHITE, true);
-        price.setPadding(0, dp(6), 0, 0);
-        c.addView(price);
-        c.addView(text("or " + Plan.YEARLY + " a year", 15, MUTED, false));
-        c.addView(checkList("Everything in Free, and Claude helps you:", Plan.PLUS_ITEMS));
-        root.addView(c);
-        root.addView(numbered(1, "One phone per account. Sign in on a new phone and Plus moves there. The old phone is signed out.", null));
-        root.addView(numbered(2, "Claude is yours. Plus pays for Thumbwire, not for Claude. You use your own Claude plan.", null));
-        root.addView(button(Plan.state(b) == Plan.ENDED ? "Renew Plus" : "Get Plus", true, v -> plusNotYet()));
-        root.addView(button("I already have Plus", false, v -> plusNotYet()));
-        root.addView(small("Not now? Claude keeps helping with notifications, music, contacts and apps on Free."));
-        footer();
-    }
-
-    /** The plan card at the top of Settings and help. */
-    LinearLayout planCard() {
-        int st = Plan.state(b);
-        if (st == Plan.PLUS) {
-            LinearLayout c = card("★", ACCENT, "Your plan", null);
-            LinearLayout row = new LinearLayout(this);
-            row.setPadding(0, dp(10), 0, 0);
-            row.addView(Brut.tag(this, "PLUS"));
-            c.addView(row);
-            TextView t = text((Plan.yearly(b) ? Plan.YEARLY + " a year" : Plan.MONTHLY + " a month")
-                    + ". Claude can help you on this phone.", 15, INK, false);
-            t.setPadding(0, dp(10), 0, 0);
-            c.addView(t);
-            TextView note = text("Plus works on one phone at a time. Signing in on another phone moves it there.", 15, MUTED, false);
-            note.setPadding(0, dp(6), 0, 0);
-            c.addView(note);
-            c.addView(button("Manage plan", false, v -> plusNotYet()));
-            return c;
-        }
-        LinearLayout c = card("★", ACCENT, "Your plan", st == Plan.ENDED
-                ? "Plus has ended, so you're on Free. Claude still helps with notifications, music, contacts and apps."
-                : "Free. Claude helps with notifications, music, contacts and apps. Plus adds true hands-free.");
-        c.addView(button(st == Plan.ENDED ? "Renew Plus" : "See Plus", false, v -> openPlus()));
-        return c;
-    }
-
     /** The small state label above the home headline. */
     View statusTag(String s) {
         LinearLayout row = new LinearLayout(this);
@@ -860,7 +779,6 @@ public class MainActivity extends Activity {
         back.setPadding(0, 0, 0, dp(4));
         root.addView(back);
         headline("Settings", "and help.");
-        if (!b.lite) root.addView(planCard());
         String url = b.connectorUrl();
         LinearLayout lc = card("→", ACCENT, "Your link for Claude", url == null ? "The link appears here once Thumbwire is connected."
                 : "Add it in Claude: Connectors › Add › Custom › Web, name Thumbwire, paste the link, \"No sign in\". Then "
@@ -929,7 +847,7 @@ public class MainActivity extends Activity {
      */
     String uiState() {
         return b.account() + b.trust() + b.linkChanged() + b.linkMoved() + b.accountMessage + b.confirmCode
-                + b.linkUrlToOpen + "|" + showMore + "|" + showPlus + Plan.state(b) + Plan.yearly(b) + "|" + b.setupDone() + "|" + b.claudeConnected() + b.allowAllPending() + "|" + b.prefs.getBoolean("welcomed", false)
+                + b.linkUrlToOpen + "|" + showMore + "|" + b.setupDone() + "|" + b.claudeConnected() + b.allowAllPending() + "|" + b.prefs.getBoolean("welcomed", false)
                 + "|" + b.prefs.getInt("a11y_tries", 0) + b.prefs.getInt("notif_tries", 0) + b.prefs.getBoolean("skip_notif", false)
                 + b.prefs.getBoolean("skip_battery", false) + "|" + b.isRunning() + "|" + notificationsAllowed()
                 + "|" + b.connectorUrl() + "|" + b.linkError() + "|" + b.linkUp() + "|" + b.relayHost()
@@ -1069,7 +987,7 @@ public class MainActivity extends Activity {
                 {Grants.allFiles(), "All files access: read and save files", (Runnable) () -> openFirst(Grants.allFilesScreen(this))},
                 {Grants.battery(this), "Run in the background without Android putting Thumbwire to sleep", (Runnable) () ->
                         openFirst(Grants.batteryPrompt(this), new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))},
-                // Only matters while the accessibility switch is off (Free): with it on, Thumbwire opens apps itself.
+                // Only matters while the accessibility switch is off: with it on, Thumbwire opens apps itself.
                 {Notify.overlay(this) || Grants.accessibility(this), "Display over other apps: open apps while Thumbwire's switch is off",
                         (Runnable) this::openOverlay},
         };

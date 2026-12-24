@@ -29,7 +29,6 @@ type fakePhone struct {
 	conn *websocket.Conn
 	id   string
 	base string
-	plan string
 }
 
 // dialPhone connects like Thumbwire does and answers each request with answer(req).
@@ -68,7 +67,7 @@ func dialPhone(t *testing.T, srv *httptest.Server, key *ecdsa.PrivateKey, signHo
 	if w.T != "welcome" {
 		return &fakePhone{conn: c}, w.T + ": " + w.Msg
 	}
-	p := &fakePhone{conn: c, id: w.ID, base: w.Base, plan: w.Plan}
+	p := &fakePhone{conn: c, id: w.ID, base: w.Base}
 	go func() {
 		for {
 			m := read()
@@ -131,9 +130,6 @@ func TestForwardsMCPRequests(t *testing.T) {
 	})
 	if st != "welcome" || !idRe.MatchString(p.id) || p.base != srv.URL+"/p/"+p.id {
 		t.Fatalf("welcome: %s id=%q base=%q", st, p.id, p.base)
-	}
-	if p.plan != "plus" { // no accounts here, so the full app gets every tool
-		t.Fatalf("welcome plan = %q, want plus", p.plan)
 	}
 	res, body := post(t, p.base+"/"+token+"/mcp")
 	if res.StatusCode != 200 || !strings.Contains(body, `"tools"`) {

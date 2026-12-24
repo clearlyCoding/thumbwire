@@ -30,8 +30,7 @@ import (
 //	relay → phone  {"t":"challenge","nonce":"<base64url>"}
 //	phone → relay  {"t":"hello","key":"<base64 SubjectPublicKeyInfo, P-256>","sig":"<base64 ASN.1 ECDSA>","app":"1.1.0"}
 //	               sig is SHA256withECDSA over "thumbwire-relay-v1\n" + host + "\n" + nonce
-//	relay → phone  {"t":"welcome","id":"<16 chars>","base":"https://host/p/<id>","plan":"plus"}   or {"t":"error","msg":"…"}
-//	               plan: this relay has no accounts or Plus check, so it gives the full app every tool.
+//	relay → phone  {"t":"welcome","id":"<16 chars>","base":"https://host/p/<id>"}   or {"t":"error","msg":"…"}
 //	               Thumbwire 1 ignores it.
 //	relay → phone  {"t":"req","rid":7,"m":"POST","p":"/<secret>/mcp","h":{…},"b":"<base64>"}
 //	phone → relay  {"t":"res","rid":7,"s":200,"h":{…},"b":"<base64>"}
@@ -84,7 +83,6 @@ type message struct {
 	S     int               `json:"s,omitempty"`
 	H     map[string]string `json:"h,omitempty"`
 	B     string            `json:"b,omitempty"`
-	Plan  string            `json:"plan,omitempty"`
 }
 
 type phone struct {
@@ -322,7 +320,7 @@ func (rl *Relay) handshake(p *phone, r *http.Request) error {
 		_ = p.send(&message{T: "error", Msg: "The relay is full right now. Try again later."})
 		return errors.New("full")
 	}
-	return p.send(&message{T: "welcome", ID: p.id, Base: rl.publicBase(r) + "/p/" + p.id, Plan: "plus"})
+	return p.send(&message{T: "welcome", ID: p.id, Base: rl.publicBase(r) + "/p/" + p.id})
 }
 
 func suffix(reason string) string {

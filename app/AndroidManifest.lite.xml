@@ -5,7 +5,7 @@
   - no accessibility service, so no screen reading, tapping, typing, swiping or unlocking;
   - none of the permissions Google Play restricts (SMS, call log, all files, system settings,
     query all packages, uninstalling apps, battery-optimization exemption);
-  - meta-data thumbwire.flavor=lite, which makes the app offer Claude only the Lite tools (Plan, Tiers).
+  - meta-data thumbwire.flavor=lite, which makes the app offer Claude only the Lite tools (Flavor, Tiers).
   The JVM test TiersTest checks all of this. When you add something to AndroidManifest.xml, decide
   whether Lite needs it too.
 -->

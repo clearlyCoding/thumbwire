@@ -71,7 +71,7 @@ public class LockedCheck {
 
     static void allowed(String what, String tool, JSONObject args) throws Exception {
         String t = TierCheck.text(TierCheck.call(tool, args));
-        TierCheck.check("works while locked: " + what, !locked(t) && !t.contains("needs Thumbwire Plus"), t);
+        TierCheck.check("works while locked: " + what, !locked(t), t);
     }
 
     static void refused(String tool, JSONObject args) throws Exception {

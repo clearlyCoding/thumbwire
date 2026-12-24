@@ -5,12 +5,6 @@ owner buying a domain or setting up Cloudflare. Thumbwire 1.1 will use it as the
 
 ## Changelog
 
-### Thumbwire 2 (not released yet)
-
-- **A relay you run yourself gives the full app every tool.** Thumbwire 2 follows the plan the relay
-  tells it. This relay has no accounts or Plus check, so it tells every phone "plus". Thumbwire 1
-  ignores it.
-
 ### December 22, 2026: public relay (Thumbwire 1.1 betas)
 
 - **First public relay, at relay.thumbwire.com.** Thumbwire 1.1 will use it by default, so setup

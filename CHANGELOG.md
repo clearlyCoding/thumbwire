@@ -41,13 +41,8 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
 
 ## Thumbwire 2 (in progress on the `v2` branch, not released yet)
 
-- **Free and Plus on screen.** The home screen shows which plan the phone is on. On Free it lists
-  what Claude helps with (notifications with a Reply button, music, contacts, opening apps, battery,
-  Wi-Fi and volume) and offers *See Plus*, a screen with the price ($4.99 a month or $39.99 a year),
-  what Plus adds (starting with the wake word) and the one-phone rule. *Plus has ended* sends people back to Free with *Renew
-  Plus*. Settings and help starts with a *Your plan* card. Buying and signing in aren't wired up
-  yet, so those buttons say Plus is coming soon, and every phone shows Free until the relay reports
-  the plan (`plan_state` in prefs: 0 Free, 1 Plus, 2 ended).
+- **Free, for everyone.** Every tool in the full app works on every phone, with no plans, prices or
+  limits, and nothing to buy.
 - **Typed text no longer lands twice.** When Claude typed into a field, the text sometimes
   appeared twice ("hellohello") with Android's "pasted from your clipboard" notice, and Claude
   had to clear the field and type again. Thumbwire set the field's text, then checked it at once;
@@ -86,27 +81,23 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   blink), and its window is left out of what Thumbwire reads from the screen. Your own screenshots and
   recordings do show it. Codes, card numbers and other long numbers never show in it, and on a
   locked phone it names no app or person. The wire stands still when animations are off. It needs
-  Thumbwire's accessibility service, so Thumbwire Lite doesn't have it. The full app without Plus
-  has it too: Claude isn't offered `doing` there, so it mostly shows Thumbwire's own plain lines,
-  but words a client sends anyway still show.
-- **Lite and Plus tools.** One map in the app (`Tiers`) says which tools are Lite and which need
-  Plus. Lite: `phone_status`, `notifications` (all but pulling the shade down), `media`,
-  `open_app`, `list_apps` and `phone_data` contacts. Every other tool, and any tool added later
-  and left off the map, needs Plus. Without Plus, the full app works like Lite: Claude is offered
-  only the Lite tools, with Lite descriptions and instructions, a Plus call gets a short refusal,
-  and no result carries the screen or the app in front. The relay enforces the same split. Until
-  sign-in sets the plan, a test phone gets Plus with
-  `am broadcast -n dev.phonebridge.app/.TestControlReceiver -a dev.phonebridge.PLUS --ez on true`.
+  Thumbwire's accessibility service, so Thumbwire Lite doesn't have it.
+- **Which tools Thumbwire Lite has.** One map in the app (`Tiers`) says which tools are in Thumbwire
+  Lite: `phone_status`, `notifications` (all but pulling the shade down), `media`, `open_app`,
+  `list_apps` and `phone_data` contacts, the ones that need no accessibility service. The full app
+  has every tool. In Lite, Claude is offered only the Lite tools, with Lite descriptions and
+  instructions, anything else gets a short refusal, and no result carries the screen or the app in
+  front. A tool added later and left off the map stays out of Lite.
 - **Thumbwire Lite build.** `FLAVOR=lite app/build.sh` builds Thumbwire Lite for Google Play
   (package `com.thumbwire.lite`, its own app): `AndroidManifest.lite.xml` has no accessibility
   service and none of the permissions Play restricts, and it always offers the Lite tools only.
   It opens apps by starting them directly, since it has no accessibility service.
 - **Sign in with Google in Lite.** Lite shows the same Sign in with Google card in Settings and
   links the phone to its Thumbwire account, one phone per account. It has no account-page button
-  and no plan wording, and it keeps offering the Lite tools only, whatever the account's plan.
-- **Tests.** `app/test/jvm/run.sh` now also runs `TiersTest`, which fails if a Plus tool can reach
-  Lite: the map against `tools.json`, what Claude is offered and allowed without Plus, the Lite
-  wording, and the Lite manifest.
+  and keeps offering the Lite tools only.
+- **Tests.** `app/test/jvm/run.sh` now also runs `TiersTest`, which fails if a tool of
+  the full app can reach Lite, or the full app holds one back: the map against `tools.json`, what
+  Claude is offered and allowed in each app, the Lite wording, and the Lite manifest.
 
 ## 1.1.0, December 23, 2026, 02:33 (commits 5426664, f69ec65, f80ec2f and 3fc4c58)
 

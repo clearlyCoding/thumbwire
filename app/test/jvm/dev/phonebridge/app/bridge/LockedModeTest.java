@@ -86,10 +86,10 @@ public class LockedModeTest {
         check(new HashSet<>(Tiers.names(specs)).containsAll(LockedMode.TOOLS), "every whole-allowed tool exists in tools.json");
         check(LockedMode.namesOnly("notifications"), "notifications are names only while locked");
 
-        // The new tools are Plus (the relay's freeTools stays as decided) and documented.
-        check(Tiers.TIER.get("call") == Tiers.Tier.PLUS && Tiers.TIER.get("timer") == Tiers.Tier.PLUS, "call and timer are Plus");
+        // The new tools are for the full app only, and documented.
+        check(Tiers.TIER.get("call") == Tiers.Tier.FULL && Tiers.TIER.get("timer") == Tiers.Tier.FULL, "call and timer are for the full app only");
         check(d.getString("instructions").contains("Locked-phone mode"), "instructions explain locked-phone mode");
-        check(!d.getString("instructions_lite").contains("timer"), "Lite instructions don't offer the Plus timer tool");
+        check(!d.getString("instructions_lite").contains("timer"), "Lite instructions don't offer the timer tool");
 
         // call: which notification button answers or ends a call.
         List<String> ringing = Arrays.asList("Decline", "Answer");

@@ -70,12 +70,12 @@ public class NowLineTest {
         boolean clash = false, all = true;
         for (int i = 0; i < specs.length(); i++) clash |= specs.getJSONObject(i).getJSONObject("inputSchema").getJSONObject("properties").has(NowLine.ARG);
         check("no tool has an argument of its own by that name", !clash);
-        JSONArray plus = NowLine.offer(Tiers.listing(specs, true), d.optJSONObject(NowLine.ARG));
-        for (int i = 0; i < plus.length(); i++) {
-            JSONObject s = plus.getJSONObject(i).getJSONObject("inputSchema");
+        JSONArray full = NowLine.offer(Tiers.listing(specs, true), d.optJSONObject(NowLine.ARG));
+        for (int i = 0; i < full.length(); i++) {
+            JSONObject s = full.getJSONObject(i).getJSONObject("inputSchema");
             all &= s.getJSONObject("properties").has(NowLine.ARG) && !s.optString("required").contains(NowLine.ARG);
         }
-        check("every tool takes it, none asks for it (" + plus.length() + ")", all && plus.length() == specs.length());
+        check("every tool takes it, none asks for it (" + full.length() + ")", all && full.length() == specs.length());
         check("offering it leaves the tool list itself alone", !specs.toString().contains("What you're doing in this step"));
         check("Lite isn't offered it", !Tiers.listing(specs, false).toString().contains("\"" + NowLine.ARG + "\""));
         JSONObject args = json("{'text':'OK','doing':'Confirming'}");

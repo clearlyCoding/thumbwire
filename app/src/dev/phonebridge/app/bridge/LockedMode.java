@@ -19,7 +19,7 @@ import java.util.Set;
  * contacts, the screen, apps, files) waits until the phone is unlocked.
  *
  * Pure logic, so the JVM test LockedModeTest can pin it. Tools.run asks {@link #refusal} right
- * after the Lite/Plus check; notifications use {@link #namesOnly} to leave out what they say.
+ * after the Lite check; notifications use {@link #namesOnly} to leave out what they say.
  * Fails closed like Tiers: a tool that isn't listed here is refused while the phone is locked.
  */
 public final class LockedMode {
