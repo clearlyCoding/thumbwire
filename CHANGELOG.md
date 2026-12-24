@@ -63,6 +63,13 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   second guard a hidden value typed twice or more in a row now shows as one placeholder per copy
   (`[code·a1][code·a1]`) instead of as the plain digits. A code inside an unrelated longer number
   is still left alone.
+- **Claude's call card no longer gets in the way.** During a voice call, Claude or Claude Duet can
+  show a small card over the home screen and other apps. Thumbwire now swipes it out of the way when
+  it goes to the home screen or an app, and before it taps, types, scrolls or swipes, checks that
+  it's gone, then carries on. A floating card goes to the side of the screen, where Android 12 and
+  later tuck it away, and a pop-up call notification goes back up; neither closes the card or
+  presses its buttons. If it won't move, Thumbwire says so and never taps through it. Other apps'
+  floating windows (a video, a map), Claude's approval requests and phone calls are left alone.
 - **Lite and Plus tools.** One map in the app (`Tiers`) says which tools are Lite and which need
   Plus. Lite: `phone_status`, `notifications` (all but pulling the shade down), `media`,
   `open_app`, `list_apps` and `phone_data` contacts. Every other tool, and any tool added later

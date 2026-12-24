@@ -50,6 +50,7 @@ class Api {
             case "GET /ping": return ok(ping());
             case "GET /state": return ok(state());
             case "GET /tree": return ok(tree());
+            case "GET /windows": return ok(windows());
             case "POST /key": return ok(key(body));
             case "POST /unlock_pin": return ok(unlockPin(body));
             case "POST /action": return ok(nodeAction(body));
@@ -106,7 +107,7 @@ class Api {
             boolean act = w.isActive() || w.isFocused();
             if (t == AccessibilityWindowInfo.TYPE_INPUT_METHOD) keyboard = true;
             if (act && (active == null || w.getLayer() > active.getLayer())) active = w;
-            if (t == AccessibilityWindowInfo.TYPE_APPLICATION) {
+            if (t == AccessibilityWindowInfo.TYPE_APPLICATION && !w.isInPictureInPictureMode()) { // a floating video or call isn't the app in front
                 boolean appAct = app != null && (app.isActive() || app.isFocused());
                 if (app == null || (act && !appAct) || (act == appAct && w.getLayer() > app.getLayer())) app = w;
             }
@@ -414,16 +415,7 @@ class Api {
         List<AccessibilityWindowInfo> windows = svc.getWindows();
         int[] budget = {MAX_NODES};
         for (AccessibilityWindowInfo w : windows) {
-            JSONObject wo = new JSONObject();
-            Rect b = new Rect();
-            w.getBoundsInScreen(b);
-            wo.put("id", w.getId());
-            wo.put("title", w.getTitle() == null ? "" : w.getTitle().toString());
-            wo.put("type", ThumbwireA11yService.windowType(w.getType()));
-            wo.put("bounds", bounds(b));
-            wo.put("active", w.isActive());
-            wo.put("focused", w.isFocused());
-            wo.put("layer", w.getLayer());
+            JSONObject wo = window(w);
             AccessibilityNodeInfo root = w.getRoot();
             if (root != null) {
                 if (root.getPackageName() != null) svc.owners.seen(w.getId(), root.getPackageName().toString());
@@ -452,6 +444,32 @@ class Api {
         out.put("rotation", svc.rotation());
         out.put("truncated", budget[0] <= 0);
         return out;
+    }
+
+    private static JSONObject window(AccessibilityWindowInfo w) throws JSONException {
+        Rect b = new Rect();
+        w.getBoundsInScreen(b);
+        JSONObject o = new JSONObject();
+        o.put("id", w.getId());
+        o.put("title", w.getTitle() == null ? "" : w.getTitle().toString());
+        o.put("type", ThumbwireA11yService.windowType(w.getType()));
+        o.put("bounds", bounds(b));
+        o.put("active", w.isActive());
+        o.put("focused", w.isFocused());
+        o.put("layer", w.getLayer());
+        if (w.isInPictureInPictureMode()) o.put("pip", true);
+        return o;
+    }
+
+    /** The windows on the screen without their content: quick enough to check before every touch. */
+    private JSONObject windows() throws JSONException {
+        JSONArray wins = new JSONArray();
+        for (AccessibilityWindowInfo w : svc.getWindows()) {
+            String pkg = windowPackage(w);
+            wins.put(window(w).put("package", pkg == null ? "" : pkg));
+        }
+        Point p = svc.displaySize();
+        return new JSONObject().put("ok", true).put("windows", wins).put("size", new JSONArray().put(p.x).put(p.y));
     }
 
     private static String bounds(Rect b) {

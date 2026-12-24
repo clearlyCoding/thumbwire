@@ -25,3 +25,5 @@ java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.PlanF
 java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.DeviceFixesTest
 # Pages that hide their content from Thumbwire (Android 14+): named, screenshot suggested, no long wait.
 java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.HiddenPageTest
+# Claude's call card: spotted, swiped aside before a touch, other floating windows left alone, never tapped through.
+java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.CallCardTest

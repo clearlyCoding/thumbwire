@@ -62,6 +62,8 @@ public final class Tools {
     public final MaskVault vault = new MaskVault();
     public final Redactor redactor = new Redactor(vault);
     public final AppPolicy policy;
+    /** Claude's floating call card, swiped away before Thumbwire touches the screen. */
+    final CallCard callCard;
     public final JSONArray specs;
     public final String instructions;
     /** The server instructions without Plus; {upgrade} is filled in for the build (Tiers.liteInstructions). */
@@ -83,6 +85,8 @@ public final class Tools {
         this.notifs = notifs;
         this.audit = audit;
         this.policy = new AppPolicy(ctx);
+        this.callCard = new CallCard(dev, p -> policy.level(p) != AppPolicy.Level.BLOCKED);
+        dev.callCard = callCard;
         redactor.opts = policy.options();
         try (InputStream in = ctx.getAssets().open("tools.json")) {
             ByteArrayOutputStream o = new ByteArrayOutputStream();
@@ -157,6 +161,7 @@ public final class Tools {
         long started = System.currentTimeMillis();
         String[] status = {"ok"};
         broughtBack.remove();
+        callCard.begin();
         dev.takeTouchNote();
         inCall = name;
         JSONObject r;
@@ -167,6 +172,8 @@ public final class Tools {
         }
         String touch = dev.takeTouchNote();
         if (touch != null) prepend(r, touch);
+        String card = callCard.note();
+        if (card != null) prepend(r, card);
         String back = broughtBack.get();
         broughtBack.remove();
         if (back != null && !name.equals("screen"))
@@ -755,15 +762,24 @@ public final class Tools {
 
     // ------------------------------------------------------------------ touch
 
+    /** After going to the home screen or an app: a call card that came up with it goes first, then the screen is read. */
+    JSONObject arrived(String msg, boolean obs, int settleMs) throws Exception {
+        if (obs) Device.sleep(settleMs);
+        if (plus()) callCard.clear();
+        return ok(obs ? observe(0, msg, null) : msg);
+    }
+
     JSONObject tap(JSONObject a) throws Exception {
         boolean obs = bool(a, "observe", true);
         dev.ensureReady(false);
         if (a.isNull("element")) returnFromClaude();
+        callCard.clear();
         int px, py;
         String what;
         if (!a.isNull("element")) {
             UiTree.Element e = uncover(resolve(a.getInt("element")));
             px = e.cx(); py = e.cy(); what = e.line();
+            if (CallCard.CALL_APPS.contains(e.pkg)) callCard.notWhereItWas(px, py); // it was on the card itself
         } else if (str(a, "text") != null) {
             Object[] p = pick(a.getString("text"), a.isNull("index") ? null : a.getInt("index"), bool(a, "exact", false));
             UiTree.Element e = (UiTree.Element) p[1];
@@ -775,9 +791,11 @@ public final class Tools {
             int[] d = dev.displaySize();
             if (p[0] < 0 || p[1] < 0 || p[0] >= d[0] || p[1] >= d[1]) return fail("(" + p[0] + "," + p[1] + ") is outside the screen (" + d[0] + "x" + d[1] + ").");
             px = p[0]; py = p[1]; what = "(" + px + "," + py + ")";
+            callCard.notWhereItWas(px, py);
         } else {
             return fail("Say what to tap: element, text, or x and y.");
         }
+        callCard.notUnder(px, py);
         String verb;
         if (bool(a, "long_press", false)) { dev.longPress(px, py, a.optInt("duration_ms", 800)); verb = "Long-pressed"; }
         else if (bool(a, "double", false)) { dev.doubleTap(px, py); verb = "Double-tapped"; }
@@ -818,6 +836,7 @@ public final class Tools {
         if (a.isNull("element")) returnFromClaude();
         String front = frontApp();
         if (policy.level(front) == AppPolicy.Level.BLOCKED) throw blocked(front);
+        callCard.clear();
         UiTree.Element target = null;
         if (!a.isNull("element")) target = uncover(resolve(a.getInt("element")));
         else if (str(a, "field") != null) {
@@ -848,6 +867,7 @@ public final class Tools {
         if (target != null) {
             if (!target.hiddenBy.isEmpty()) target = uncover(target);
             if (!target.flags.contains("focused")) {
+                callCard.notUnder(target.cx(), target.cy());
                 dev.tap(target.cx(), target.cy());
                 Device.sleep(500);
             }
@@ -871,6 +891,7 @@ public final class Tools {
         String dir = a.getString("direction");
         dev.ensureReady(false);
         if (a.isNull("element")) returnFromClaude();
+        callCard.clear();
         int[] region = null;
         if (!a.isNull("element")) region = resolve(a.getInt("element")).b;
         UiTree.Screen scr = dev.dumpUi(false);
@@ -888,6 +909,9 @@ public final class Tools {
         int dur = amount.equals("fling") ? 120 : 450;
         final int[] rg = region;
         int cx = (rg[0] + rg[2]) / 2, cy = (rg[1] + rg[3]) / 2, hh = rg[3] - rg[1], ww = rg[2] - rg[0];
+        int[] from = dir.equals("down") ? new int[]{cx, (int) (cy + hh * frac / 2)} : dir.equals("up") ? new int[]{cx, (int) (cy - hh * frac / 2)}
+                : dir.equals("right") ? new int[]{(int) (cx + ww * frac / 2), cy} : new int[]{(int) (cx - ww * frac / 2), cy};
+        callCard.notUnder(from[0], from[1]);
         Runnable[] one = new Runnable[1];
         IOException[] err = new IOException[1];
         one[0] = () -> {
@@ -935,6 +959,7 @@ public final class Tools {
         boolean obs = bool(a, "observe", true);
         dev.ensureReady(false);
         returnFromClaude();
+        callCard.clear();
         String coords = a.optString("coords", "device");
         String msg;
         if (a.optJSONArray("strokes") != null) {
@@ -944,6 +969,7 @@ public final class Tools {
                 JSONArray pts = s.getJSONArray("points"), out = new JSONArray();
                 for (int j = 0; j < pts.length(); j++) {
                     int[] p = dev.toDevice(pts.getJSONArray(j).getDouble(0), pts.getJSONArray(j).getDouble(1), coords);
+                    if (j == 0) callCard.notWhereItWas(p[0], p[1]);
                     out.put(new JSONArray().put(p[0]).put(p[1]));
                 }
                 conv.put(new JSONObject().put("points", out).put("start", s.optInt("start", 0)).put("duration", s.optInt("duration", 300)));
@@ -956,6 +982,7 @@ public final class Tools {
             if (a.isNull("x1") || a.isNull("y1") || a.isNull("x2") || a.isNull("y2")) return fail("Give x1, y1, x2, y2 (or strokes).");
             int[] p1 = dev.toDevice(a.getDouble("x1"), a.getDouble("y1"), coords), p2 = dev.toDevice(a.getDouble("x2"), a.getDouble("y2"), coords);
             int ms = a.optInt("duration_ms", 300);
+            callCard.notWhereItWas(p1[0], p1[1]);
             dev.swipe(p1[0], p1[1], p2[0], p2[1], ms);
             msg = "Swiped (" + p1[0] + "," + p1[1] + ") -> (" + p2[0] + "," + p2[1] + ") in " + ms + "ms.";
         }
@@ -980,7 +1007,9 @@ public final class Tools {
         int times = a.optInt("times", 1);
         String out = dev.key(key, times, bool(a, "long_press", false)).trim();
         String msg = "Pressed " + key + (times > 1 ? " x" + times : "") + "." + (out.isEmpty() ? "" : " " + out);
-        return ok(bool(a, "observe", NAV.contains(k)) ? observe(600, msg, null) : msg);
+        boolean obs = bool(a, "observe", NAV.contains(k));
+        if (k.equals("home") || k.equals("recents") || k.equals("app_switch")) return arrived(msg, obs, 600);
+        return ok(obs ? observe(600, msg, null) : msg);
     }
 
     // ------------------------------------------------------------------ apps & intents
@@ -1021,7 +1050,9 @@ public final class Tools {
                 + (note != null ? ", but " + note : "") + ", then asked Android again)." : ".")
                 : "Asked Android to open " + pkg + "; the foreground app is now " + r.get("foreground") + " (it may still be loading"
                 + (note != null ? "; " + note : "") + ").";
-        return ok(bool(a, "observe", true) ? observe(900, msg, null) : msg);
+        boolean obs = bool(a, "observe", true);
+        if (CallCard.CALL_APPS.contains(pkg)) return ok(obs ? observe(900, msg, null) : msg); // back to the call itself
+        return arrived(msg, obs, 900);
     }
 
     JSONObject listApps(JSONObject a) throws Exception {
@@ -1064,7 +1095,8 @@ public final class Tools {
                 return fail("No app handles that intent (" + m + "). The action, component or extras may be wrong.");
             return fail("Android refused the intent: " + m);
         }
-        return ok(bool(a, "observe", kind.equals("start")) ? observe(1000, r, null) : r);
+        boolean obs = bool(a, "observe", kind.equals("start"));
+        return kind.equals("start") ? arrived(r, obs, 1000) : ok(obs ? observe(1000, r, null) : r);
     }
 
     // ------------------------------------------------------------------ notifications

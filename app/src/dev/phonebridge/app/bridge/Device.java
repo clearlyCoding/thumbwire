@@ -436,6 +436,8 @@ public final class Device {
     static final long LAUNCH_MOTION_MS = 500;
     /** Test hook (TestControlReceiver, shell only): skip the direct launch, to exercise the visible route. */
     public static volatile boolean testSkipDirectLaunch;
+    /** Claude's call card (set by Tools): cleared before launch() taps an icon, which is never tapped through it. */
+    CallCard callCard;
     /** Why the last visible route stopped short, for the reply (null when it tapped the icon). */
     private String routeNote;
 
@@ -573,9 +575,11 @@ public final class Device {
         key("home", 1, false);
         sleep(700);
         if (inFront(pkg)) return null;
+        if (callCard != null) callCard.clear(); // leaving the call for the home screen is what brings its card up
         UiTree.Screen home = dumpUi(false);
         UiTree.Element icon = findIcon(home, names);
         if (icon != null) {
+            if (underCallCard(icon.cx(), icon.cy())) return null;
             tap(icon.cx(), icon.cy());
             return "home screen";
         }
@@ -592,6 +596,7 @@ public final class Device {
         }
         if (scr == null) {
             int[] size = displaySize();
+            if (underCallCard(size[0] / 2, (int) (size[1] * 0.75))) return null;
             swipe(size[0] / 2, (int) (size[1] * 0.75), size[0] / 2, (int) (size[1] * 0.25), 250);
             sleep(900);
             scr = dumpUi(false);
@@ -607,6 +612,7 @@ public final class Device {
             }
             UiTree.Element hit = findIcon(scr, names);
             if (hit != null) {
+                if (underCallCard(hit.cx(), hit.cy())) return null;
                 tap(hit.cx(), hit.cy());
                 return "app drawer";
             }
@@ -627,6 +633,12 @@ public final class Device {
         }
         routeNote = "its icon isn't in the app drawer";
         return null;
+    }
+
+    private boolean underCallCard(int x, int y) {
+        if (callCard == null || !callCard.covers(x, y)) return false;
+        routeNote = "the Claude call card is in the way and wouldn't move aside";
+        return true;
     }
 
     private static UiTree.Element findIcon(UiTree.Screen scr, List<String> names) {

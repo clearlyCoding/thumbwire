@@ -110,6 +110,8 @@ final class Settings2 {
             if (sw.flags.contains("checked") == want)
                 return Tools.fail("Settings' Dark theme switch is already " + w + ", but dark mode reads "
                         + (night(um) ? "on" : "off") + " (a schedule may be set). The Dark theme page is open. " + manual);
+            t.callCard.clear();
+            t.callCard.notUnder(sw.cx(), sw.cy());
             dev.tap(sw.cx(), sw.cy());
             for (int i = 0; i < 20 && night(um) != want; i++) Device.sleep(150);
             if (night(um) == want) return Tools.ok("dark_mode: " + w + " (switched on Settings' Dark theme page, which is still open)");

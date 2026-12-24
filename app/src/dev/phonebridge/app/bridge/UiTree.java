@@ -41,7 +41,7 @@ public final class UiTree {
     static final class Win {
         String title = "", type = "", pkg = "";
         int[] bounds;
-        boolean active, focused;
+        boolean active, focused, pip; // pip: a picture-in-picture (floating) window
         int layer;
         Node root;
     }
@@ -334,7 +334,7 @@ public final class UiTree {
         for (Win w : wins) if (w.type.equals("TYPE_INPUT_METHOD") && w.bounds != null && area(w.bounds) > 0) scr.keyboard = w.bounds;
         Win focus = null;
         for (Win w : wins) if (w.focused) { focus = w; break; }
-        if (focus == null) for (Win w : wins) if (w.active) { focus = w; break; }
+        if (focus == null) for (Win w : wins) if (w.active && !w.pip) { focus = w; break; }
         scr.focusPkg = focus != null ? focus.pkg : "";
         scr.hiddenWindow = hiddenTitle(focus);
         List<Win> order = new ArrayList<>(wins);
@@ -392,6 +392,7 @@ public final class UiTree {
             win.active = w.optBoolean("active");
             win.focused = w.optBoolean("focused");
             win.layer = w.optInt("layer");
+            win.pip = w.optBoolean("pip");
             JSONObject r = w.optJSONObject("root");
             if (r != null) {
                 win.root = fromJson(r);

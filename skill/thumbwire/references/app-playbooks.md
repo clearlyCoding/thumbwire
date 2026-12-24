@@ -84,3 +84,6 @@ remembered positions.
 ## The Claude app (com.anthropic.claude)
 - If the user started the task by talking to you in the Claude app, reopen it when finished:
   `open_app app="Claude"`. Don't tap inside the Claude app unless asked.
+- During a voice call, a small Claude or Claude Duet card can float over other apps. Thumbwire swipes
+  it aside by itself before touching the screen, so don't try to close it: that could end the call.
+  If a reply says the card wouldn't move and it's in the way, ask the user to swipe it away.
