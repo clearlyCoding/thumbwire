@@ -230,6 +230,9 @@ private data, get root, or get past the lock screen without a PIN you give.
 
 ## Build from source
 
+New to this? [How to make this yourself](HOW-TO-MAKE-THIS-YOURSELF.md) goes step by step, from the code
+to your own app and your own relay, connected to Claude.
+
 Requirements: the Android SDK (build-tools 35.0.1 and platform 35), JDK 17 or newer, and `zip`.
 
 ```sh
