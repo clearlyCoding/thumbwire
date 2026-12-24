@@ -64,6 +64,28 @@ public final class DeviceFixesTest {
         check("PIN entered (maybe wrong): no retry", !Device.safeToRetry(new JSONObject().put("ok", true).put("via", "keypad").put("enter", true)));
         check("unknown answer: no retry", !Device.safeToRetry(new JSONObject().put("ok", false).put("error", "something else")));
         check("no answer: no retry", !Device.safeToRetry(null));
+        // M04: the Clock app's expired timer over the lock screen.
+        JSONObject covered = new JSONObject().put("ok", false).put("pressed", 0).put("occluded", true)
+                .put("error", "another app is showing over the lock screen (com.google.android.deskclock)");
+        check("app over the lock screen: retry", Device.safeToRetry(covered));
+        check("app over the lock screen: bring up the PIN screen", Device.coveredLockScreen(covered));
+        check("no keypad yet: no PIN screen request", !Device.coveredLockScreen(new JSONObject().put("ok", false).put("pressed", 0).put("error", "no PIN keypad or password field on screen")));
+        check("keys pressed: never a PIN screen request", !Device.coveredLockScreen(new JSONObject().put("ok", false).put("pressed", 2).put("occluded", true)));
+        check("Clock over the lock screen counts", dev.phonebridge.app.a11y.LockScreen.covered("com.google.android.deskclock", "dev.phonebridge.app"));
+        check("the lock screen itself doesn't", !dev.phonebridge.app.a11y.LockScreen.covered("com.android.systemui", "dev.phonebridge.app"));
+        check("Thumbwire's own wake screen doesn't", !dev.phonebridge.app.a11y.LockScreen.covered("dev.phonebridge.app", "dev.phonebridge.app"));
+        check("unknown app doesn't", !dev.phonebridge.app.a11y.LockScreen.covered(null, "dev.phonebridge.app"));
+        // A covering app with its own number pad (a call's keypad): only the system UI's PIN screen counts.
+        check("app with a number pad in front, no PIN screen yet: press nothing, occluded",
+                dev.phonebridge.app.a11y.LockScreen.next(true, false) == dev.phonebridge.app.a11y.LockScreen.Step.OCCLUDED);
+        check("app in front, Android's PIN screen up over it: enter the PIN there",
+                dev.phonebridge.app.a11y.LockScreen.next(true, true) == dev.phonebridge.app.a11y.LockScreen.Step.ENTER);
+        check("stale active window (no window of that app listed): not covered",
+                !dev.phonebridge.app.a11y.LockScreen.covered("com.google.android.deskclock", "dev.phonebridge.app", false));
+        check("app window listed: covered",
+                dev.phonebridge.app.a11y.LockScreen.covered("com.google.android.deskclock", "dev.phonebridge.app", true));
+        check("nothing in front: look for the PIN screen as usual",
+                dev.phonebridge.app.a11y.LockScreen.next(false, false) == dev.phonebridge.app.a11y.LockScreen.Step.FIND);
 
         // Settings pages: open_intent's own NEW_TASK isn't a flag of the caller's.
         try {

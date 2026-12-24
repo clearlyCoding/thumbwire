@@ -303,8 +303,15 @@ public final class Device {
         // Right after the screen turns off, the lock screen can take a moment to show its keypad.
         // When no key was pressed at all, nothing was entered, so trying again can't count as a
         // wrong PIN: wait and try up to twice more. Never retry once a key or Enter was pressed.
+        // An app showing over the lock screen (the Clock app's alarm or expired timer) hides the lock
+        // icon: ask Android to bring up the PIN screen over it, as the phone's own unlock would.
         for (int attempt = 1; attempt < 3 && safeToRetry(r); attempt++) {
-            sleep(800);
+            if (coveredLockScreen(r)) {
+                startOwn(WakeActivity.class, true);
+                sleep(1200);
+            } else {
+                sleep(800);
+            }
             wake();
             if (!keyguard()) return "unlocked";
             r = companion.req("POST", "/unlock_pin", obj("pin", pin), 30000);
@@ -315,6 +322,11 @@ public final class Device {
             return "couldn't enter the PIN: " + r.optString("error") + ". Thumbwire unlocks by pressing the keypad's keys, "
                     + "which doesn't work on every phone; ask the user to unlock it.";
         return "still locked (wrong PIN, or a pattern/biometric is needed)";
+    }
+
+    /** Whether the PIN entry stopped because another app's screen is showing over the lock screen. */
+    static boolean coveredLockScreen(JSONObject r) {
+        return r != null && r.optBoolean("occluded") && r.optInt("pressed", -1) == 0;
     }
 
     /** Whether a failed PIN entry pressed nothing at all (so another try can't count as a wrong PIN). */

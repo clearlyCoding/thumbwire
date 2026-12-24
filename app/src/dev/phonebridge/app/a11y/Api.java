@@ -249,12 +249,27 @@ class Api {
      * Enter if there is such a key. The caller checks afterwards whether the phone unlocked.
      */
     private List<AccessibilityNodeInfo> lockScreenNodes() {
+        List<AccessibilityNodeInfo> system = systemUiNodes();
+        if (!system.isEmpty()) return system;
+        List<AccessibilityNodeInfo> nodes = new ArrayList<>();
+        collect(svc.getRootInActiveWindow(), nodes, 0);
+        return nodes;
+    }
+
+    private boolean appWindowShown(String pkg) {
+        if (pkg == null) return false;
+        for (AccessibilityWindowInfo w : svc.getWindows())
+            if (w.getType() == AccessibilityWindowInfo.TYPE_APPLICATION && pkg.equals(windowPackage(w))) return true;
+        return false;
+    }
+
+    /** Only the system UI's windows (lock screen, PIN screen, status bar), never an app's. */
+    private List<AccessibilityNodeInfo> systemUiNodes() {
         List<AccessibilityNodeInfo> nodes = new ArrayList<>();
         for (AccessibilityWindowInfo w : svc.getWindows()) {
             String pkg = windowPackage(w);
             if ("com.android.systemui".equals(pkg)) collect(w.getRoot(), nodes, 0);
         }
-        if (nodes.isEmpty()) collect(svc.getRootInActiveWindow(), nodes, 0);
         return nodes;
     }
 
@@ -304,7 +319,24 @@ class Api {
 
     private JSONObject unlockPin(JSONObject b) throws Exception {
         String pin = b.getString("pin");
-        List<AccessibilityNodeInfo> nodes = showPinScreen();
+        AccessibilityNodeInfo active = svc.getRootInActiveWindow();
+        String activePkg = active == null || active.getPackageName() == null ? null : active.getPackageName().toString();
+        // Right after waking, the active window can still name the app that was open before the lock;
+        // it only counts as in front when Android lists a window of that app right now.
+        boolean covered = LockScreen.covered(activePkg, svc.getPackageName(), appWindowShown(activePkg));
+        List<AccessibilityNodeInfo> nodes;
+        if (covered) {
+            // Another app is in front of the lock screen: look only at the system UI's windows, so a
+            // number pad in that app (a call's keypad, the Clock's timer keys) is never taken for the
+            // PIN keypad, and never swipe on that app.
+            List<AccessibilityNodeInfo> system = systemUiNodes();
+            if (LockScreen.next(true, pinScreen(system)) == LockScreen.Step.OCCLUDED)
+                return new JSONObject().put("ok", false).put("pressed", 0).put("occluded", true)
+                        .put("error", "another app is showing over the lock screen (" + activePkg + ")");
+            nodes = system;
+        } else {
+            nodes = showPinScreen();
+        }
         AccessibilityNodeInfo field = null;
         for (AccessibilityNodeInfo n : nodes) if (n.isEditable() && n.isPassword()) { field = n; break; }
         int pressed = 0;
