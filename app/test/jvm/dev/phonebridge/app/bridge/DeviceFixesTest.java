@@ -65,12 +65,38 @@ public final class DeviceFixesTest {
         check("unknown answer: no retry", !Device.safeToRetry(new JSONObject().put("ok", false).put("error", "something else")));
         check("no answer: no retry", !Device.safeToRetry(null));
 
+        // Settings pages: open_intent's own NEW_TASK isn't a flag of the caller's.
+        try {
+            org.json.JSONObject none = new org.json.JSONObject();
+            org.json.JSONObject newTask = new org.json.JSONObject().put("flags", new org.json.JSONArray().put("0x10000000"));
+            org.json.JSONObject clearTop = new org.json.JSONObject().put("flags", new org.json.JSONArray().put("0x10000000").put("0x04000000"));
+            org.json.JSONObject num = new org.json.JSONObject().put("flags", 0x10000000);
+            check("no flags: Thumbwire picks", !Intents.callerFlags(none));
+            check("only NEW_TASK (open_intent's own): Thumbwire picks", !Intents.callerFlags(newTask));
+            check("NEW_TASK as a number: Thumbwire picks", !Intents.callerFlags(num));
+            check("caller's CLEAR_TOP: left as asked", Intents.callerFlags(clearTop));
+            check("unreadable flag counts as the caller's", Intents.callerFlags(new org.json.JSONObject().put("flags", new org.json.JSONArray().put("--bogus"))));
+        } catch (org.json.JSONException e) { check("flag tests ran", false); }
         // Dark mode: the right switch on the Dark theme page.
         UiTree.Element use = el("Use Dark theme", "click", "unchecked");
         check("finds 'Use Dark theme'", Settings2.darkSwitch(screen(el("Schedule", "click"), use)) == use);
         check("skips the schedule switch", Settings2.darkSwitch(screen(el("Dark theme schedule", "click", "checked"), use)) == use);
         check("skips a disabled switch", Settings2.darkSwitch(screen(el("Use Dark theme", "click", "unchecked", "disabled"))) == null);
         check("no switch: nothing tapped", Settings2.darkSwitch(screen(el("Dark theme"))) == null);
+        // Android 17: the main switch has no text; "Use dark theme" is the row's text, and the
+        // always-selected "Standard" option mentions dark theme only in its description.
+        UiTree.Element row = el("Use dark theme"); row.kind = "Text"; row.cls = "android.widget.TextView"; row.interactive = false;
+        UiTree.Element bare = el("", "click", "unchecked"); bare.b = new int[]{850, 120, 950, 180};
+        UiTree.Element standard = el("Standard", "click", "checked"); standard.kind = "Item"; standard.cls = "android.widget.LinearLayout";
+        standard.b = new int[]{0, 300, 1000, 400};
+        standard.parts.add(new Object[]{"Uses a dark theme on some screens", new int[]{0, 340, 1000, 380}});
+        UiTree.Element radio = el("Standard", "click", "checked"); radio.kind = "Radio"; radio.b = new int[]{0, 300, 1000, 400};
+        check("Android 17: unlabeled switch on the 'Use dark theme' row", Settings2.darkSwitch(screen(standard, row, bare)) == bare);
+        check("Android 17: never the Standard option", Settings2.darkSwitch(screen(standard, radio)) == null);
+        UiTree.Element radioDark = el("Dark theme", "click", "unchecked"); radioDark.kind = "Radio";
+        check("a radio option named Dark theme isn't the switch", Settings2.darkSwitch(screen(radioDark)) == null);
+        UiTree.Element lone = el("", "click", "unchecked"); lone.b = new int[]{850, 520, 950, 580};
+        check("unlabeled switch on another row: not it", Settings2.darkSwitch(screen(row, lone)) == null);
         UiTree.Element samsung = el("Dark mode", "click", "checked");
         check("Samsung's 'Dark mode'", Settings2.darkSwitch(screen(el("Light mode", "click", "unchecked"), samsung)) == samsung);
 

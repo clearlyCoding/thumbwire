@@ -80,14 +80,30 @@ public final class Intents {
      * Flags for starting an activity from Thumbwire: always a new task. A Settings page asked for
      * with an android.settings.* action, and no flags of the caller's own, also clears Settings'
      * existing task: otherwise Android can bring back the page that was open last (say Display)
-     * instead of the one asked for (Wi-Fi).
+     * instead of the one asked for (Wi-Fi). open_intent adds NEW_TASK itself, so that flag alone
+     * doesn't count as the caller's.
      */
     public static Intent forActivity(Intent i, JSONObject spec) {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         String action = i.getAction();
-        if (action != null && action.startsWith("android.settings.") && (spec == null || !spec.has("flags")))
+        if (action != null && action.startsWith("android.settings.") && !callerFlags(spec))
             i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK);
         return i;
+    }
+
+    /** True when spec asks for any flag other than NEW_TASK (an unreadable flag counts as asked). */
+    static boolean callerFlags(JSONObject spec) {
+        if (spec == null || !spec.has("flags")) return false;
+        Object fl = spec.opt("flags");
+        int v;
+        try {
+            if (fl instanceof Number) v = ((Number) fl).intValue();
+            else if (fl instanceof JSONArray) v = flags((JSONArray) fl);
+            else return true;
+        } catch (RuntimeException | JSONException e) {
+            return true;
+        }
+        return (v & ~Intent.FLAG_ACTIVITY_NEW_TASK) != 0;
     }
 
     /** am-style flags: hex numbers ("0x10000000") or names ("--activity-clear-top"). */

@@ -118,18 +118,50 @@ final class Settings2 {
         return Tools.fail("Opened Settings' Dark theme page but couldn't find its switch. " + manual);
     }
 
-    /** The Dark theme page's on/off switch: a checkable item whose label names dark theme or dark mode (not its schedule). */
+    /**
+     * The Dark theme page's on/off switch. A switch or checkable item counts when its own text names
+     * dark theme or dark mode (not its schedule), or, for a switch with no text of its own (Android
+     * 17's main switch bar), when the row it sits on says so. Radio options such as "Standard" are
+     * never it, and neither is an item that only mentions dark theme in its description.
+     */
     static UiTree.Element darkSwitch(UiTree.Screen scr) {
-        UiTree.Element best = null;
+        UiTree.Element named = null, onRow = null;
         for (UiTree.Element e : scr.elements) {
             if (!e.flags.contains("checked") && !e.flags.contains("unchecked")) continue;
             if (e.flags.contains("disabled")) continue;
-            String l = e.label().toLowerCase(Locale.ROOT);
-            if (!l.contains("dark") || l.contains("schedule")) continue;
-            if (l.contains("use dark") || l.contains("dark theme") || l.contains("dark mode")) return e;
-            if (best == null) best = e;
+            if ("Radio".equals(e.kind) || "Option".equals(e.kind)) continue;
+            String own = (e.text == null || e.text.isEmpty() ? (e.desc == null ? "" : e.desc) : e.text).toLowerCase(Locale.ROOT);
+            if (!own.isEmpty()) {
+                if (darkWords(own) && named == null) named = e;
+                continue;
+            }
+            boolean sw = "Switch".equals(e.kind) || "Toggle".equals(e.kind);
+            if (sw && onRow == null && rowSaysDark(scr, e)) onRow = e;
         }
-        return best;
+        return named != null ? named : onRow;
+    }
+
+    static boolean darkWords(String l) {
+        return !l.contains("schedule") && (l.contains("use dark") || l.contains("dark theme") || l.contains("dark mode"));
+    }
+
+    /** Some text on the same row as switch sw (vertical overlap with its centre) names dark theme. */
+    static boolean rowSaysDark(UiTree.Screen scr, UiTree.Element sw) {
+        int cy = sw.cy();
+        for (UiTree.Element o : scr.elements) {
+            if (o == sw || o.b == null) continue;
+            if ("Radio".equals(o.kind) || "Option".equals(o.kind)) continue;
+            if (o.b[1] <= cy && cy <= o.b[3] && o.b[0] < sw.b[0]) {
+                String t = (o.text == null || o.text.isEmpty() ? (o.desc == null ? "" : o.desc) : o.text).toLowerCase(Locale.ROOT);
+                if (darkWords(t)) return true;
+                for (Object[] p : o.parts) {
+                    int[] pb = (int[]) p[1];
+                    if (pb != null && pb[1] <= cy && cy <= pb[3] && darkWords(((String) p[0]).toLowerCase(Locale.ROOT))) return true;
+                }
+            }
+        }
+        for (Object[] p : sw.parts) if (darkWords(((String) p[0]).toLowerCase(Locale.ROOT))) return true;
+        return false;
     }
 
     /** device_setting through platform APIs, or guidance to do it on screen where Android allows apps no direct route. */
