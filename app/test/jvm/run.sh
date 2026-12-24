@@ -23,3 +23,5 @@ java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.Locke
 java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.PlanFromRelayTest
 # The fixes from the v2 device run: Settings pages, PIN retry, dark mode switch, hidden codes.
 java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.DeviceFixesTest
+# Pages that hide their content from Thumbwire (Android 14+): named, screenshot suggested, no long wait.
+java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.HiddenPageTest

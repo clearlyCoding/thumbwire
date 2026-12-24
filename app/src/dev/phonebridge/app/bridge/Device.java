@@ -715,23 +715,52 @@ public final class Device {
 
     // ------------------------------------------------------------------ perception
 
+    /** How often to look again at a page that shows no content. */
+    static final long HIDDEN_RECHECK_MS = 500;
+    /**
+     * How long a page must keep showing no content before it counts as hidden. A page that hides
+     * itself is refused the same way every time; an app still opening gets its content within
+     * this time, so a slow start isn't taken for a hidden page.
+     */
+    static final long HIDDEN_CONFIRM_MS = 1500;
+
+    /** True when the same window has shown no content since {@code sinceMs} for long enough. */
+    static boolean hiddenConfirmed(long sinceMs, long nowMs) {
+        return sinceMs >= 0 && nowMs - sinceMs >= HIDDEN_CONFIRM_MS;
+    }
+
     public UiTree.Screen dumpUi(boolean includeSystem) throws IOException {
         synchronized (uiLock) {
             if (!useCompanion()) throw noRoute(null);
             UiTree.Screen scr = null;
+            String hidden = null;
+            long hiddenSince = -1;
+            boolean confirmed = false;
+            int failures = 0, emptyLooks = 0;
             // An app that is still opening shows no elements for a moment: look again briefly
-            // before reporting an empty screen.
-            for (int attempt = 0; attempt < 3; attempt++) {
-                if (attempt > 0) sleep(700);
+            // before reporting an empty screen. A window that keeps showing no content for
+            // HIDDEN_CONFIRM_MS is a page hiding itself from Thumbwire: report it as hidden
+            // instead of waiting for content that never comes.
+            for (int attempt = 0; attempt < 8; attempt++) {
+                if (attempt > 0) sleep(hidden != null ? HIDDEN_RECHECK_MS : 700);
                 try {
                     scr = UiTree.fromCompanion(companion.req("GET", "/tree", null, 10000), includeSystem);
                 } catch (Exception e) {
                     companion.forget();
-                    if (attempt == 2) throw io(e);
+                    if (++failures == 3) throw io(e);
                     continue;
                 }
-                if (!scr.elements.isEmpty()) break;
+                String h = scr.hiddenWindow;
+                if (!h.isEmpty()) {
+                    long now = SystemClock.uptimeMillis();
+                    if (!h.equals(hidden)) { hidden = h; hiddenSince = now; }
+                    else if (hiddenConfirmed(hiddenSince, now)) { confirmed = true; break; }
+                    continue;
+                }
+                hidden = null;
+                if (!scr.elements.isEmpty() || ++emptyLooks == 3) break;
             }
+            if (scr != null && !confirmed) scr.hiddenWindow = "";
             if (scr == null) throw new IOException("could not read the screen");
             if (scr.focusPkg.isEmpty()) {
                 String fg = foreground().get("package");

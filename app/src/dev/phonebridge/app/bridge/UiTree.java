@@ -95,12 +95,25 @@ public final class UiTree {
         public int width, height, rotation;
         public int[] keyboard;
         public String focusPkg = "";
+        /**
+         * Title of the window in front when Android gives Thumbwire no content for it (empty when
+         * it does). Android 14 and later let an app keep a page from accessibility services that
+         * aren't declared accessibility tools; Settings' Internet page on Android 17 does this.
+         */
+        public String hiddenWindow = "";
         public long takenAt = System.currentTimeMillis();
         public String source = "uiautomator";
 
         public Element byId(int id) {
             for (Element e : elements) if (e.id == id) return e;
             return null;
+        }
+
+        /** Why the window in front shows nothing, and what to do instead. */
+        public String hiddenNote() {
+            return "\"" + hiddenWindow + "\" hides its content from Thumbwire: Android 14 and later let a page keep itself "
+                    + "from accessibility services, so its buttons and text can't be listed. Look at it with screen mode=screenshot "
+                    + "and tap what you see there with coords='screenshot'.";
         }
 
         public String header() {
@@ -128,7 +141,8 @@ public final class UiTree {
                 out.append('\n').append(e.line());
             }
             if (els.size() > max) out.append("\n(+").append(els.size() - max).append(" more elements not listed: scroll, or call screen with query=...)");
-            if (elements.isEmpty()) out.append("\n(no accessible elements: this screen may be a game, video, canvas, map, Flutter/WebView "
+            if (!hiddenWindow.isEmpty()) out.append("\n(").append(hiddenNote()).append(')');
+            else if (elements.isEmpty()) out.append("\n(no accessible elements: this screen may be a game, video, canvas, map, Flutter/WebView "
                     + "without accessibility, a secure screen, or still loading. Use screen with mode=screenshot to look at it.)");
             return out.toString();
         }
@@ -296,6 +310,17 @@ public final class UiTree {
         }
     }
 
+    /**
+     * The focused (or active) window's title when Android returned no content for it, or "" when
+     * it did. Keyboards, accessibility overlays and windows with no area don't count.
+     */
+    static String hiddenTitle(Win w) {
+        if (w == null || w.root != null) return "";
+        if (w.type.equals("TYPE_INPUT_METHOD") || w.type.equals("TYPE_ACCESSIBILITY_OVERLAY")) return "";
+        if (w.bounds != null && area(w.bounds) <= 0) return "";
+        return !w.title.isEmpty() ? w.title : "the window in front";
+    }
+
     static Screen build(List<Win> wins, int dw, int dh, int rotation, boolean includeSystem) {
         Screen scr = new Screen();
         scr.windows = wins;
@@ -308,6 +333,7 @@ public final class UiTree {
         for (Win w : wins) if (w.focused) { focus = w; break; }
         if (focus == null) for (Win w : wins) if (w.active) { focus = w; break; }
         scr.focusPkg = focus != null ? focus.pkg : "";
+        scr.hiddenWindow = hiddenTitle(focus);
         List<Win> order = new ArrayList<>(wins);
         order.sort((x, y) -> {
             if (x.focused != y.focused) return x.focused ? -1 : 1;

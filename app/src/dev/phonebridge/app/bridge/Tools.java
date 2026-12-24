@@ -309,7 +309,7 @@ public final class Tools {
             UiTree.Screen scr = dev.dumpUi(false);
             // Re-read while the action is not visible yet (unchanged) or the next screen is still
             // being drawn (no elements: activity transitions briefly have no accessible window).
-            for (int i = 0; i < 4 && (scr.elements.isEmpty() || (before != null && scr.signature().equals(before))); i++) {
+            for (int i = 0; i < 4 && scr.hiddenWindow.isEmpty() && (scr.elements.isEmpty() || (before != null && scr.signature().equals(before))); i++) {
                 Device.sleep(i < 2 ? 700 : 1200);
                 scr = dev.dumpUi(false);
             }
@@ -550,7 +550,7 @@ public final class Tools {
             try {
                 scr = dev.dumpUi(incSys);
                 parts.add(fmt(scr, 180, query));
-                if (scr.elements.isEmpty() && ctx.getPackageName().equals(scr.focusPkg))
+                if (scr.hiddenWindow.isEmpty() && scr.elements.isEmpty() && ctx.getPackageName().equals(scr.focusPkg))
                     parts.add("(Thumbwire's own invisible screen is in front: most likely Android's permission prompt that Thumbwire "
                             + "asked for. Android hides that prompt from accessibility, so only the user can answer it.)");
             } catch (IOException e) {
@@ -560,9 +560,20 @@ public final class Tools {
                 parts.add("Element list unavailable (" + e.getMessage() + "). Showing a screenshot instead.");
                 mode = "screenshot";
             }
-            if (scr != null && scr.elements.isEmpty() && mode.equals("elements")) {
+            boolean awake = true;
+            if (scr != null && (scr.elements.isEmpty() || !scr.hiddenWindow.isEmpty()) && mode.equals("elements")) {
                 Map<String, Object> st = dev.screenState();
-                if (!(Boolean) st.get("awake")) return ok("The screen is off (" + st.get("wakefulness") + "). Use press_key key=wake first.");
+                awake = (Boolean) st.get("awake");
+                if (!awake) return ok("The screen is off (" + st.get("wakefulness") + "). Use press_key key=wake first.");
+            }
+            // A page that hides its content from Thumbwire: show it as a picture right away,
+            // unless the screen is off or its app can't be told.
+            if (scr != null && mode.equals("elements")) {
+                String step = hiddenPageStep(scr.hiddenWindow, scr.focusPkg, awake);
+                if (step.equals("shot")) {
+                    parts.add("Showing a screenshot instead.");
+                    mode = "screenshot";
+                } else if (!step.isEmpty()) parts.add(step);
             }
         }
         if (!mode.equals("elements")) {
@@ -570,6 +581,10 @@ public final class Tools {
                 try { scr = dev.dumpUi(incSys); } catch (Exception ignored) {}
             }
             String pkg = scr != null ? scr.focusPkg : frontApp();
+            if (scr != null && !scr.hiddenWindow.isEmpty() && (pkg == null || pkg.isEmpty())) {
+                parts.add(UNKNOWN_APP_NOTE);
+                return ok(parts.toArray());
+            }
             AppPolicy.Level level = policy.level(pkg);
             if (level != AppPolicy.Level.NORMAL) {
                 parts.add("(No screenshot: " + dev.label(pkg) + " is " + AppPolicy.describe(level) + " in Thumbwire's privacy settings.)");
@@ -582,10 +597,34 @@ public final class Tools {
             }
             List<int[]> boxes = redactBoxes(scr);
             Device.Shot shot = dev.screenshot(a.optInt("max_dim", 1280), 70, marks, bool(a, "grid", false), boxes);
-            parts.add(shot.note() + (boxes.isEmpty() ? "" : " " + boxes.size() + " area(s) are blacked out (passwords or masked values)."));
+            parts.add(shot.note() + (boxes.isEmpty() ? "" : " " + boxes.size() + " area(s) are blacked out (passwords or masked values).")
+                    + unmaskedNote(scr));
             parts.add(image(shot));
         }
         return ok(parts.toArray());
+    }
+
+    static final String UNKNOWN_APP_NOTE = "(No screenshot: this page hides its content and Thumbwire can't tell which app it "
+            + "belongs to, so it can't check that app's privacy setting. Ask the user what the page shows, or go back and try "
+            + "another route.)";
+
+    /**
+     * For a page that hides its content from Thumbwire: "shot" to show a screenshot instead, a
+     * note to give instead when its app can't be told (so its privacy setting can't be checked),
+     * or "" when the page isn't hidden or the screen is off (the caller then says to wake it:
+     * a screenshot of an off screen is only black).
+     */
+    static String hiddenPageStep(String hidden, String pkg, boolean awake) {
+        if (hidden == null || hidden.isEmpty() || !awake) return "";
+        if (pkg == null || pkg.isEmpty()) return UNKNOWN_APP_NOTE;
+        return "shot";
+    }
+
+    /** Masking works from the element list: on a page with none, nothing on the picture could be blacked out. */
+    static String unmaskedNote(UiTree.Screen scr) {
+        if (scr != null && scr.hiddenWindow.isEmpty()) return "";
+        return " Nothing on this picture could be blacked out: Thumbwire couldn't read this page's text, so passwords or "
+                + "codes on it may show.";
     }
 
     static final Set<String> CLAUDE_APPS = new HashSet<>(java.util.Arrays.asList("com.anthropic.claude"));
@@ -677,7 +716,7 @@ public final class Tools {
         UiTree.Screen scr = null;
         List<Object[]> m = new ArrayList<>();
         // The screen may still be loading or changing: look a few times before saying it isn't there.
-        for (int attempt = 0; attempt < 3 && m.isEmpty(); attempt++) {
+        for (int attempt = 0; attempt < 3 && m.isEmpty() && (scr == null || scr.hiddenWindow.isEmpty()); attempt++) {
             if (attempt > 0) Device.sleep(800);
             scr = dev.dumpUi(false);
             m = scr.find(text, exact);
@@ -768,7 +807,7 @@ public final class Tools {
         else if (str(a, "field") != null) {
             UiTree.Screen scr = null;
             // The field may still be appearing (a screen that is loading): look a few times.
-            for (int attempt = 0; attempt < 3 && target == null; attempt++) {
+            for (int attempt = 0; attempt < 3 && target == null && (scr == null || scr.hiddenWindow.isEmpty()); attempt++) {
                 if (attempt > 0) Device.sleep(800);
                 scr = dev.dumpUi(false);
                 List<Object[]> c = scr.find(a.getString("field"), false);
