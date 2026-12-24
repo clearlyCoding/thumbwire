@@ -313,12 +313,22 @@ public final class Tools {
                 Device.sleep(i < 2 ? 700 : 1200);
                 scr = dev.dumpUi(false);
             }
-            String note = before != null && scr.signature().equals(before) ? "(The screen looks unchanged after the action.)\n" : "";
+            String note = afterActionNote(before != null && scr.signature().equals(before), !scr.hiddenWindow.isEmpty());
             return (prefix.isEmpty() ? "" : prefix + "\n") + note + "Screen now:\n" + fmt(scr, 150, null);
         } catch (Exception e) {
             return (prefix.isEmpty() ? "" : prefix + "\n") + "(Could not read the screen after the action: " + e.getMessage()
                     + ". Call screen with mode=screenshot.)";
         }
+    }
+
+    /**
+     * The line after an action. A page that hides its content has no elements to compare, so the
+     * same reading doesn't mean nothing happened: say it opened but can't be read (the screen
+     * listing then says whether a screenshot can show it).
+     */
+    static String afterActionNote(boolean sameAsBefore, boolean hiddenPage) {
+        if (hiddenPage) return "(A page is open that hides its content from Thumbwire, so Thumbwire can't read it or tell what changed.)\n";
+        return sameAsBefore ? "(The screen looks unchanged after the action.)\n" : "";
     }
 
     // ------------------------------------------------------------------ privacy

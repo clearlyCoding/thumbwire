@@ -108,6 +108,12 @@ public final class HiddenPageTest {
         check("no element list at all: same note", !Tools.unmaskedNote(null).isEmpty());
         check("readable page: no note", Tools.unmaskedNote(normal).isEmpty());
 
+        // The line after an action on a page that hides its content.
+        check("hidden page: no 'unchanged' claim", !Tools.afterActionNote(true, true).contains("unchanged"));
+        check("hidden page: says it can't be read", Tools.afterActionNote(true, true).contains("can't read it"));
+        check("hidden page, different reading: same note", Tools.afterActionNote(false, true).equals(Tools.afterActionNote(true, true)));
+        check("normal page, same reading: unchanged", Tools.afterActionNote(true, false).contains("looks unchanged"));
+        check("normal page, changed: no note", Tools.afterActionNote(false, false).isEmpty());
         System.out.println("HiddenPageTest: " + pass + " passed, " + fail + " failed");
         if (fail > 0) System.exit(1);
     }
