@@ -43,6 +43,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * actions, called in-process through {@link InAppA11y}. All logic lives here and in {@link Api}.
  */
 public class ThumbwireA11yService extends AccessibilityService {
+    /** Which app each window belongs to, for pages that hide their content (see WindowOwners). */
+    final WindowOwners owners = new WindowOwners();
     static final String TAG = "Thumbwire";
     static volatile ThumbwireA11yService instance;
 
@@ -86,6 +88,7 @@ public class ThumbwireA11yService extends AccessibilityService {
     @Override
     public void onAccessibilityEvent(AccessibilityEvent e) {
         if (e == null) return;
+        if (e.getPackageName() != null) owners.seen(e.getWindowId(), e.getPackageName().toString());
         int type = e.getEventType();
         if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                 && type != AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) return;

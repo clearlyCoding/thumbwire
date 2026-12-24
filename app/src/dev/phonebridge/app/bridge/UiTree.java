@@ -111,9 +111,12 @@ public final class UiTree {
 
         /** Why the window in front shows nothing, and what to do instead. */
         public String hiddenNote() {
-            return "\"" + hiddenWindow + "\" hides its content from Thumbwire: Android 14 and later let a page keep itself "
-                    + "from accessibility services, so its buttons and text can't be listed. Look at it with screen mode=screenshot "
-                    + "and tap what you see there with coords='screenshot'.";
+            String why = "\"" + hiddenWindow + "\" hides its content from Thumbwire: Android 14 and later let a page keep itself "
+                    + "from accessibility services, so its buttons and text can't be listed.";
+            if (focusPkg.isEmpty())
+                return why + " Thumbwire also can't tell which app it belongs to, so it can't show a screenshot of it either. "
+                        + "Ask the user what the page shows, or go back and try another route.";
+            return why + " Look at it with screen mode=screenshot and tap what you see there with coords='screenshot'.";
         }
 
         public String header() {
@@ -393,6 +396,8 @@ public final class UiTree {
             if (r != null) {
                 win.root = fromJson(r);
                 win.pkg = win.root.get("package");
+            } else {
+                win.pkg = w.optString("package", "");   // a page that hides its content: its app, when Thumbwire could tell
             }
             wins.add(win);
         }

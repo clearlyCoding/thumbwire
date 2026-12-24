@@ -130,10 +130,15 @@ class Api {
         return o;
     }
 
-    private static String windowPackage(AccessibilityWindowInfo w) {
+    /** The window's app: from its content, or for a page that hides its content, from WindowOwners. */
+    private String windowPackage(AccessibilityWindowInfo w) {
         if (w == null) return null;
         AccessibilityNodeInfo r = w.getRoot();
-        return r == null || r.getPackageName() == null ? null : r.getPackageName().toString();
+        if (r != null && r.getPackageName() != null) {
+            svc.owners.seen(w.getId(), r.getPackageName().toString());
+            return r.getPackageName().toString();
+        }
+        return svc.owners.owner(w.getId(), System.currentTimeMillis());
     }
 
     // ------------------------------------------------------------------ keys
@@ -389,7 +394,11 @@ class Api {
             wo.put("layer", w.getLayer());
             AccessibilityNodeInfo root = w.getRoot();
             if (root != null) {
+                if (root.getPackageName() != null) svc.owners.seen(w.getId(), root.getPackageName().toString());
                 wo.put("root", node(root, w.getId() + ":", 0, budget));
+            } else {
+                String owner = svc.owners.owner(w.getId(), System.currentTimeMillis());
+                if (owner != null) wo.put("package", owner);
             }
             wins.put(wo);
         }
@@ -801,8 +810,30 @@ class Api {
     /** Start an activity with this app's permissions. */
     private JSONObject startIntent(JSONObject b) throws Exception {
         Intent i = dev.phonebridge.app.bridge.Intents.forActivity(dev.phonebridge.app.bridge.Intents.build(b), b);
+        List<Integer> open = new java.util.ArrayList<>();
+        for (AccessibilityWindowInfo w : svc.getWindows()) open.add(w.getId());
+        svc.owners.launched(targetPackage(i), settingsPackage(), open, System.currentTimeMillis());
         svc.startActivity(i);
         return new JSONObject().put("ok", true);
+    }
+
+    /** The phone's Settings app as Android resolves it (some phone makers use their own), or null. */
+    private String settingsPackage() {
+        return targetPackage(new Intent(android.provider.Settings.ACTION_SETTINGS));
+    }
+
+    /** The app an activity intent opens, or null when Android would show a chooser or nothing handles it. */
+    private String targetPackage(Intent i) {
+        if (i.getComponent() != null) return i.getComponent().getPackageName();
+        if (i.getPackage() != null) return i.getPackage();
+        try {
+            ResolveInfo ri = svc.getPackageManager().resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY);
+            if (ri == null || ri.activityInfo == null) return null;
+            String p = ri.activityInfo.packageName;
+            return "android".equals(p) ? null : p;   // "android" is the chooser
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     // ------------------------------------------------------------------ apps

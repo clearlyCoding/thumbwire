@@ -37,13 +37,42 @@ public final class HiddenPageTest {
     public static void main(String[] args) throws Exception {
         String full = "[0,0][1080,2400]";
         // The Internet page: Android lists the window but gives no content for it.
-        UiTree.Screen hidden = read(win("Internet", "TYPE_APPLICATION", true, full, null),
+        UiTree.Screen hidden = read(win("Internet", "TYPE_APPLICATION", true, full, null).put("package", "com.android.settings"),
                 win("Status bar", "TYPE_SYSTEM", false, "[0,0][1080,80]", text("com.android.systemui", "10:54")));
         check("hidden page is named", hidden.hiddenWindow.equals("Internet"));
         String shown = hidden.format(150, null);
         check("says the page hides its content and to use a screenshot",
                 shown.contains("\"Internet\" hides its content") && shown.contains("mode=screenshot"));
         check("not the generic 'no accessible elements' note", !shown.contains("no accessible elements"));
+
+        check("hidden page's app comes from the companion's window entry", hidden.focusPkg.equals("com.android.settings"));
+
+        // A hidden page whose app Thumbwire couldn't tell: no screenshot suggested.
+        UiTree.Screen orphan = read(win("Internet", "TYPE_APPLICATION", true, full, null));
+        String orphanText = orphan.format(150, null);
+        check("unknown app: named as hidden", orphan.hiddenWindow.equals("Internet") && orphan.focusPkg.isEmpty());
+        check("unknown app: doesn't suggest a screenshot", !orphanText.contains("mode=screenshot") && orphanText.contains("can't tell which app"));
+
+        // Who owns a window that hides its content.
+        dev.phonebridge.app.a11y.WindowOwners o = new dev.phonebridge.app.a11y.WindowOwners();
+        o.seen(7, "com.android.settings");
+        check("owner from the window's own events", "com.android.settings".equals(o.owner(7, 0)));
+        check("no owner for an unknown window", o.owner(8, 0) == null);
+        o.launched("com.android.chrome", "com.android.settings", java.util.Collections.<Integer>emptyList(), 500);
+        check("new window after Thumbwire opens another app: unknown (it may hand over to a hidden app)", o.owner(41, 900) == null);
+        o.launched("com.android.settings", "com.android.settings", java.util.Arrays.asList(1, 2, 7), 1000);
+        check("new window right after Thumbwire starts an app: that app's", "com.android.settings".equals(o.owner(42, 3000)));
+        check("and it stays that app's", "com.android.settings".equals(o.owner(42, 60000)));
+        check("a window that was already open isn't the launched app's", o.owner(2, 3000) == null);
+        check("a new window long after the launch: unknown", o.owner(43, 1000 + 11_000) == null);
+        o.launched(null, "com.android.settings", java.util.Collections.<Integer>emptyList(), 70000);
+        check("start Android couldn't resolve: no guess", o.owner(44, 70500) == null);
+        o.seen(9, "null");
+        o.launched("com.samsung.android.settings", "com.samsung.android.settings", java.util.Collections.<Integer>emptyList(), 80000);
+        check("a phone maker's own Settings app counts as Settings", "com.samsung.android.settings".equals(o.owner(45, 80500)));
+        o.launched("com.android.settings", null, java.util.Collections.<Integer>emptyList(), 90000);
+        check("Settings app Android couldn't name: no guess", o.owner(46, 90500) == null);
+        check("a missing package isn't recorded", o.owner(9, 0) == null);
 
         // An ordinary page with content: nothing is hidden.
         UiTree.Screen normal = read(win("Display", "TYPE_APPLICATION", true, full, text("com.android.settings", "Brightness")));

@@ -544,6 +544,12 @@ public final class Tools {
         boolean incSys = bool(a, "include_system", false);
         List<Object> parts = new ArrayList<>();
         UiTree.Screen scr = null;
+        // With the screen off, Android can still list the lock screen's elements, and a picture is only black.
+        if (!dev.isAwake()) {
+            Map<String, Object> st = dev.screenState();
+            if (!(Boolean) st.get("awake"))
+                return ok("The screen is off (" + st.get("wakefulness") + "). Press the 'wake' key first (press_key key=wake).");
+        }
         String back = returnFromClaude();
         if (back != null) parts.add("(Brought " + dev.label(back) + " back to the front: the Claude app had come up, likely for an approval.)");
         if (!mode.equals("screenshot")) {

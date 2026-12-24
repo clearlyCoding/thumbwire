@@ -115,6 +115,9 @@ public final class Device {
 
     private boolean awake() { return ((PowerManager) ctx.getSystemService(Context.POWER_SERVICE)).isInteractive(); }
 
+    /** Whether the screen is on (not off or dozing). */
+    public boolean isAwake() { return awake(); }
+
     private boolean keyguard() { return ((KeyguardManager) ctx.getSystemService(Context.KEYGUARD_SERVICE)).isKeyguardLocked(); }
 
     /**
