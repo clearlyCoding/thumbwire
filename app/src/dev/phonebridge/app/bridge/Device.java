@@ -297,12 +297,26 @@ public final class Device {
         if (pin == null || pin.isEmpty()) return "the phone needs the user's PIN, pattern or fingerprint";
         if (!pin.matches("[0-9A-Za-z]{4,32}")) throw new IllegalArgumentException("PIN/password must be 4-32 letters or digits");
         JSONObject r = companion.req("POST", "/unlock_pin", obj("pin", pin), 30000);
+        // Right after the screen turns off, the lock screen can take a moment to show its keypad.
+        // When no key was pressed at all, nothing was entered, so trying again can't count as a
+        // wrong PIN: wait and try up to twice more. Never retry once a key or Enter was pressed.
+        for (int attempt = 1; attempt < 3 && safeToRetry(r); attempt++) {
+            sleep(800);
+            wake();
+            if (!keyguard()) return "unlocked";
+            r = companion.req("POST", "/unlock_pin", obj("pin", pin), 30000);
+        }
         for (int i = 0; i < 25 && keyguard() && r.optBoolean("ok"); i++) sleep(200);
         if (!keyguard()) return "unlocked";
         if (!r.optBoolean("ok"))
             return "couldn't enter the PIN: " + r.optString("error") + ". Thumbwire unlocks by pressing the keypad's keys, "
                     + "which doesn't work on every phone; ask the user to unlock it.";
         return "still locked (wrong PIN, or a pattern/biometric is needed)";
+    }
+
+    /** Whether a failed PIN entry pressed nothing at all (so another try can't count as a wrong PIN). */
+    static boolean safeToRetry(JSONObject r) {
+        return r != null && !r.optBoolean("ok") && r.has("pressed") && r.optInt("pressed", -1) == 0;
     }
 
     // ------------------------------------------------------------------ apps (PackageManager)
@@ -664,8 +678,7 @@ public final class Device {
      */
     dev.phonebridge.app.Notify.Opened startDirect(JSONObject spec, String what) throws IOException {
         try {
-            Intent i = Intents.build(spec);
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            Intent i = Intents.forActivity(Intents.build(spec), spec);
             return dev.phonebridge.app.Notify.open(ctx, i, what);
         } catch (JSONException e) {
             throw new IOException("Bad intent: " + e.getMessage());

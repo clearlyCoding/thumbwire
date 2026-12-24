@@ -308,17 +308,18 @@ class Api {
             for (char c : pin.toCharArray()) {
                 AccessibilityNodeInfo key = digitKey(nodes, c);
                 if (key == null || !key.performAction(AccessibilityNodeInfo.ACTION_CLICK))
-                    return new JSONObject().put("ok", false).put("error", "couldn't press keypad key " + (pressed + 1) + " of " + pin.length());
+                    return new JSONObject().put("ok", false).put("pressed", pressed)
+                            .put("error", "couldn't press keypad key " + (pressed + 1) + " of " + pin.length());
                 pressed++;
                 Thread.sleep(150);
             }
             via = "keypad";
         } else if (field != null) {
             if (!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, ThumbwireA11yService.textArgs(pin)))
-                return new JSONObject().put("ok", false).put("error", "the password field refused the text");
+                return new JSONObject().put("ok", false).put("pressed", 0).put("error", "the password field refused the text");
             via = "password field";
         } else {
-            return new JSONObject().put("ok", false).put("error", "no PIN keypad or password field on screen");
+            return new JSONObject().put("ok", false).put("pressed", 0).put("error", "no PIN keypad or password field on screen");
         }
         Thread.sleep(250);
         AccessibilityNodeInfo enter = enterKey(nodes);
@@ -799,8 +800,7 @@ class Api {
 
     /** Start an activity with this app's permissions. */
     private JSONObject startIntent(JSONObject b) throws Exception {
-        Intent i = dev.phonebridge.app.bridge.Intents.build(b);
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        Intent i = dev.phonebridge.app.bridge.Intents.forActivity(dev.phonebridge.app.bridge.Intents.build(b), b);
         svc.startActivity(i);
         return new JSONObject().put("ok", true);
     }

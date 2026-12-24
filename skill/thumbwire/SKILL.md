@@ -243,9 +243,10 @@ Detailed per-app notes: `references/app-playbooks.md`. Deep links: `references/i
   `SET_TIMER` with extras (see intents reference) and `SKIP_UI: true`.
 - **Photos/screenshots**: `files action=recent`, then `files action=read path=...` to look at one.
 - **Settings**: `device_setting` first; otherwise `open_intent action="android.settings.<PAGE>"`.
-  Android doesn't let apps switch Wi-Fi, Bluetooth, mobile data, airplane mode, location, NFC,
-  dark mode or battery saver directly: `press_key quick_settings`, find the tile on the screen,
-  tap it, and read it back.
+  Android doesn't let apps switch Wi-Fi, Bluetooth, mobile data, airplane mode, location, NFC
+  or battery saver directly: `press_key quick_settings`, find the tile on the screen, tap it, and
+  read it back. `device_setting dark_mode on/off` does dark mode itself (through Settings' Dark
+  theme page).
 - **Install an app**: `open_intent url="market://details?id=<pkg>"` (or `market://search?q=`),
   tap Install only after the user agrees.
 - **What's on my screen / read this to me**: `screen`, summarise; screenshot if visual.

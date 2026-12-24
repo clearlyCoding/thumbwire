@@ -1129,11 +1129,26 @@ public final class Tools {
 
     /** Android 15+ hides detected one-time codes from notification listeners (Thumbwire reads notifications through one). */
     String otpNote(List<Map<String, Object>> items) {
-        if (Build.VERSION.SDK_INT < 35) return "";
+        return otpNote(items, Build.VERSION.SDK_INT, plus());
+    }
+
+    /**
+     * Android 15 and later hide notifications that hold a code ("Sensitive notification content
+     * hidden"). A texted code can still be read from the texts, where Thumbwire masks it as a
+     * placeholder that fill_masked can enter; reading texts is a Plus tool, so without Plus the
+     * note sends the user to their texts app instead (and says nothing about Plus).
+     */
+    static String otpNote(List<Map<String, Object>> items, int sdk, boolean plus) {
+        if (sdk < 35) return "";
         for (Map<String, Object> n : items) {
             String blob = n.get("title") + " " + n.get("text") + " " + n.get("big_text");
             if (blob.toLowerCase(Locale.ROOT).contains("content hidden"))
-                return "\n(Android hides one-time codes from Thumbwire's notification list. To read a code, open the message in its app.)";
+                return plus
+                        ? "\n(Android hides one-time codes in notifications from Thumbwire. For a code that came by text, read the "
+                                + "texts instead: phone_data kind=sms returns the code as a placeholder, and fill_masked enters it. "
+                                + "For a code from another app, open the message in that app.)"
+                        : "\n(Android hides one-time codes in notifications from Thumbwire. Ask the user to read the code in "
+                                + "their texts app, or in the app that sent it.)";
         }
         return "";
     }

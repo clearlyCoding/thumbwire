@@ -83,6 +83,55 @@ final class Settings2 {
         return Tools.fail(how);
     }
 
+    static boolean night(UiModeManager um) { return um.getNightMode() == UiModeManager.MODE_NIGHT_YES; }
+
+    /**
+     * Dark mode: Android lets only system apps switch it directly, so Thumbwire opens Settings'
+     * Dark theme page, taps its switch, and checks that dark mode really changed. It taps at most
+     * once, and only when the switch shows the opposite of what was asked.
+     */
+    static JSONObject darkMode(Tools t, UiModeManager um, boolean want) throws Exception {
+        String w = want ? "on" : "off";
+        if (night(um) == want && um.getNightMode() != UiModeManager.MODE_NIGHT_AUTO) return Tools.ok("dark_mode: already " + w);
+        Device dev = t.dev;
+        dev.ensureReady(false);
+        dev.startActivity(new JSONObject().put("action", "android.settings.DARK_THEME_SETTINGS"), "the Dark theme page");
+        String manual = "Read the screen, tap the Dark theme switch, then check with device_setting setting=dark_mode.";
+        for (int attempt = 0; attempt < 4; attempt++) {
+            Device.sleep(attempt == 0 ? 1200 : 700);
+            UiTree.Screen scr;
+            try {
+                scr = dev.dumpUi(false);
+            } catch (java.io.IOException e) {
+                continue;
+            }
+            UiTree.Element sw = darkSwitch(scr);
+            if (sw == null) continue;
+            if (sw.flags.contains("checked") == want)
+                return Tools.fail("Settings' Dark theme switch is already " + w + ", but dark mode reads "
+                        + (night(um) ? "on" : "off") + " (a schedule may be set). The Dark theme page is open. " + manual);
+            dev.tap(sw.cx(), sw.cy());
+            for (int i = 0; i < 20 && night(um) != want; i++) Device.sleep(150);
+            if (night(um) == want) return Tools.ok("dark_mode: " + w + " (switched on Settings' Dark theme page, which is still open)");
+            return Tools.fail("Tapped the Dark theme switch, but dark mode still reads " + (night(um) ? "on" : "off") + ". " + manual);
+        }
+        return Tools.fail("Opened Settings' Dark theme page but couldn't find its switch. " + manual);
+    }
+
+    /** The Dark theme page's on/off switch: a checkable item whose label names dark theme or dark mode (not its schedule). */
+    static UiTree.Element darkSwitch(UiTree.Screen scr) {
+        UiTree.Element best = null;
+        for (UiTree.Element e : scr.elements) {
+            if (!e.flags.contains("checked") && !e.flags.contains("unchecked")) continue;
+            if (e.flags.contains("disabled")) continue;
+            String l = e.label().toLowerCase(Locale.ROOT);
+            if (!l.contains("dark") || l.contains("schedule")) continue;
+            if (l.contains("use dark") || l.contains("dark theme") || l.contains("dark mode")) return e;
+            if (best == null) best = e;
+        }
+        return best;
+    }
+
     /** device_setting through platform APIs, or guidance to do it on screen where Android allows apps no direct route. */
     static JSONObject standard(Tools t, String s, Object value, boolean risky) throws Exception {
         Context ctx = t.ctx;
@@ -241,7 +290,8 @@ final class Settings2 {
                     return Tools.ok("dark_mode: " + (m == UiModeManager.MODE_NIGHT_YES ? "on" : m == UiModeManager.MODE_NIGHT_NO ? "off" : "auto"));
                 }
                 String v = String.valueOf(value).toLowerCase(Locale.ROOT);
-                return onScreen(t, "dark mode", v.equals("auto") || onoff(v), "Dark mode (or Dark theme) tile", null);
+                if (v.equals("auto")) return onScreen(t, "dark mode", true, "Dark mode (or Dark theme) tile", null);
+                return darkMode(t, (UiModeManager) ctx.getSystemService(Context.UI_MODE_SERVICE), onoff(v));
             }
             case "stay_awake_charging": {
                 if (value == null) return Tools.ok("stay_awake_charging: " + Settings.Global.getInt(cr, Settings.Global.STAY_ON_WHILE_PLUGGED_IN, 0));
