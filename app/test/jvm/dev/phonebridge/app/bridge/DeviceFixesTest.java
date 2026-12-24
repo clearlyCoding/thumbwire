@@ -127,6 +127,20 @@ public final class DeviceFixesTest {
         check("another app came up: the launch shows",
                 Device.launchShows(clock, launcher, false, me, new JSONObject().put("package", "com.android.settings")));
 
+        // Cold starts: Android can take 1.3 to 2.1 s, so the wait for a sign of the launch is longer.
+        check("open_app waits at least 2.5 s for a launch before the home screen route", Device.LAUNCH_MOTION_MS >= 2500);
+        check("open_app waits at most 5 s, so a blocked launch still moves soon", Device.LAUNCH_MOTION_MS <= 5000);
+        String direct = Tools.openMessage("Clock", "com.google.android.deskclock", true, "launch", false, null, "com.google.android.deskclock");
+        check("opened directly: plain line", direct.equals("Opened Clock (com.google.android.deskclock)."));
+        String icon = Tools.openMessage("Clock", "com.google.android.deskclock", true, "home screen", true, null, "com.google.android.deskclock");
+        check("opened by its icon: says so, with the real wait", icon.contains("within 3 seconds") && icon.contains("tapped its icon on the home screen")
+                && !icon.contains("half a second"));
+        String again = Tools.openMessage("Clock", "com.google.android.deskclock", true, "launch", true, "tapping its icon on the app drawer didn't open it", "x");
+        check("home screen route failed, Android asked again: says both", again.contains("went to the home screen") && again.contains("asked Android again")
+                && again.contains("didn't open it"));
+        String notOpened = Tools.openMessage("Clock", "com.google.android.deskclock", false, "launch", true, null, "com.android.settings");
+        check("not opened: names what's in front, never claims it opened", notOpened.startsWith("Asked Android to open") && notOpened.contains("com.android.settings"));
+
         // Settings pages: open_intent's own NEW_TASK isn't a flag of the caller's.
         try {
             org.json.JSONObject none = new org.json.JSONObject();

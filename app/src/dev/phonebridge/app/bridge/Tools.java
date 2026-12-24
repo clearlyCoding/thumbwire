@@ -325,10 +325,16 @@ public final class Tools {
     // ------------------------------------------------------------------ observe
 
     String observe(int settleMs, String prefix, String before) {
+        return observe(settleMs, prefix, before, true);
+    }
+
+    /** compare false: don't hold the new screen against the last reading (it may rightly be the same). */
+    String observe(int settleMs, String prefix, String before, boolean compare) {
         Device.sleep(Math.max(0, settleMs));
         // Without Plus, results never carry the screen: reading it is a Plus tool.
         if (!plus()) return prefix;
-        if (before == null && dev.last != null) before = dev.last.signature();
+        if (!compare) before = null;
+        else if (before == null && dev.last != null) before = dev.last.signature();
         try {
             UiTree.Screen scr = dev.dumpUi(false);
             // Re-read while the action is not visible yet (unchanged) or the next screen is still
@@ -1061,15 +1067,27 @@ public final class Tools {
             return ok(how instanceof Notify.Opened ? Notify.said((Notify.Opened) how, dev.label(pkg) + " (" + pkg + ")")
                     : "Asked Android to open " + dev.label(pkg) + " (" + pkg + "). Thumbwire can't confirm it here, so ask the user if it came up.");
         }
-        String msg = Boolean.TRUE.equals(r.get("opened")) ? "Opened " + dev.label(pkg) + " (" + pkg + ")"
-                + (!via.equals("launch") ? ": Android didn't start it within half a second, so Thumbwire tapped its icon on the " + via + "."
-                : Boolean.TRUE.equals(r.get("tried_visible")) ? " (Android was slow to start it; Thumbwire went to the home screen to open it"
-                + (note != null ? ", but " + note : "") + ", then asked Android again)." : ".")
-                : "Asked Android to open " + pkg + "; the foreground app is now " + r.get("foreground") + " (it may still be loading"
-                + (note != null ? "; " + note : "") + ").";
+        boolean opened = Boolean.TRUE.equals(r.get("opened"));
+        String msg = openMessage(dev.label(pkg), pkg, opened, via, Boolean.TRUE.equals(r.get("tried_visible")),
+                note == null ? null : note.toString(), String.valueOf(r.get("foreground")));
         boolean obs = bool(a, "observe", true);
-        if (CallCard.CALL_APPS.contains(pkg)) return ok(obs ? observe(900, msg, null) : msg); // back to the call itself
-        return arrived(msg, obs, 900);
+        // An app that opened can show the very screen Thumbwire last read in it (the user left it and
+        // Claude opens it again): that isn't "unchanged", so don't compare with the old reading.
+        if (CallCard.CALL_APPS.contains(pkg)) return ok(obs ? observe(900, msg, null, !opened) : msg); // back to the call itself
+        if (obs) Device.sleep(900);
+        if (plus()) callCard.clear();
+        return ok(obs ? observe(0, msg, null, !opened) : msg);
+    }
+
+    /** open_app's reply line (Plus): whether it opened, and by which route, as it happened. */
+    static String openMessage(String label, String pkg, boolean opened, String via, boolean triedVisible, String note, String foreground) {
+        long secs = Device.LAUNCH_MOTION_MS / 1000;
+        if (!opened) return "Asked Android to open " + pkg + "; the foreground app is now " + foreground + " (it may still be loading"
+                + (note != null ? "; " + note : "") + ").";
+        return "Opened " + label + " (" + pkg + ")"
+                + (!"launch".equals(via) ? ": Android didn't start it within " + secs + " seconds, so Thumbwire tapped its icon on the " + via + "."
+                : triedVisible ? " (Android was slow to start it; Thumbwire went to the home screen to open it"
+                + (note != null ? ", but " + note : "") + ", then asked Android again)." : ".");
     }
 
     JSONObject listApps(JSONObject a) throws Exception {

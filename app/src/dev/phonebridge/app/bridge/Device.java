@@ -433,7 +433,13 @@ public final class Device {
      * the screen leaving the app in front) before Thumbwire opens it the way a person would.
      * Launching is Thumbwire's job and must show at once; loading is the app's own business.
      */
-    static final long LAUNCH_MOTION_MS = 500;
+    /**
+     * How long open_app waits for a sign that Android is starting the app before it opens it from
+     * the home screen instead. A cold start can take Android 1.3 to 2.1 s before the old screen
+     * changes (measured on the test emulator, Dec 24); with half a second most cold starts were
+     * taken for blocked launches and the home screen route interrupted them.
+     */
+    static final long LAUNCH_MOTION_MS = 3000;
     /** Test hook (TestControlReceiver, shell only): skip the direct launch, to exercise the visible route. */
     public static volatile boolean testSkipDirectLaunch;
     /** Claude's call card (set by Tools): cleared before launch() taps an icon, which is never tapped through it. */

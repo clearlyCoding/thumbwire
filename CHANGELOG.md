@@ -70,6 +70,13 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   later tuck it away, and a pop-up call notification goes back up; neither closes the card or
   presses its buttons. If it won't move, Thumbwire says so and never taps through it. Other apps'
   floating windows (a video, a map), Claude's approval requests and phone calls are left alone.
+- **Apps that aren't running open straight away again.** Thumbwire now waits up to 3 seconds (was
+  half a second) for Android to start an app before opening it from the home screen or app drawer.
+  Android can take 1.3 to 2 seconds to start an app that isn't running, and the old half second
+  sent most of those to the home screen route, which interrupted the start (6 to 9 seconds, at
+  worst 20). A launch Android really blocks still goes the home screen way, 3 seconds in, and the
+  reply says how the app opened. Opening an app you had left no longer says "the screen looks
+  unchanged" when it shows the same screen as before.
 - **See what Claude is doing.** While Claude works, a small see-through line under the status bar
   says what it's on ("Opening Amna's chat to get the address"), with a blue wire running along its
   bottom edge. Claude can send the words with any tool call (`doing`, new and optional); without
@@ -79,8 +86,9 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   blink), and its window is left out of what Thumbwire reads from the screen. Your own screenshots and
   recordings do show it. Codes, card numbers and other long numbers never show in it, and on a
   locked phone it names no app or person. The wire stands still when animations are off. It needs
-  Thumbwire's accessibility service, so Thumbwire Lite doesn't have it; the full app without Plus
-  shows Thumbwire's own plain lines.
+  Thumbwire's accessibility service, so Thumbwire Lite doesn't have it. The full app without Plus
+  has it too: Claude isn't offered `doing` there, so it mostly shows Thumbwire's own plain lines,
+  but words a client sends anyway still show.
 - **Lite and Plus tools.** One map in the app (`Tiers`) says which tools are Lite and which need
   Plus. Lite: `phone_status`, `notifications` (all but pulling the shade down), `media`,
   `open_app`, `list_apps` and `phone_data` contacts. Every other tool, and any tool added later
