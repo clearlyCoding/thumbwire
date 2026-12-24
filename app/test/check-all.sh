@@ -29,10 +29,10 @@ java -cp "$W/rt" RedactorTest app/test/redaction_corpus.json
 step "app: JVM tests (app/test/jvm/run.sh)"
 bash app/test/jvm/run.sh
 
-step "app: Sign in with Google, attestation chain, one phone per account (AccountClientTest)"
-javac -nowarn -d "$W/act" -cp "$JSON_JAR" app/src/dev/phonebridge/app/bridge/WebSocket.java \
-  app/src/dev/phonebridge/app/bridge/RelayClient.java app/test/AccountClientTest.java
-java -cp "$W/act:$JSON_JAR" AccountClientTest
+step "app: phone key check with the relay (RelayKeyTest)"
+javac -nowarn -d "$W/rkt" -cp "$JSON_JAR" app/src/dev/phonebridge/app/bridge/WebSocket.java \
+  app/src/dev/phonebridge/app/bridge/RelayClient.java app/test/RelayKeyTest.java
+java -cp "$W/rkt:$JSON_JAR" RelayKeyTest
 
 step "app ↔ relay: requests, big answers, reconnecting (relay-e2e.sh)"
 bash app/test/relay-e2e.sh > "$W/relay-e2e.log" 2>&1 || { cat "$W/relay-e2e.log"; exit 1; }

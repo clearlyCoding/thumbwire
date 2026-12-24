@@ -92,9 +92,6 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   (package `com.thumbwire.lite`, its own app): `AndroidManifest.lite.xml` has no accessibility
   service and none of the permissions Play restricts, and it always offers the Lite tools only.
   It opens apps by starting them directly, since it has no accessibility service.
-- **Sign in with Google in Lite.** Lite shows the same Sign in with Google card in Settings and
-  links the phone to its Thumbwire account, one phone per account. It has no account-page button
-  and keeps offering the Lite tools only.
 - **Tests.** `app/test/jvm/run.sh` now also runs `TiersTest`, which fails if a tool of
   the full app can reach Lite, or the full app holds one back: the map against `tools.json`, what
   Claude is offered and allowed in each app, the Lite wording, and the Lite manifest.
