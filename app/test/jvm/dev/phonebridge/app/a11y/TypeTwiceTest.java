@@ -165,7 +165,56 @@ public class TypeTwiceTest {
         @Override public AccessibilityNodeInfo getRootInActiveWindow() { return field; }
         @Override public List<android.view.accessibility.AccessibilityWindowInfo> getWindows() { return new ArrayList<>(); }
         @Override void setClipboard(String t) { clip = t; }
+        @Override void forgetScreen() { if (field instanceof TerminalScreen) ((TerminalScreen) field).remembered = false; }
         @Override float density() { return 3f; }
+    }
+
+    /**
+     * A box that takes Enter, or refuses it: the first refusals times, or always (-1). slowMs: how long
+     * each answer takes. actsAndRefuses: does Enter but answers no, as some apps do.
+     */
+    static class EnterBox extends WebField {
+        int asked = 0, enters = 0, refusals = 0;
+        long slowMs = 0;
+        boolean web = true, actsAndRefuses = false;
+        String app = "com.android.chrome";
+        @Override public Bundle getExtras() { return web ? extras : null; }
+        @Override public CharSequence getPackageName() { return app; }
+        @Override public boolean performAction(int action, Bundle a) {
+            if (action != AccessibilityAction.ACTION_IME_ENTER.getId()) return super.performAction(action, a);
+            asked++;
+            if (slowMs > 0) try { Thread.sleep(slowMs); } catch (InterruptedException ignored) { }
+            if (actsAndRefuses) { enters++; return false; }
+            if (refusals != 0) { if (refusals > 0) refusals--; return false; }
+            enters++;
+            return true;
+        }
+    }
+
+    /** Android hands out the box it remembers until it is told to forget; the page has a new one by then. */
+    static class TerminalScreen extends FakeRoot {
+        final EnterBox old = new EnterBox(), now;
+        boolean remembered = true;
+        TerminalScreen(EnterBox now) { this.now = now; old.refusals = -1; }
+        @Override public AccessibilityNodeInfo findFocus(int focus) { return remembered ? old : now; }
+    }
+
+    static void enter(String name, AccessibilityNodeInfo screen, EnterBox box, int times, boolean wantOk, int wantEnters,
+                      int wantAsked, String wantWhy) throws Exception {
+        Field uf = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe");
+        uf.setAccessible(true);
+        Object unsafe = uf.get(null);
+        FakeService svc = (FakeService) unsafe.getClass().getMethod("allocateInstance", Class.class).invoke(unsafe, FakeService.class);
+        svc.field = screen;
+        Method key = Api.class.getDeclaredMethod("key", JSONObject.class);
+        key.setAccessible(true);
+        long t0 = System.currentTimeMillis();
+        JSONObject r = (JSONObject) key.invoke(new Api(svc), new JSONObject().put("key", "enter").put("times", times));
+        long took = System.currentTimeMillis() - t0;
+        String why = r.optString("error", "");
+        check(name, r.optBoolean("ok") == wantOk && box.enters == wantEnters && (wantAsked < 0 || box.asked == wantAsked)
+                        && why.contains(wantWhy) && took < 4000,
+                "ok=" + r.optBoolean("ok") + " enters=" + box.enters + " asked=" + box.asked + " took=" + took + " ms " + why);
     }
 
     static int failures = 0;
@@ -245,6 +294,19 @@ public class TypeTwiceTest {
         // The same tiny size outside a web page is a normal field.
         f = new FakeField(); f.bounds.set(443, 1265, 472, 1317); run("tiny native field", f, "replace", "hello", "hello");
         check("tiny native field isn't pasted into", f.pastes == 0, "pastes=" + f.pastes);
+        // Enter: a web page's refusal is tried again on the box the page has now, and nothing is ever pressed twice.
+        EnterBox b;
+        b = new EnterBox(); enter("Enter in a web box", b, b, 1, true, 1, 1, "");
+        b = new EnterBox(); b.refusals = 2; enter("Enter refused twice by a web page, then taken", b, b, 1, true, 1, 3, "");
+        b = new EnterBox(); enter("Android remembers the terminal's old box", new TerminalScreen(b), b, 1, true, 1, 1, "");
+        b = new EnterBox(); enter("Enter three times, starting on the old box", new TerminalScreen(b), b, 3, true, 3, 3, "");
+        b = new EnterBox(); b.refusals = -1; enter("web page that never takes Enter: gives up and says so", b, b, 1, false, 0, -1, "the field refused enter");
+        b = new EnterBox(); b.actsAndRefuses = true; b.slowMs = 1600; enter("slow no from a web page isn't tried again", b, b, 1, false, 1, 1, "may have been pressed");
+        b = new EnterBox(); b.web = false; b.actsAndRefuses = true; enter("app that does Enter but answers no gets it once", b, b, 1, false, 1, 1, "the field refused enter");
+        b = new EnterBox(); b.app = "com.other"; enter("focus moved to another app: Enter isn't sent there", new TerminalScreen(b), b, 1, false, 0, 0, "the field refused enter");
+        String said = dev.phonebridge.app.bridge.EnterWords.of(true), bare = dev.phonebridge.app.bridge.EnterWords.of(false);
+        check("text typed but Enter refused: says not to type again", said.contains("don't type it again") && said.contains("the field refused enter"), said);
+        check("Enter alone refused: no word of typed text", !bare.contains("typed"), bare);
         System.out.println(failures == 0 ? "ALL PASS" : failures + " FAILED");
         System.exit(failures == 0 ? 0 : 1);
     }

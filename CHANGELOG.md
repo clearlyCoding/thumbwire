@@ -49,6 +49,10 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
 - **Copy logs shows when the phone lost and regained the relay** ([issue #1](https://github.com/clearlyCoding/thumbwire/issues/1)):
   the last 80 changes, with the time, how long the connection had lasted and why it ended. They stay on
   the phone, survive a restart of the app, and leave out the phone's address.
+- **Enter goes through in web terminals.** Right after typing, a page such as a server console could refuse
+  Enter, because Android was still pointing at the box the page had just replaced. In web pages, Thumbwire
+  now looks for the box again and retries for up to about 2.5 seconds, and never when Enter may already have
+  gone in. If Enter still fails after `type_text`, the message says the text is already typed.
 - **The phone reconnects sooner when its mobile data goes silent.** Thumbwire now notices a dead connection
   to the relay after 35 seconds instead of 80, and connects again by itself.
 - **The relay tells Claude why a call failed** instead of a bare server error: the phone isn't connected,

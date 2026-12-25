@@ -197,9 +197,44 @@ class Api {
         if (n.isPassword() && !k.equals("enter") && !k.equals("paste"))
             return new JSONObject().put("ok", false).put("error", "a password field can't be edited key by key here; type the whole value with type_text");
         for (int i = 0; i < times; i++) {
-            if (!editKey(n, k)) return new JSONObject().put("ok", false).put("error", "the field refused " + k);
+            String why = k.equals("enter") ? pressEnter(n) : editKey(n, k) ? null : "the field refused " + k;
+            if (why == null) continue;
+            if (i > 0) why += " (after " + i + " of " + times + " presses)";
+            return new JSONObject().put("ok", false).put("error", why);
         }
         return new JSONObject().put("ok", true);
+    }
+
+    /** How long Enter keeps trying in a web page, and how long an answer may take and still be a plain "no". */
+    static final long ENTER_TRIES_MS = 2500, ENTER_NO_MS = 1500;
+
+    /**
+     * Presses Enter in the focused field; null when it went in, else why not. A web page such as a
+     * terminal replaces its hidden box when text arrives, and Android can go on handing out the old
+     * box, which refuses everything. So in a web page a refusal means nothing was pressed: forget what
+     * Android remembered, find the focused box again and try again for a moment. Never after a slow
+     * answer, which can hide an Enter that did go in, and never outside web pages, where an app can
+     * act on Enter and still answer no: either would press it twice.
+     */
+    private String pressEnter(AccessibilityNodeInfo n) throws InterruptedException {
+        long end = System.currentTimeMillis() + ENTER_TRIES_MS;
+        long pause = 100;
+        boolean web = inWebPage(n);
+        CharSequence app = n.getPackageName();
+        while (true) {
+            n.refresh();
+            long asked = System.currentTimeMillis();
+            if (n.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId())) return null;
+            if (System.currentTimeMillis() - asked >= ENTER_NO_MS)
+                return "the app took too long to answer Enter, so it may have been pressed: check the screen before pressing it again";
+            if (!web || System.currentTimeMillis() + pause > end) return "the field refused enter";
+            Thread.sleep(pause);
+            pause = Math.min(pause * 2, 500);
+            svc.forgetScreen();
+            AccessibilityNodeInfo f = focusedInput();
+            // Only the same app's web page: focus that has moved elsewhere isn't where Enter was meant to go.
+            if (f != null && inWebPage(f) && android.text.TextUtils.equals(app, f.getPackageName())) n = f;
+        }
     }
 
     private static boolean editKey(AccessibilityNodeInfo n, String k) {
@@ -212,7 +247,6 @@ class Api {
         java.text.BreakIterator bi = java.text.BreakIterator.getCharacterInstance();
         bi.setText(t);
         switch (k) {
-            case "enter": return n.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
             case "copy": return n.performAction(AccessibilityNodeInfo.ACTION_COPY);
             case "paste": return n.performAction(AccessibilityNodeInfo.ACTION_PASTE);
             case "cut": return n.performAction(AccessibilityNodeInfo.ACTION_CUT);

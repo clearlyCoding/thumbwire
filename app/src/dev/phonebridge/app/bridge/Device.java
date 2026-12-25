@@ -1192,10 +1192,23 @@ public final class Device {
                 }
                 if (method == null) throw err;
             }
-            if (enter && keyStandard("enter", 1, false) == null)
-                throw new IOException("This field has no Enter action. Tap its send or search button instead (read the screen).");
+            if (enter) {
+                String why = null;
+                try {
+                    if (keyStandard("enter", 1, false) == null) why = "this field has no Enter action";
+                } catch (IOException e) {
+                    why = e.getMessage();
+                }
+                if (why != null) throw new IOException(enterFailed(method != null && !text.isEmpty(), why));
+            }
             return method == null ? "nothing" : method;
         }
+    }
+
+    /** Text that went in must not look like text that didn't: Claude would type it a second time. */
+    static String enterFailed(boolean typed, String why) {
+        return (typed ? "The text was typed, so don't type it again. Only Enter failed: " : "Enter failed: ") + why
+                + ". Read the screen, then use press_key enter or tap the send or search button.";
     }
 
     /** The notifications in the shade, from Thumbwire's notification listener (or 1.0's helper). */

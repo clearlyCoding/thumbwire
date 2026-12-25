@@ -316,6 +316,11 @@ public class ThumbwireA11yService extends AccessibilityService {
         return getResources().getDisplayMetrics().density;
     }
 
+    /** Drops what Android remembers of the screen, so the next look asks the app itself (Android 13+). */
+    void forgetScreen() {
+        if (Build.VERSION.SDK_INT >= 33) clearCache();
+    }
+
     void setClipboard(String text) throws InterruptedException {
         final CountDownLatch l = new CountDownLatch(1);
         main.post(() -> {
