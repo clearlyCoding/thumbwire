@@ -48,6 +48,8 @@ public class TypeTwiceTest {
         @Override public boolean isEditable() { return true; }
         @Override public boolean isPassword() { return false; }
         @Override public boolean isShowingHintText() { return false; }
+        @Override public Bundle getExtras() { return null; }
+        @Override public AccessibilityNodeInfo getParent() { return null; }
         @Override public CharSequence getHintText() { return "Message"; }
         @Override public CharSequence getClassName() { return "android.widget.EditText"; }
         @Override public int getTextSelectionStart() { return selS; }
@@ -93,6 +95,57 @@ public class TypeTwiceTest {
         }
     }
 
+    /** A web page's box: Chrome marks its nodes with chromeRole. */
+    static class WebField extends FakeField {
+        final Bundle extras = new Bundle();
+        CharSequence label = null;
+        int setTexts = 0;
+        WebField() { extras.putCharSequence("AccessibilityNodeInfo.chromeRole", "textField"); }
+        @Override public Bundle getExtras() { return extras; }
+        @Override public CharSequence getContentDescription() { return label; }
+        @Override public CharSequence getHintText() { return null; }
+        @Override public boolean performAction(int action, Bundle a) {
+            if (action == ACTION_SET_TEXT) setTexts++;
+            return super.performAction(action, a);
+        }
+    }
+
+    /** xterm.js's box: set-text only changes the box; a paste goes to the terminal and empties the box. */
+    static class TerminalField extends WebField {
+        String terminal = "";
+        boolean refusePaste = false;
+        TerminalField() { bounds.set(443, 1265, 472, 1317); } // as seen on a real phone
+        @Override public boolean performAction(int action, Bundle a) {
+            if (action != ACTION_PASTE) return super.performAction(action, a);
+            pastes++;
+            if (refusePaste) return false;
+            terminal += clip; text = ""; selS = selE = 0;
+            return true;
+        }
+    }
+
+    static void check(String name, boolean pass, String detail) {
+        if (!pass) failures++;
+        System.out.println((pass ? "PASS " : "FAIL ") + name + ": " + detail);
+    }
+
+    static JSONObject typeOnly(FakeField f, String mode, String text) throws Exception {
+        Field uf = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe");
+        uf.setAccessible(true);
+        Object unsafe = uf.get(null);
+        FakeService svc = (FakeService) unsafe.getClass().getMethod("allocateInstance", Class.class).invoke(unsafe, FakeService.class);
+        svc.field = f;
+        Method type = Api.class.getDeclaredMethod("type", JSONObject.class);
+        type.setAccessible(true);
+        return (JSONObject) type.invoke(new Api(svc), new JSONObject().put("text", text).put("mode", mode));
+    }
+
+    static void terminal(String name, TerminalField t, String mode, String text, String want, boolean wantOk) throws Exception {
+        JSONObject r = typeOnly(t, mode, text);
+        check(name, t.terminal.equals(want) && r.optBoolean("ok") == wantOk && t.pastes == 1 && t.setTexts == 0,
+                "terminal=\"" + t.terminal + "\" ok=" + r.optBoolean("ok") + " pastes=" + t.pastes + " set-texts=" + t.setTexts);
+    }
+
     /** A screen holding several fields; input focus is whichever of them reports it. */
     static class FakeRoot extends AccessibilityNodeInfo {
         List<FakeField> kids = new ArrayList<>();
@@ -112,6 +165,7 @@ public class TypeTwiceTest {
         @Override public AccessibilityNodeInfo getRootInActiveWindow() { return field; }
         @Override public List<android.view.accessibility.AccessibilityWindowInfo> getWindows() { return new ArrayList<>(); }
         @Override void setClipboard(String t) { clip = t; }
+        @Override float density() { return 3f; }
     }
 
     static int failures = 0;
@@ -172,6 +226,25 @@ public class TypeTwiceTest {
         b1 = new FakeField(); b1.bounds.set(0, 300, 1080, 400); b1.focused = false; b1.focusAt = System.currentTimeMillis() + 400;
         root = new FakeRoot(); root.kids.add(b1);
         run("no bounds, focus shows 400 ms after the tap", root, b1, null, "replace", "482913", "482913", null, null);
+        // Web terminals: the text has to reach the terminal, once, not just the hidden box.
+        TerminalField t;
+        t = new TerminalField(); terminal("web terminal, replace", t, "replace", "uptime", "uptime", true);
+        t = new TerminalField(); terminal("web terminal, append", t, "append", "uptime", "uptime", true);
+        t = new TerminalField(); t.text = "left over"; terminal("web terminal, box holds left-over text", t, "replace", "uptime", "uptime", true);
+        t = new TerminalField(); t.bounds.set(0, 0, 900, 200); t.label = "Terminal input"; terminal("web terminal known by name", t, "replace", "ls", "ls", true);
+        t = new TerminalField(); t.refusePaste = true; terminal("web terminal refuses the paste: says so, no false success", t, "replace", "ls", "", false);
+        // Ordinary web boxes keep set-text, whatever their size on a normal page.
+        WebField w;
+        w = new WebField(); w.bounds.set(40, 300, 1040, 420); w.delayMs = 120; run("ordinary web box", w, "replace", "hello", "hello");
+        check("ordinary web box isn't pasted into", w.pastes == 0 && w.setTexts == 1, "pastes=" + w.pastes + " set-texts=" + w.setTexts);
+        w = new WebField(); w.bounds.set(40, 300, 160, 440); run("web box for one digit (40 dp)", w, "replace", "7", "7");
+        check("one-digit web box isn't pasted into", w.pastes == 0 && w.setTexts == 1, "pastes=" + w.pastes + " set-texts=" + w.setTexts);
+        // A tiny but ordinary web box (a picker's search box that grows as you type) still gets the text once.
+        w = new WebField(); w.bounds.set(40, 300, 46, 360); w.text = "old"; run("tiny ordinary web box", w, "replace", "blue", "blue");
+        w = new WebField(); w.bounds.set(40, 300, 46, 360); w.text = "light "; run("tiny ordinary web box, append", w, "append", "blue", "light blue");
+        // The same tiny size outside a web page is a normal field.
+        f = new FakeField(); f.bounds.set(443, 1265, 472, 1317); run("tiny native field", f, "replace", "hello", "hello");
+        check("tiny native field isn't pasted into", f.pastes == 0, "pastes=" + f.pastes);
         System.out.println(failures == 0 ? "ALL PASS" : failures + " FAILED");
         System.exit(failures == 0 ? 0 : 1);
     }

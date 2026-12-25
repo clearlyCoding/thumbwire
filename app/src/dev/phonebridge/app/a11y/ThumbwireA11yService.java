@@ -311,6 +311,11 @@ public class ThumbwireA11yService extends AccessibilityService {
         return n > 0 && sum / (3.0 * n) < 4;
     }
 
+    /** Pixels per dp. */
+    float density() {
+        return getResources().getDisplayMetrics().density;
+    }
+
     void setClipboard(String text) throws InterruptedException {
         final CountDownLatch l = new CountDownLatch(1);
         main.post(() -> {

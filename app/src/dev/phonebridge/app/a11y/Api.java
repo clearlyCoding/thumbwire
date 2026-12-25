@@ -625,6 +625,7 @@ class Api {
         boolean placeholder = !replace && isPlaceholder(n, existing, true);
         if (placeholder) existing = "";
         String next = replace ? text : existing + text;
+        if (!text.isEmpty() && n.isEditable() && !n.isPassword() && isKeyCatcher(n)) return pasteOnce(n, text, replace);
         boolean accepted = n.isEditable() && n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, ThumbwireA11yService.textArgs(next));
         if (accepted) {
             if (text.isEmpty() || n.isPassword()) {
@@ -669,6 +670,39 @@ class Api {
         boolean ok = pasted || shows;
         return new JSONObject().put("ok", ok).put("method", "clipboard paste")
                 .put("error", ok ? JSONObject.NULL : "the field refused both set-text and paste");
+    }
+
+    /**
+     * For a web page's key catcher (see KeyCatcher): one paste and nothing else. The page takes the
+     * text and usually empties the box, so what the box shows afterwards proves nothing either way;
+     * typing again on that basis would put the text in twice.
+     */
+    private JSONObject pasteOnce(AccessibilityNodeInfo n, String text, boolean replace) throws Exception {
+        int len = fieldText(n).length();
+        if (len > 0) select(n, replace ? 0 : len, len);
+        svc.setClipboard(text);
+        Thread.sleep(150);
+        boolean ok = n.performAction(AccessibilityNodeInfo.ACTION_PASTE);
+        return new JSONObject().put("ok", ok)
+                .put("method", "paste (this web page handles typing itself, as a terminal does: check on the screen that the text arrived)")
+                .put("error", ok ? JSONObject.NULL : "the web page didn't confirm the paste; check the screen before typing again");
+    }
+
+    private boolean isKeyCatcher(AccessibilityNodeInfo n) {
+        Rect r = new Rect();
+        n.getBoundsInScreen(r);
+        // Cheap checks first: most fields are neither tiny nor named like one.
+        if (!KeyCatcher.is(true, r.width(), r.height(), svc.density(), n.getContentDescription(), n.getHintText())) return false;
+        return inWebPage(n);
+    }
+
+    private static boolean inWebPage(AccessibilityNodeInfo n) {
+        android.os.Bundle x = n.getExtras();
+        if (x != null && x.containsKey("AccessibilityNodeInfo.chromeRole")) return true;
+        AccessibilityNodeInfo p = n;
+        for (int i = 0; i < 60 && p != null; i++, p = p.getParent())
+            if (p.getClassName() != null && "android.webkit.WebView".contentEquals(p.getClassName())) return true;
+        return false;
     }
 
     /** The focused field, waiting up to maxMs for one: after a tap, focus can show up a moment later. */
