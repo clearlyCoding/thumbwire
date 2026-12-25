@@ -33,7 +33,7 @@ Thumbwire app: MCP server on 127.0.0.1:8765, masking every result
 
 ## What Claude can do
 
-Thumbwire gives Claude 20 tools:
+Thumbwire gives Claude 22 tools:
 
 | Area | Tools |
 |---|---|
@@ -41,12 +41,13 @@ Thumbwire gives Claude 20 tools:
 | Act | `tap` (also long-press and double-tap), `type_text` (replaces a field's text or adds to it; any language, emoji included), `scroll`, `swipe` (multi-finger too), `press_key`, `unlock` (with a PIN you give), `wait` |
 | Apps | `open_app` (by name), `list_apps`, `open_intent`: deep links such as message drafts, navigation, alarms, timers, calendar events and any Settings page |
 | Notifications | `notifications`: list, new since the last check, history, open, dismiss, snooze, press their buttons, reply inline |
-| Settings | `device_setting`: volumes, ringer, Do Not Disturb, brightness, rotation, screen timeout, font size, flashlight |
+| Settings | `device_setting`: volumes, ringer, Do Not Disturb, brightness, rotation, screen timeout, font size, dark mode, flashlight |
+| Calls and timers | `call`: answer or end a ringing call, or open the emergency dialer (you press call). `timer`: set timers and alarms. |
 | Data | `phone_data` (contacts, SMS, call log, calendar; read-only), `files` (shared storage), `clipboard`, `media` (play, pause, skip, search and play) |
 | Privacy | `fill_masked`: type a hidden code into a field without Claude seeing it. `reveal_masked`: ask you on the phone before Claude sees one. |
 
-Android doesn't let apps switch Wi-Fi, Bluetooth, mobile data, airplane mode, location, NFC, dark
-mode or battery saver, or press keys such as Tab. Claude does those on screen through quick
+Android doesn't let apps switch Wi-Fi, Bluetooth, mobile data, airplane mode, location, NFC
+or battery saver, or press keys such as Tab. Claude does those on screen through quick
 settings instead.
 
 When the phone is slow (an app still opening, a screen still loading), Thumbwire waits and looks
@@ -95,7 +96,8 @@ and the app moves on by itself when a step is done:
 
 There's nothing to do here: Thumbwire connects through the Thumbwire relay at
 `relay.thumbwire.com`, and the app's *Connect Claude* step shows your link within seconds. The link
-stays the same through restarts, network changes and updates. The relay's operator can see what
+stays the same through restarts, network changes and updates (updating from 1.1 to 2 changes it
+once). The relay's operator can see what
 passes through it (see [Security](#security)); to run your own relay, see [`relay/`](relay/README.md).
 
 ### 4. Connect Claude
@@ -131,6 +133,13 @@ plugin* (on the older layout, *Customize › Skills › + › Upload a skill*). 
 - **Away from Wi-Fi**, it keeps working on mobile data.
 - **To stop everything**, tap *Pause Thumbwire* in the app, or switch Thumbwire off in
   *Accessibility*.
+- **While the phone is locked** with a PIN, pattern or password, Claude can only do harmless things:
+  media and volume, battery and time, timers and alarms, answering or ending a ringing call, opening
+  the emergency dialer, and saying which apps have notifications without what they say. Everything
+  else waits until the phone is unlocked.
+- **Updated from 1.1?** Your link changes once, because Thumbwire 2 makes a new key that the relay can
+  check. Thumbwire opens on *Connect Claude* with *Your link changed*: tap *Copy my link*, then in
+  Claude remove the old Thumbwire connector and add it again with that link (Quick start, step 4). Set Thumbwire's tools to *Always allow* again.
 - **Updated from 1.0?** 1.0 paired Wireless debugging and switched on USB debugging. 1.1 doesn't
   use either and deletes its pairing key, so you can turn off Developer options. If 1.0's helper
   app is still installed, it keeps working until you turn on Thumbwire in *Accessibility*; then you
@@ -179,6 +188,8 @@ through them isn't masked.
 | `FOREGROUND_SERVICE`, `WAKE_LOCK`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | staying active, answering and waking the screen while it's off |
 | `RECEIVE_BOOT_COMPLETED` | starting after a restart |
 | `QUERY_ALL_PACKAGES` | opening apps by name |
+| Display over other apps (`SYSTEM_ALERT_WINDOW`) | opening apps from the background when the accessibility service is off |
+| `ANSWER_PHONE_CALLS` | answering or ending a ringing call; without it, Thumbwire presses the call notification's buttons |
 | `READ_CONTACTS`, `READ_CALL_LOG`, `READ_SMS`, `READ_CALENDAR` | `phone_data`, asked the first time Claude needs each one |
 | Modify system settings, All files access | brightness, timeout and font size; the `files` tool (optional, under *Optional permissions*) |
 | `QUERY_ADVANCED_PROTECTION_MODE` | warning you when Android's Advanced Protection blocks accessibility apps |

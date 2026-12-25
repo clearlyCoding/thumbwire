@@ -43,6 +43,18 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
 
 - **Free, for everyone.** Every tool in the full app works on every phone, with no plans, prices or
   limits, and nothing to buy.
+- **Your link changes once.** Thumbwire 2 makes a new key in the phone's secure hardware, one the
+  relay can check, and the phone's address comes from that key. After updating from 1.1, Thumbwire
+  opens on *Connect Claude* with *Your link changed*. In Claude, remove the old Thumbwire connector
+  and add it again with the new link; the old one stops working. *Settings and help* shows *Verified* on the link card when
+  the relay has checked the phone. There is still no account and no sign-in.
+- **Locked-phone mode.** While the phone is locked with a PIN, pattern or password, Claude can only do
+  harmless things: play or pause media, change the volume, read the battery and time, set timers and
+  alarms, answer or end a ringing call, open the emergency dialer (you press call), and say which
+  apps have notifications without what they say. Everything else waits until the phone is unlocked.
+- **Two new tools, 22 in all.** `call` answers or ends a ringing call and opens the emergency dialer.
+  `timer` sets timers and alarms. Claude asks you to approve Thumbwire's tools again after this
+  update: set them to *Always allow* once more.
 - **Typed text no longer lands twice.** When Claude typed into a field, the text sometimes
   appeared twice ("hellohello") with Android's "pasted from your clipboard" notice, and Claude
   had to clear the field and type again. Thumbwire set the field's text, then checked it at once;
@@ -53,11 +65,13 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   paste and stops if the text is there, counts a paste as done when the text shows even if the
   app reports a failure, and tries again only when nothing can have been typed. (Commit 30b955e.)
 - **A code filled twice stays hidden.** The same doubling could hit `fill_masked`, which fills a
-- **Typing reaches the right box without a tap first.** `type_text` and `fill_masked` now type into the box they were given, focusing it themselves and waiting for slow pages, instead of whatever box had focus. Before, a code could fail to go in, or go into another field.
   hidden code into a field (seen on a Chrome page: 482913482913). The fix above covers it, and as a
   second guard a hidden value typed twice or more in a row now shows as one placeholder per copy
   (`[code·a1][code·a1]`) instead of as the plain digits. A code inside an unrelated longer number
   is still left alone.
+- **Typing reaches the right box without a tap first.** `type_text` and `fill_masked` now type into
+  the box they were given, focusing it themselves and waiting for slow pages, instead of whatever
+  box had focus. Before, a code could fail to go in, or go into another field.
 - **Claude's call card no longer gets in the way.** During a voice call, Claude or Claude Duet can
   show a small card over the home screen and other apps. Thumbwire now swipes it out of the way when
   it goes to the home screen or an app, and before it taps, types, scrolls or swipes, checks that
@@ -72,6 +86,16 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   worst 20). A launch Android really blocks still goes the home screen way, 3 seconds in, and the
   reply says how the app opened. Opening an app you had left no longer says "the screen looks
   unchanged" when it shows the same screen as before.
+- **Unlocking with your PIN is steadier.** Thumbwire waits for a slow keypad and tries again, though
+  never once a key was pressed, so trying again can't count as a wrong PIN. With an alarm or a finished
+  timer showing over the lock screen, it brings up the PIN screen without touching the alarm.
+- **Settings pages and dark mode.** Settings pages open on the page Claude asked for instead of the
+  last one you had open. `device_setting` can turn dark mode on and off, through Android's own Dark
+  theme page.
+- **Pages that hide what's on them.** Android 14 and newer let a page keep its content from apps like
+  Thumbwire (the Wi-Fi page on Android 17 does). Claude now gets a screenshot of such a page right
+  away instead of about 12 seconds of retries. Thumbwire can't black out anything in that picture, and
+  says so.
 - **See what Claude is doing.** While Claude works, a small see-through line under the status bar
   says what it's on ("Opening Amna's chat to get the address"), with a blue wire running along its
   bottom edge. Claude can send the words with any tool call (`doing`, new and optional); without
