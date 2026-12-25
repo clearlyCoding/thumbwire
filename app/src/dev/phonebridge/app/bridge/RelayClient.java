@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -44,6 +45,15 @@ public final class RelayClient {
         /** connected: the relay accepted the phone; base: its address, e.g. https://relay/p/<id>; error: why not. */
         void onState(boolean connected, String base, String error);
     }
+
+    /**
+     * How long the relay may be silent before the connection counts as dead. It pings every 25
+     * seconds, busy or not, so one missed ping plus 10 seconds is enough. It was 80 seconds, and a
+     * phone whose mobile data went silent stayed unreachable for most of that time.
+     */
+    static final int QUIET_MS = 35000;
+    /** QUIET_MS; a test makes it shorter. */
+    int quietMs = QUIET_MS;
 
     private final URI uri;
     private final Signer signer;
@@ -197,10 +207,14 @@ public final class RelayClient {
         connected = true;
         lastError = null;
         notifyState();
-        // The relay pings every 25 seconds; three missed pings mean the connection is gone.
-        w.setReadTimeout(80000);
+        w.setReadTimeout(quietMs);
         while (!stopped) {
-            String text = w.readText();
+            String text;
+            try {
+                text = w.readText();
+            } catch (SocketTimeoutException e) {
+                throw new IOException("nothing heard from the relay for " + quietMs / 1000 + " seconds, so the connection was dead");
+            }
             if (text == null) return;
             JSONObject m = new JSONObject(text);
             String t = m.optString("t");

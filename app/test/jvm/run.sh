@@ -33,3 +33,5 @@ java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.NewLi
 java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.FloatingTest
 # The relay connection's ups and downs kept for "Copy logs".
 java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.LinkLogTest
+# A silent relay connection is noticed within 35 seconds, and one that is only quiet between pings is kept.
+java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.QuietLinkTest
