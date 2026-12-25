@@ -43,7 +43,6 @@ const (
 	maxRequestBody  = 2 << 20
 	maxResponseBody = 24 << 20
 	maxInflight     = 16
-	requestTimeout  = 150 * time.Second
 	helloTimeout    = 15 * time.Second
 	pingEvery       = 25 * time.Second
 )
@@ -121,19 +120,25 @@ type Relay struct {
 	blocked   atomic.Pointer[map[string]string]
 	connectIP *limiter // connection attempts per client IP
 	requestIP *limiter // requests per client IP
-	log       *log.Logger
-	started   time.Time
-	requests  atomic.Uint64
+	// answer.go: log lines for requests that got no answer
+	refusedLog *limiter
+	seen       map[string]time.Time
+	seenSwept  time.Time
+	log        *log.Logger
+	started    time.Time
+	requests   atomic.Uint64
 }
 
 func NewRelay(cfg Config, logger *log.Logger) *Relay {
 	r := &Relay{
-		cfg:       cfg,
-		phones:    map[string]*phone{},
-		connectIP: newLimiter(20, time.Minute),
-		requestIP: newLimiter(1200, time.Minute),
-		log:       logger,
-		started:   time.Now(),
+		cfg:        cfg,
+		phones:     map[string]*phone{},
+		connectIP:  newLimiter(20, time.Minute),
+		requestIP:  newLimiter(1200, time.Minute),
+		refusedLog: newLimiter(60, time.Minute),
+		seen:       map[string]time.Time{},
+		log:        logger,
+		started:    time.Now(),
 	}
 	empty := map[string]string{}
 	r.blocked.Store(&empty)
@@ -348,12 +353,14 @@ func (rl *Relay) register(p *phone) *phone {
 	defer rl.mu.Unlock()
 	old := rl.phones[p.id]
 	rl.phones[p.id] = p
+	rl.markSeen(p.id)
 	return old
 }
 
 func (rl *Relay) unregister(p *phone) {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
+	rl.markSeen(p.id)
 	if rl.phones[p.id] == p {
 		delete(rl.phones, p.id)
 	}
@@ -463,30 +470,40 @@ func (rl *Relay) forward(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusTooManyRequests, "too many requests")
 		return
 	}
+	start := time.Now()
+	// The phone can't take this request: say why, in a form Claude reads, and log the code.
+	fail := func(body []byte, code int, msg string) {
+		refuse(w, body, code, msg)
+		rl.logRefused(id, r.Method, code, start, len(body))
+	}
 	if reason, b := rl.isBlocked(id); b {
-		writeJSONError(w, http.StatusGone, "This address was blocked by the relay operator"+suffix(reason)+".")
+		fail(readBody(w, r), http.StatusGone, "This phone's address was blocked by the relay operator"+suffix(reason)+".")
 		return
 	}
 	p := rl.get(id)
 	if p == nil {
-		writeJSONError(w, http.StatusServiceUnavailable, "The phone isn't connected to the relay right now. Ask the user to open "+
-			"Thumbwire on the phone and check that it says Ready for Claude.")
+		fail(readBody(w, r), http.StatusServiceUnavailable, msgOffline)
 		return
 	}
 	if !p.limit.take() {
-		writeJSONError(w, http.StatusTooManyRequests, "too many requests for this phone")
+		fail(readBody(w, r), http.StatusTooManyRequests, msgBusy)
 		return
 	}
 	if p.inflight.Add(1) > maxInflight {
 		p.inflight.Add(-1)
-		writeJSONError(w, http.StatusTooManyRequests, "too many requests at once for this phone")
+		fail(readBody(w, r), http.StatusTooManyRequests, msgBusy)
 		return
 	}
 	defer p.inflight.Add(-1)
 
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRequestBody))
 	if err != nil {
-		writeJSONError(w, http.StatusRequestEntityTooLarge, "request too large")
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			fail(nil, http.StatusRequestEntityTooLarge, msgTooLarge)
+		} else {
+			rl.logRefused(id, r.Method, statusGone, start, len(body)) // Claude went away while sending
+		}
 		return
 	}
 	h := map[string]string{}
@@ -499,9 +516,8 @@ func (rl *Relay) forward(w http.ResponseWriter, r *http.Request) {
 	ch := make(chan *message, 1)
 	p.pending.Store(rid, ch)
 	defer p.pending.Delete(rid)
-	start := time.Now()
 	if err := p.send(&message{T: "req", RID: rid, M: r.Method, P: sub, H: h, B: base64.StdEncoding.EncodeToString(body)}); err != nil {
-		writeJSONError(w, http.StatusBadGateway, "couldn't reach the phone")
+		fail(body, http.StatusBadGateway, msgUnreachable)
 		return
 	}
 	timer := time.NewTimer(requestTimeout)
@@ -510,24 +526,31 @@ func (rl *Relay) forward(w http.ResponseWriter, r *http.Request) {
 	select {
 	case res = <-ch:
 	case <-timer.C:
-		writeJSONError(w, http.StatusGatewayTimeout, "the phone didn't answer in time")
+		refuse(w, body, http.StatusGatewayTimeout, msgTimeout)
 		rl.log.Printf("request id=%s %s timeout", id, r.Method)
 		return
 	case <-p.ctx.Done():
-		writeJSONError(w, http.StatusBadGateway, "the phone disconnected while answering; try again")
+		fail(body, http.StatusBadGateway, msgDropped)
 		return
 	case <-r.Context().Done():
+		rl.logRefused(id, r.Method, statusGone, start, len(body))
 		return
 	}
 	out, err := base64.StdEncoding.DecodeString(res.B)
 	if err != nil || len(out) > maxResponseBody {
-		writeJSONError(w, http.StatusBadGateway, "bad answer from the phone")
+		fail(body, http.StatusBadGateway, msgBadAnswer)
 		return
 	}
 	ct := res.H["Content-Type"]
 	if !allowedType(ct) || res.S < 200 || res.S > 599 {
-		writeJSONError(w, http.StatusBadGateway, "the phone answered with something the relay doesn't pass on")
+		refuse(w, body, http.StatusBadGateway, msgBadAnswer)
 		rl.log.Printf("request id=%s refused answer type=%q status=%d", id, sanitize(ct, 64), res.S)
+		return
+	}
+	if msg := phoneError(res.S, out); msg != "" {
+		refuse(w, body, res.S, msg)
+		rl.requests.Add(1)
+		rl.logRequest(id, r.Method, res.S, start, len(body), len(out))
 		return
 	}
 	hdr := w.Header()
@@ -543,5 +566,5 @@ func (rl *Relay) forward(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(res.S)
 	w.Write(out)
 	rl.requests.Add(1)
-	rl.log.Printf("request id=%s %s %d %dms in=%d out=%d", id, r.Method, res.S, time.Since(start).Milliseconds(), len(body), len(out))
+	rl.logRequest(id, r.Method, res.S, start, len(body), len(out))
 }
