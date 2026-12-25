@@ -64,6 +64,7 @@ public final class Tools {
     public final AppPolicy policy;
     /** Claude's floating call card, swiped away before Thumbwire touches the screen. */
     final CallCard callCard;
+    final Floating floating;
     /** The line at the top of the phone that says what Claude is doing. */
     final NowLine now;
     private final JSONObject doingSpec;
@@ -90,6 +91,7 @@ public final class Tools {
         this.policy = new AppPolicy(ctx);
         this.callCard = new CallCard(dev, p -> policy.level(p) != AppPolicy.Level.BLOCKED);
         dev.callCard = callCard;
+        this.floating = new Floating(dev);
         redactor.opts = policy.options();
         this.now = new NowLine(InAppA11y.STRIP, redactor::hasSecret);
         try (InputStream in = ctx.getAssets().open("tools.json")) {
@@ -754,6 +756,8 @@ public final class Tools {
             if (again == null) throw new Bad("The keyboard was covering that element; after closing it the element is gone. Call screen again.");
             return again;
         }
+        if (el.underFloating) throw new Bad("Element [" + el.id + "] is under a " + el.hiddenBy + ", so the touch would go to that window. "
+                + "Thumbwire touched nothing. " + Floating.HOW);
         if (!el.hiddenBy.isEmpty()) throw new Bad("Element [" + el.id + "] is covered by '" + el.hiddenBy + "'. Deal with that first (read the screen).");
         return el;
     }
@@ -799,9 +803,10 @@ public final class Tools {
         callCard.clear();
         int px, py;
         String what;
+        boolean position = false, onFloating = false;
         if (!a.isNull("element")) {
             UiTree.Element e = uncover(resolve(a.getInt("element")));
-            px = e.cx(); py = e.cy(); what = e.line();
+            px = e.cx(); py = e.cy(); what = e.line(); onFloating = e.inFloating;
             if (CallCard.CALL_APPS.contains(e.pkg)) callCard.notWhereItWas(px, py); // it was on the card itself
         } else if (str(a, "text") != null) {
             Object[] p = pick(a.getString("text"), a.isNull("index") ? null : a.getInt("index"), bool(a, "exact", false));
@@ -809,16 +814,20 @@ public final class Tools {
             px = (Integer) p[2]; py = (Integer) p[3];
             if (!e.hiddenBy.isEmpty()) { e = uncover(e); px = e.cx(); py = e.cy(); }
             what = e.line();
+            onFloating = e.inFloating;
         } else if (!a.isNull("x") && !a.isNull("y")) {
             int[] p = dev.toDevice(a.getDouble("x"), a.getDouble("y"), a.optString("coords", "device"));
             int[] d = dev.displaySize();
             if (p[0] < 0 || p[1] < 0 || p[0] >= d[0] || p[1] >= d[1]) return fail("(" + p[0] + "," + p[1] + ") is outside the screen (" + d[0] + "x" + d[1] + ").");
             px = p[0]; py = p[1]; what = "(" + px + "," + py + ")";
             callCard.notWhereItWas(px, py);
+            position = true;
         } else {
             return fail("Say what to tap: element, text, or x and y.");
         }
         callCard.notUnder(px, py);
+        if (position) floating.notUnderUnlessMeant(px, py);
+        else if (!onFloating) floating.notUnder(px, py);
         String verb;
         if (bool(a, "long_press", false)) { dev.longPress(px, py, a.optInt("duration_ms", 800)); verb = "Long-pressed"; }
         else if (bool(a, "double", false)) { dev.doubleTap(px, py); verb = "Double-tapped"; }
@@ -891,6 +900,7 @@ public final class Tools {
             if (!target.hiddenBy.isEmpty()) target = uncover(target);
             if (!target.flags.contains("focused")) {
                 callCard.notUnder(target.cx(), target.cy());
+                if (!target.inFloating) floating.notUnder(target.cx(), target.cy());
                 dev.tap(target.cx(), target.cy());
                 Device.sleep(500);
             }
@@ -916,7 +926,12 @@ public final class Tools {
         if (a.isNull("element")) returnFromClaude();
         callCard.clear();
         int[] region = null;
-        if (!a.isNull("element")) region = resolve(a.getInt("element")).b;
+        boolean onFloating = false;
+        if (!a.isNull("element")) {
+            UiTree.Element e = resolve(a.getInt("element"));
+            region = e.b;
+            onFloating = e.inFloating;
+        }
         UiTree.Screen scr = dev.dumpUi(false);
         if (region == null) {
             UiTree.Element best = null;
@@ -935,6 +950,7 @@ public final class Tools {
         int[] from = dir.equals("down") ? new int[]{cx, (int) (cy + hh * frac / 2)} : dir.equals("up") ? new int[]{cx, (int) (cy - hh * frac / 2)}
                 : dir.equals("right") ? new int[]{(int) (cx + ww * frac / 2), cy} : new int[]{(int) (cx - ww * frac / 2), cy};
         callCard.notUnder(from[0], from[1]);
+        if (!onFloating) floating.notUnder(from[0], from[1]);
         Runnable[] one = new Runnable[1];
         IOException[] err = new IOException[1];
         one[0] = () -> {

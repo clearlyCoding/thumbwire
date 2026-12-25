@@ -39,6 +39,22 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   The server itself is hardened, with automatic security updates, a firewall and a locked-down
   service. Abuse reports go to the contact on the relay's home page.
 
+## Thumbwire 2.0.1 (written and tested in code, not built or released yet)
+
+- **A tap on a button hidden by a floating window now fails with the reason** ([issue #2](https://github.com/clearlyCoding/thumbwire/issues/2)).
+  With a floating window (picture-in-picture, such as Maps, or a pop-up window) over the button, the
+  window got the tap and Thumbwire still said it was done. `tap`, `type_text` and `scroll` now name the
+  window in the way and say how to move it. A tap by x,y that was meant for the window itself goes
+  through when it is sent a second time.
+- **Copy logs shows when the phone lost and regained the relay** ([issue #1](https://github.com/clearlyCoding/thumbwire/issues/1)):
+  the last 80 changes, with the time, how long the connection had lasted and why it ended. They stay on
+  the phone, survive a restart of the app, and leave out the phone's address.
+- **The relay tells Claude why a call failed** instead of a bare server error: the phone isn't connected,
+  its connection dropped before it answered, it didn't answer in time, it is busy, or the link has been
+  replaced. When the action may already have been done, the message says so. Requests that got no answer
+  now have their own line in the relay's log, in the same form as the others (relay ID, method, result
+  code, time and sizes; never contents).
+
 ## 2.0.0, December 25, 2026
 
 - **Free, for everyone.** Every tool in the full app works on every phone, with no plans, prices or

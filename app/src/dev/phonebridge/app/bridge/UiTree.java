@@ -53,11 +53,15 @@ public final class UiTree {
         public List<String> flags = new ArrayList<>();
         public List<Object[]> parts = new ArrayList<>(); // {String text, int[] bounds}
         public boolean interactive = true;
+        /** hiddenBy is another app's floating window (not the keyboard or a system window). */
+        public boolean underFloating;
+        /** The element is itself inside a floating window. */
+        public boolean inFloating;
 
         public Element copy() {
             Element c = new Element();
             c.id = id; c.kind = kind; c.cls = cls; c.text = text; c.desc = desc; c.rid = rid; c.pkg = pkg; c.window = window;
-            c.hint = hint; c.hiddenBy = hiddenBy; c.nodeId = nodeId; c.b = b; c.interactive = interactive;
+            c.hint = hint; c.hiddenBy = hiddenBy; c.underFloating = underFloating; c.inFloating = inFloating; c.nodeId = nodeId; c.b = b; c.interactive = interactive;
             c.flags = new ArrayList<>(flags);
             c.parts = new ArrayList<>(parts);
             return c;
@@ -335,6 +339,7 @@ public final class UiTree {
         Win focus = null;
         for (Win w : wins) if (w.focused) { focus = w; break; }
         if (focus == null) for (Win w : wins) if (w.active && !w.pip) { focus = w; break; }
+        Map<Element, Win> windowOf = new java.util.IdentityHashMap<>();
         scr.focusPkg = focus != null ? focus.pkg : "";
         scr.hiddenWindow = hiddenTitle(focus);
         List<Win> order = new ArrayList<>(wins);
@@ -353,16 +358,30 @@ public final class UiTree {
             if (clip == null || w.root == null) continue;
             String name = !w.title.isEmpty() ? w.title : (!w.pkg.isEmpty() ? w.pkg : w.type);
             if (!(w.focused || w.active)) name += " (not focused)";
+            int before = bld.out.size();
             bld.walk(w.root, name, clip, null);
+            for (Element e : bld.out.subList(before, bld.out.size())) {
+                windowOf.put(e, w);
+                e.inFloating = w.pip;
+            }
         }
         scr.elements = bld.out;
-        // what the keyboard or a system window on top covers
+        // what the keyboard, a system window on top or another app's floating window covers
         Map<String, Integer> layerOf = new HashMap<>();
         for (Win w : wins) layerOf.put(!w.title.isEmpty() ? w.title : (!w.pkg.isEmpty() ? w.pkg : w.type), w.layer);
         for (Element e : scr.elements) {
             String base = e.window.replace(" (not focused)", "");
             int layer = layerOf.containsKey(base) ? layerOf.get(base) : 0;
             if (scr.keyboard != null && inside(e.cx(), e.cy(), scr.keyboard)) { e.hiddenBy = "keyboard"; continue; }
+            // A floating window gets the touch whether or not it has the focus.
+            for (Win w : wins) {
+                if (floatsOver(w, windowOf.get(e), screen) && inside(e.cx(), e.cy(), w.bounds)) {
+                    e.hiddenBy = "floating window " + (!w.title.isEmpty() ? w.title : w.pkg);
+                    e.underFloating = true;
+                    break;
+                }
+            }
+            if (e.underFloating) continue;
             for (Win w : wins) {
                 if (w.bounds == null || w.type.equals("TYPE_APPLICATION") || w.type.equals("TYPE_INPUT_METHOD")
                         || w.type.equals("TYPE_ACCESSIBILITY_OVERLAY") || !(w.active || w.focused)) continue;
@@ -376,11 +395,42 @@ public final class UiTree {
         return scr;
     }
 
+    /**
+     * top is a floating window lying over under: picture-in-picture, or another app's smaller window
+     * (a pop-up view, a permission question). A split screen's other half doesn't overlap, so it
+     * never covers a point of this one.
+     */
+    static boolean floatsOver(Win top, Win under, int[] screen) {
+        if (under == null || top == under || top.bounds == null || !top.type.equals("TYPE_APPLICATION") || top.layer <= under.layer) return false;
+        if (top.pip) return true;
+        int[] vis = intersect(top.bounds, screen);
+        return vis != null && !top.pkg.isEmpty() && !under.pkg.isEmpty() && !top.pkg.equals(under.pkg)
+                && area(vis) * 10L < area(screen) * 6L;
+    }
+
+    /** The app window a touch is normally meant for: the focused or active one, else the topmost, never a picture-in-picture one. */
+    static Win front(List<Win> wins) {
+        Win best = null;
+        long bestRank = 0;
+        for (Win w : wins) {
+            if (!w.type.equals("TYPE_APPLICATION") || w.pip) continue;
+            long rank = (w.focused ? 2_000_000L : w.active ? 1_000_000L : 0) + w.layer;
+            if (best == null || rank > bestRank) { best = w; bestRank = rank; }
+        }
+        return best;
+    }
+
     static boolean inside(int x, int y, int[] b) { return b[0] <= x && x < b[2] && b[1] <= y && y < b[3]; }
 
     // ------------------------------------------------------------------ companion JSON
 
-    public static Screen fromCompanion(JSONObject data, boolean includeSystem) {
+    static int[] size(JSONObject data) {
+        JSONArray size = data.optJSONArray("size");
+        return new int[]{size != null ? size.optInt(0, 1080) : 1080, size != null ? size.optInt(1, 2400) : 2400};
+    }
+
+    /** The windows of a /tree or /windows answer. */
+    static List<Win> windows(JSONObject data) {
         List<Win> wins = new ArrayList<>();
         JSONArray ws = data.optJSONArray("windows");
         for (int i = 0; ws != null && i < ws.length(); i++) {
@@ -402,9 +452,12 @@ public final class UiTree {
             }
             wins.add(win);
         }
-        JSONArray size = data.optJSONArray("size");
-        int dw = size != null ? size.optInt(0, 1080) : 1080, dh = size != null ? size.optInt(1, 2400) : 2400;
-        Screen s = build(wins, dw, dh, data.optInt("rotation"), includeSystem);
+        return wins;
+    }
+
+    public static Screen fromCompanion(JSONObject data, boolean includeSystem) {
+        int[] size = size(data);
+        Screen s = build(windows(data), size[0], size[1], data.optInt("rotation"), includeSystem);
         s.source = "companion";
         return s;
     }

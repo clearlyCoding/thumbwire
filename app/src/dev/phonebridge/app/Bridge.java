@@ -17,6 +17,7 @@ import dev.phonebridge.app.a11y.InAppA11y;
 import dev.phonebridge.app.bridge.A11yRouter;
 import dev.phonebridge.app.bridge.Companion;
 import dev.phonebridge.app.bridge.Device;
+import dev.phonebridge.app.bridge.LinkLog;
 import dev.phonebridge.app.bridge.McpServer;
 import dev.phonebridge.app.bridge.Flavor;
 import dev.phonebridge.app.bridge.Notifs;
@@ -62,6 +63,8 @@ public final class Bridge {
         this.ctx = ctx;
         this.prefs = ctx.getSharedPreferences("bridge", Context.MODE_PRIVATE);
         this.lite = Flavor.isLite(ctx);
+        this.linkLog = new LinkLog(new java.io.File(ctx.getFilesDir(), "link.log"));
+        linkLog.add("Thumbwire started");
         if (!prefs.contains("token")) prefs.edit().putString("token", randomHex(24)).putString("ctoken", randomHex(24)).apply();
         forgetWirelessDebugging();
         forgetCloudflare();
@@ -298,6 +301,7 @@ public final class Bridge {
                 .append(linkUp() ? ", up" : ", down").append(")\n");
         sb.append("Link error: ").append(linkError()).append("\n");
         McpServer sv = server;
+        sb.append("\n--- Connection to the relay (newest last) ---\n").append(linkLog.text());
         sb.append("\n--- Requests to this phone (newest last) ---\n").append(sv != null ? sv.requestLogText() : "(server not running)\n");
         sb.append("\n--- Recent actions ---\n");
         for (String l : audit.tail(15)) sb.append(l).append('\n');
@@ -361,7 +365,10 @@ public final class Bridge {
     }
 
     private void stopLink() {
-        if (relay != null) relay.stop();
+        if (relay != null) {
+            relay.stop();
+            linkLog.stopped();
+        }
         if (netCallback != null) {
             try {
                 ctx.getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(netCallback);
@@ -411,6 +418,7 @@ public final class Bridge {
                     if (before != null) e.putLong("claude_seen", 0).putBoolean("link_changed", true);
                     e.apply();
                 }
+                linkLog.state(connected, error);
                 Log.i(TAG, "relay: " + (connected ? "connected " : "down ") + (error != null ? error : ""));
                 changed();
             });
@@ -426,13 +434,19 @@ public final class Bridge {
 
             @Override
             public void onAvailable(android.net.Network n) {
-                if (current != null && !current.equals(n)) reconnectRelay();
+                if (current != null && !current.equals(n)) {
+                    linkLog.add("the phone switched to another network: reconnecting");
+                    reconnectRelay();
+                }
                 current = n;
             }
 
             @Override
             public void onLost(android.net.Network n) {
-                if (n.equals(current)) reconnectRelay();
+                if (n.equals(current)) {
+                    linkLog.add("the phone lost its network");
+                    reconnectRelay();
+                }
             }
         };
         try {
@@ -441,6 +455,9 @@ public final class Bridge {
             netCallback = null;
         }
     }
+
+    /** The connection's ups and downs, for "Copy logs". */
+    private final LinkLog linkLog;
 
     private void reconnectRelay() {
         RelayClient r = relay;

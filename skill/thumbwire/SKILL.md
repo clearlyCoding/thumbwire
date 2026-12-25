@@ -179,6 +179,8 @@ app: com.whatsapp | screen: 1080x2400 | keyboard: SHOWN, covers y 1500-2400
 - Labels of list rows combine their texts ("Sam Lee | Running late? | 10:42").
 - `{flags}`: click, long, scroll, edit, checked/unchecked, focused, selected, password, disabled.
 - `(covered by keyboard)`: the bridge closes the keyboard automatically when you tap it.
+- `(covered by floating window …)`: a picture-in-picture or pop-up window is over it, so a tap would hit
+  that window. Swipe the window to another corner, then read the screen again.
 - No elements, or the content you need isn't listed (games, maps, video, camera viewfinder, some
   WebView/Flutter apps): use `screen mode=screenshot` (ids are drawn on it) and tap by
   coordinates with `coords="screenshot"`.
