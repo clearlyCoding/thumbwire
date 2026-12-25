@@ -3,7 +3,8 @@
 Don't tap. Just say it. And if you'd rather not take our word for any of it, build the whole thing
 yourself.
 
-Thumbwire is two pieces, and both are in this repository:
+Thumbwire is two pieces, and both are in this repository. (One extra isn't: "Hey Thumbwire", the
+wake word in the official app. Yours does everything else.)
 
 1. **The app** runs on your Android phone. It reads the screen, taps and types when Claude asks,
    and hides codes and card numbers before anything leaves the phone.
@@ -55,8 +56,7 @@ No Gradle, no root, no USB debugging.
    cd thumbwire
    ```
 
-   That's the latest finished version. Thumbwire 2 is still being worked on; to build that one, run
-   `git checkout v2` too.
+   That's the latest finished version.
 
 Building with the public relay? Skip to Part 3.
 

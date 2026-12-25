@@ -9,7 +9,7 @@ import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /**
- * The line at the top of the phone that says what Claude is doing ("Opening Amna's chat to get the
+ * The line at the top of the phone that says what Claude is doing ("Opening Sam's chat to get the
  * address"). Claude may send the words with any call, in {@link #ARG}; without them Thumbwire writes
  * a plain line itself ("Opening Maps"). This class picks the words and when the line goes;
  * a11y.NowStrip draws it. Plain Java apart from org.json, so its test runs on a computer.

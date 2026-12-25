@@ -87,7 +87,7 @@ public class NowLineTest {
         check("not words, and still taken out", args.length() == 0);
 
         // Claude's words
-        is("as sent", said("Opening Amna's chat to get the address"), "Opening Amna's chat to get the address");
+        is("as sent", said("Opening Sam's chat to get the address"), "Opening Sam's chat to get the address");
         is("one line, tidy", said("  Opening\n\tMaps…\u202e\u0007 "), "Opening Maps");
         is("other scripts stay", said("فتح المحادثة"), "فتح المحادثة");
         String wide = said("Reading the long message about the delivery and the two addresses in it so that directions can start from the right one");
@@ -124,19 +124,19 @@ public class NowLineTest {
         is("home", line("press_key", "{'key':'home'}", null, false, "Maps"), "Going to the home screen");
 
         // A locked phone: no names, no words of Claude's
-        is("locked, Claude's words", line("notifications", "{}", "Reading Amna's message", true, "Messages"), "Checking notifications");
+        is("locked, Claude's words", line("notifications", "{}", "Reading Sam's message", true, "Messages"), "Checking notifications");
         is("locked, app in front", line("tap", "{}", null, true, "Messages"), "Tapping");
         is("locked, app to open", line("open_app", "{'app':'Maps'}", null, true, null), "Opening an app");
 
         // Staying and going
         Fake f = new Fake();
         NowLine n = new NowLine(f, new Redactor(new MaskVault())::hasSecret);
-        n.start("open_app", json("{'app':'Messages'}"), "Opening Amna's chat", false, null, APPS);
+        n.start("open_app", json("{'app':'Messages'}"), "Opening Sam's chat", false, null, APPS);
         check("stays while the call runs", f.hideIn == -1);
         n.end(false);
         check("then lingers for the next step", f.hideIn == NowLine.LINGER_MS);
         n.start("screen", json("{}"), null, false, "Messages", APPS);
-        check("a look at the screen keeps Claude's line and keeps it up", "Opening Amna's chat".equals(f.text) && f.hideIn == -1);
+        check("a look at the screen keeps Claude's line and keeps it up", "Opening Sam's chat".equals(f.text) && f.hideIn == -1);
         n.start("wait", json("{}"), null, false, "Messages", APPS);
         n.end(false);
         check("two calls at once: stays until both are over", f.hideIn == -1);

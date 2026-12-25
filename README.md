@@ -133,6 +133,11 @@ plugin* (on the older layout, *Customize › Skills › + › Upload a skill*). 
 - **Away from Wi-Fi**, it keeps working on mobile data.
 - **To stop everything**, tap *Pause Thumbwire* in the app, or switch Thumbwire off in
   *Accessibility*.
+- **"Hey Thumbwire"** opens Claude's voice mode when you say it. Turn it on under *Settings and help ›
+  Options* (the switch shows once the phone has downloaded the voice model, about 1.7 MB). The phone
+  listens by itself: nothing is recorded, and no sound leaves the phone. It uses some battery, and after
+  a restart it needs one tap on Thumbwire's notification. It's in the official app only: its code isn't
+  in this repository.
 - **While the phone is locked** with a PIN, pattern or password, Claude can only do harmless things:
   media and volume, battery and time, timers and alarms, answering or ending a ringing call, opening
   the emergency dialer, and saying which apps have notifications without what they say. Everything
@@ -188,6 +193,7 @@ through them isn't masked.
 | `FOREGROUND_SERVICE`, `WAKE_LOCK`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | staying active, answering and waking the screen while it's off |
 | `RECEIVE_BOOT_COMPLETED` | starting after a restart |
 | `QUERY_ALL_PACKAGES` | opening apps by name |
+| `RECORD_AUDIO`, `FOREGROUND_SERVICE_MICROPHONE`, `VIBRATE` | "Hey Thumbwire" only, and only after you turn it on (official app only; not in this repository's manifest) |
 | Display over other apps (`SYSTEM_ALERT_WINDOW`) | opening apps from the background when the accessibility service is off |
 | `ANSWER_PHONE_CALLS` | answering or ending a ringing call; without it, Thumbwire presses the call notification's buttons |
 | `READ_CONTACTS`, `READ_CALL_LOG`, `READ_SMS`, `READ_CALENDAR` | `phone_data`, asked the first time Claude needs each one |
@@ -251,11 +257,13 @@ export ANDROID_HOME=~/Android/Sdk
 app/build.sh  # the app, as app/build/thumbwire.apk
 ```
 
+- One part of the official app isn't here: "Hey Thumbwire". The app you build does everything else.
 - The app is plain Java, built by `app/build.sh` with aapt2, javac, d8 and apksigner. It doesn't
   use Gradle.
 - The relay (`relay/`) is a small Go program: `go test ./...` there, and `app/test/relay-e2e.sh`
   runs the app's relay client against a real relay on one computer. `relay/README.md` explains how
-  to run one; a build uses the relay named in `app/assets/relay.json`.
+  to run one. The public relay runs this code plus private additions, such as the phone key check and
+  the "Hey Thumbwire" download. A build uses the relay named in `app/assets/relay.json`.
 - `app/test/RelayKeyTest.java` checks the app's side of Thumbwire 2's phone key check against a
   scripted stand-in for the hosted relay. `app/test/check-all.sh` runs every automated check and
   the APK build in one go.

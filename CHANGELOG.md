@@ -39,10 +39,17 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   The server itself is hardened, with automatic security updates, a firewall and a locked-down
   service. Abuse reports go to the contact on the relay's home page.
 
-## Thumbwire 2 (in progress on the `v2` branch, not released yet)
+## 2.0.0, December 25, 2026
 
 - **Free, for everyone.** Every tool in the full app works on every phone, with no plans, prices or
   limits, and nothing to buy.
+- **"Hey Thumbwire".** Say it and Thumbwire opens Claude's voice mode. It's off until you turn it on
+  under *Settings and help › Options*, and only then does Android ask for the microphone. The phone
+  listens by itself: nothing is recorded, and no sound leaves the phone. It uses some battery. After a
+  restart, Android wants one tap on Thumbwire's notification before it listens again. Saying it again
+  can bring back your last voice chat instead of starting a new one; a fix is coming in 2.0.1. The voice model
+  (about 1.7 MB) comes from the Thumbwire relay, and only the official app gets it. **This part's code
+  isn't in this repository**, so an app you build yourself doesn't have it. Everything else is here.
 - **Your link changes once.** Thumbwire 2 makes a new key in the phone's secure hardware, one the
   relay can check, and the phone's address comes from that key. After updating from 1.1, Thumbwire
   opens on *Connect Claude* with *Your link changed*. In Claude, remove the old Thumbwire connector
@@ -97,7 +104,7 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   away instead of about 12 seconds of retries. Thumbwire can't black out anything in that picture, and
   says so.
 - **See what Claude is doing.** While Claude works, a small see-through line under the status bar
-  says what it's on ("Opening Amna's chat to get the address"), with a blue wire running along its
+  says what it's on ("Opening Sam's chat to get the address"), with a blue wire running along its
   bottom edge. Claude can send the words with any tool call (`doing`, new and optional); without
   them Thumbwire writes a plain line ("Opening Maps"). It goes about ten seconds after the last
   step, or two seconds after Claude goes back to its own app. Touches go straight through it, and
