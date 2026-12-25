@@ -708,8 +708,14 @@ public class MainActivity extends Activity {
         lc.addView(button("New link (the old one stops working)", false, v -> new android.app.AlertDialog.Builder(this)
                 .setTitle("Make a new link?").setMessage("The old link stops working, and you'll need to add the new one in Claude.")
                 .setPositiveButton("New link", (d, w) -> {
-                    b.rotateToken();
                     showMore = false;
+                    // Stopping the old link closes network connections, which Android doesn't allow on
+                    // the main thread; render again once the new link is up.
+                    Thread t = new Thread(() -> {
+                        b.rotateToken();
+                        runOnUiThread(this::render);
+                    }, "new-link");
+                    t.start();
                     render();
                 }).setNegativeButton("Cancel", null).show()));
         String trust = trustLine();

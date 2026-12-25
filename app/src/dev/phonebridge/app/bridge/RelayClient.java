@@ -105,17 +105,32 @@ public final class RelayClient {
     public void stop() {
         stopped = true;
         WebSocket w = ws;
-        if (w != null) w.close();
+        if (w != null) closeOffThread(w);
         Thread t = thread;
         if (t != null) t.interrupt();
         pool.shutdownNow();
     }
 
+    /**
+     * Closing the secure connection writes to the network, which Android forbids on the app's main
+     * thread (NetworkOnMainThreadException), and stop() is called from buttons such as "New link".
+     */
+    static void closeOffThread(WebSocket w) {
+        closer.accept(w::close);
+    }
+
+    /** Runs a close on its own thread; a test swaps it to check that stop() never closes inline. */
+    static volatile java.util.function.Consumer<Runnable> closer = r -> {
+        Thread t = new Thread(r, "relay-close");
+        t.setDaemon(true);
+        t.start();
+    };
+
     /** The network changed: drop the connection and reconnect now instead of waiting for a timeout. */
     public void reconnectNow() {
         retryNow = System.currentTimeMillis();
         WebSocket w = ws;
-        if (w != null) w.close();
+        if (w != null) closeOffThread(w);
         Thread t = thread;
         if (t != null && ws == null) t.interrupt();
     }

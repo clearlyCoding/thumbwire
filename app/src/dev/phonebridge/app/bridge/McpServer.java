@@ -34,6 +34,8 @@ public final class McpServer extends Thread {
     private volatile ServerSocket ss;
     private volatile boolean running = true;
     private final ExecutorService pool = Executors.newFixedThreadPool(6);
+    /** Open client connections, closed on shutdown so a kept-alive one can't go on answering with the old link. */
+    private final java.util.Set<Socket> open = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
     /** Recent HTTP requests (no bodies, no tool arguments), for diagnosing a client that can't connect. */
     private final java.util.ArrayDeque<JSONObject> requestLog = new java.util.ArrayDeque<>();
     private static final ThreadLocal<Integer> lastStatus = new ThreadLocal<>();
@@ -58,6 +60,16 @@ public final class McpServer extends Thread {
             if (ss != null) ss.close();
         } catch (IOException ignored) {
         }
+        // A client (the relay's HTTP connection pool, or Claude over a self-hosted link) may hold a
+        // kept-alive connection to this server. Left open, it would keep answering with this server's
+        // link after a new link starts on the same port, and the new link would get "not found".
+        for (Socket c : open.toArray(new Socket[0])) {
+            try {
+                c.close();
+            } catch (IOException ignored) {
+            }
+        }
+        open.clear();
         pool.shutdownNow();
     }
 
@@ -68,6 +80,11 @@ public final class McpServer extends Thread {
                 ss = s;
                 while (running) {
                     Socket c = s.accept();
+                    if (!running) {
+                        c.close();
+                        break;
+                    }
+                    open.add(c);
                     pool.execute(() -> handle(c));
                 }
             } catch (IOException e) {
@@ -95,6 +112,7 @@ public final class McpServer extends Thread {
 
     private void handle(Socket sock) {
         try (Socket s = sock) {
+            if (!running) return;
             s.setSoTimeout(120000);
             InputStream in = new BufferedInputStream(s.getInputStream());
             OutputStream out = s.getOutputStream();
@@ -127,6 +145,7 @@ public final class McpServer extends Thread {
                         off += k;
                     }
                 }
+                if (!running) return; // shut down while this request was arriving: never answer for an old link
                 String p = path.split("\\?")[0];
                 lastStatus.set(0);
                 try {
@@ -138,6 +157,8 @@ public final class McpServer extends Thread {
             }
         } catch (Exception e) {
             // client went away
+        } finally {
+            open.remove(sock);
         }
     }
 

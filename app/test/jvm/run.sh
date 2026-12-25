@@ -27,3 +27,5 @@ java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.Hidde
 java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.CallCardTest
 # The line at the top that says what Claude is doing: the words, what never shows, and when it goes.
 java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.NowLineTest
+# "New link": the old link stops at once (kept-open connections too), and the relay connection is never closed on the main thread.
+java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.NewLinkTest
