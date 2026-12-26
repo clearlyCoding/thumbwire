@@ -205,36 +205,68 @@ class Api {
         return new JSONObject().put("ok", true);
     }
 
-    /** How long Enter keeps trying in a web page, and how long an answer may take and still be a plain "no". */
+    /** How long Enter keeps looking for its field, and how long an answer may take and still be a plain "no". */
     static final long ENTER_TRIES_MS = 2500, ENTER_NO_MS = 1500;
 
     /**
-     * Presses Enter in the focused field; null when it went in, else why not. A web page such as a
-     * terminal replaces its hidden box when text arrives, and Android can go on handing out the old
-     * box, which refuses everything. So in a web page a refusal means nothing was pressed: forget what
-     * Android remembered, find the focused box again and try again for a moment. Never after a slow
-     * answer, which can hide an Enter that did go in, and never outside web pages, where an app can
-     * act on Enter and still answer no: either would press it twice.
+     * Presses Enter in the focused field; null when it went in, else why not. After a tap or after text
+     * arrives, Android can name the browser's outer frame as the focused item instead of the box in the
+     * page, for seconds on end. That frame isn't a text field, so look inside it for the box that has
+     * the focus, and press nothing until the field itself shows up. A refusal by a box in a web page
+     * also means nothing was pressed, so forget what Android remembered and try again for a moment.
+     * Never after a slow answer, which can hide an Enter that did go in, and never after a refusal by a
+     * field outside web pages, where an app can act on Enter and still answer no: either would press it
+     * twice.
      */
     private String pressEnter(AccessibilityNodeInfo n) throws InterruptedException {
         long end = System.currentTimeMillis() + ENTER_TRIES_MS;
         long pause = 100;
-        boolean web = inWebPage(n);
+        boolean refused = false;
         CharSequence app = n.getPackageName();
         while (true) {
             n.refresh();
-            long asked = System.currentTimeMillis();
-            if (n.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId())) return null;
-            if (System.currentTimeMillis() - asked >= ENTER_NO_MS)
-                return "the app took too long to answer Enter, so it may have been pressed: check the screen before pressing it again";
-            if (!web || System.currentTimeMillis() + pause > end) return "the field refused enter";
+            if (!takesEnter(n)) {
+                AccessibilityNodeInfo in = focusedInside(n);
+                if (in != null && (!refused || inWebPage(in))) n = in;
+            }
+            boolean last = System.currentTimeMillis() + pause > end;
+            if (takesEnter(n) || last) {
+                long asked = System.currentTimeMillis();
+                if (n.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId())) return null;
+                if (System.currentTimeMillis() - asked >= ENTER_NO_MS)
+                    return "the app took too long to answer Enter, so it may have been pressed: check the screen before pressing it again";
+                if (last || !inWebPage(n)) return "the field refused enter";
+                refused = true;
+            }
             Thread.sleep(pause);
             pause = Math.min(pause * 2, 500);
             svc.forgetScreen();
             AccessibilityNodeInfo f = focusedInput();
-            // Only the same app's web page: focus that has moved elsewhere isn't where Enter was meant to go.
-            if (f != null && inWebPage(f) && android.text.TextUtils.equals(app, f.getPackageName())) n = f;
+            // Only the same app, and after a refusal only its web page: focus that has moved elsewhere
+            // isn't where Enter was meant to go.
+            if (f != null && (!refused || inWebPage(f)) && android.text.TextUtils.equals(app, f.getPackageName())) n = f;
         }
+    }
+
+    /** A text field, or anything else that says it takes Enter; a browser's outer frame is neither. */
+    private static boolean takesEnter(AccessibilityNodeInfo n) {
+        return n.isEditable() || n.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER);
+    }
+
+    /** The text field with input focus somewhere inside this item, or null. */
+    private static AccessibilityNodeInfo focusedInside(AccessibilityNodeInfo top) {
+        long end = System.currentTimeMillis() + 800;
+        java.util.ArrayDeque<AccessibilityNodeInfo> queue = new java.util.ArrayDeque<>();
+        queue.add(top);
+        for (int seen = 0; !queue.isEmpty() && seen < 4000 && System.currentTimeMillis() < end; seen++) {
+            AccessibilityNodeInfo n = queue.poll();
+            if (n.isFocused() && n.isEditable()) return n;
+            for (int i = 0; i < n.getChildCount(); i++) {
+                AccessibilityNodeInfo c = n.getChild(i);
+                if (c != null) queue.add(c);
+            }
+        }
+        return null;
     }
 
     private static boolean editKey(AccessibilityNodeInfo n, String k) {
