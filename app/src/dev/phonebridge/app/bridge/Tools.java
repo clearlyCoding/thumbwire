@@ -170,6 +170,7 @@ public final class Tools {
         String[] status = {"ok"};
         String doing = NowLine.take(args);
         broughtBack.remove();
+        floating.remove();
         callCard.begin();
         dev.takeTouchNote();
         inCall = name;
@@ -183,6 +184,8 @@ public final class Tools {
         if (touch != null) prepend(r, touch);
         String card = callCard.note();
         if (card != null) prepend(r, card);
+        if (floating.get() != null) prepend(r, floating.get());
+        floating.remove();
         String back = broughtBack.get();
         broughtBack.remove();
         if (back != null && !name.equals("screen"))
@@ -801,13 +804,16 @@ public final class Tools {
         String what;
         if (!a.isNull("element")) {
             UiTree.Element e = uncover(resolve(a.getInt("element")));
-            px = e.cx(); py = e.cy(); what = e.line();
+            int[] at = clearOfFloating(e, e.cx(), e.cy());
+            px = at[0]; py = at[1]; what = e.line();
             if (CallCard.CALL_APPS.contains(e.pkg)) callCard.notWhereItWas(px, py); // it was on the card itself
         } else if (str(a, "text") != null) {
             Object[] p = pick(a.getString("text"), a.isNull("index") ? null : a.getInt("index"), bool(a, "exact", false));
             UiTree.Element e = (UiTree.Element) p[1];
             px = (Integer) p[2]; py = (Integer) p[3];
             if (!e.hiddenBy.isEmpty()) { e = uncover(e); px = e.cx(); py = e.cy(); }
+            int[] at = clearOfFloating(e, px, py);
+            px = at[0]; py = at[1];
             what = e.line();
         } else if (!a.isNull("x") && !a.isNull("y")) {
             int[] p = dev.toDevice(a.getDouble("x"), a.getDouble("y"), a.optString("coords", "device"));
@@ -826,6 +832,47 @@ public final class Tools {
         String msg = verb + " " + what + " at (" + px + "," + py + ").";
         return ok(obs ? observe(600, msg, null) : msg);
     }
+
+    /** Where to touch an element, x and y unless another app's floating window covers that spot; moves the window if it must. */
+    int[] clearOfFloating(UiTree.Element e, int x, int y) throws Exception {
+        int[] mid = {x, y};
+        if (!dev.useCompanion()) return mid;
+        String moved = null;
+        for (int tries = 0; ; tries++) {
+            JSONObject data;
+            try {
+                data = dev.companion.req("GET", "/windows", null, 3000);
+            } catch (IOException old) {
+                return mid; // can't tell (1.0's helper has no /windows): go on as before
+            }
+            List<FloatingWindow.Win> wins = FloatingWindow.in(data);
+            // Something in the floating window itself was asked for.
+            for (FloatingWindow.Win w : wins) if (w.pkg.equals(e.pkg) && UiTree.inside(mid[0], mid[1], w.b)) return mid;
+            int[] p = FloatingWindow.covered(x, y, wins) ? FloatingWindow.spot(e.b, wins) : mid;
+            if (p != null) {
+                if (moved != null) floating.set("(Moved the small floating " + moved + " window out of the way first.)");
+                return p;
+            }
+            FloatingWindow.Win over = null;
+            for (FloatingWindow.Win w : wins)
+                if (FloatingWindow.spot(e.b, java.util.Collections.singletonList(w)) == null) over = w;
+            if (over == null && !wins.isEmpty()) over = wins.get(0);
+            if (tries == 2 || over == null || hidden(over.pkg))
+                throw new Bad("A small floating window" + (over == null || hidden(over.pkg) ? "" : " (" + dev.label(over.pkg) + ")")
+                        + " is over " + e.line() + " and Thumbwire couldn't move it, so nothing was tapped. Ask the user to move it, then try again.");
+            int[] d = dev.displaySize(), g = FloatingWindow.drag(over, e.b, d[0], d[1]);
+            dev.swipe(g[0], g[1], g[2], g[3], g[4]);
+            dev.takeTouchNote(); // about this drag, not the tap; the next look settles it
+            moved = dev.label(over.pkg);
+            Device.sleep(FloatingWindow.settleMs);
+        }
+    }
+
+    /** An app the user blocked in the privacy settings: neither named nor touched. */
+    private boolean hidden(String pkg) { return policy.level(pkg) == AppPolicy.Level.BLOCKED; }
+
+    /** What this call did with a floating window, for its reply. */
+    private final ThreadLocal<String> floating = new ThreadLocal<>();
 
     JSONObject typeText(JSONObject a) throws Exception {
         return typeInto(a, a.getString("text"), null);

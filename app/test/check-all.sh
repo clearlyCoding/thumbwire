@@ -31,7 +31,7 @@ bash app/test/jvm/run.sh
 
 step "app: phone key check with the relay (RelayKeyTest)"
 javac -nowarn -d "$W/rkt" -cp "$JSON_JAR" app/src/dev/phonebridge/app/bridge/WebSocket.java \
-  app/src/dev/phonebridge/app/bridge/RelayClient.java app/test/RelayKeyTest.java
+  app/src/dev/phonebridge/app/bridge/RelayClient.java app/src/dev/phonebridge/app/bridge/Undelivered.java app/test/RelayKeyTest.java
 java -cp "$W/rkt:$JSON_JAR" RelayKeyTest
 
 step "app ↔ relay: requests, big answers, reconnecting (relay-e2e.sh)"

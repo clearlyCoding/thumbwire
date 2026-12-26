@@ -59,6 +59,15 @@ public final class RelayClient {
     private volatile WebSocket ws;
     private volatile Thread thread;
     private volatile long retryNow;
+    /** While Claude is using the phone, a dead connection has to show quickly; otherwise the relay's slow pings do. */
+    static long busyMs = 120_000, checkEveryMs = 3000, deadAfterMs = 7000;
+    /** The slowest upload that still counts as alive, in bytes per millisecond (about 200 kbit/s). */
+    static final long SLOWEST = 25;
+    private final Object requests = new Object();
+    private long lastRequest = System.nanoTime() - 3_600_000_000_000L;
+    private final Undelivered undelivered = new Undelivered();
+    /** Whether the phone is locked now: then a report of earlier actions names only the tools. */
+    public volatile java.util.function.BooleanSupplier locked = () -> false;
     public volatile String lastError;
     public volatile String base;
     public volatile boolean connected;
@@ -109,6 +118,8 @@ public final class RelayClient {
         Thread t = thread;
         if (t != null) t.interrupt();
         pool.shutdownNow();
+        pinger.shutdownNow();
+        wake();
     }
 
     /**
@@ -140,25 +151,40 @@ public final class RelayClient {
         while (!stopped) {
             long began = System.currentTimeMillis();
             String error;
+            boolean refused = false;
             try {
                 session();
                 error = "the relay closed the connection" + (ws != null && !ws.closeReason.isEmpty() ? " (" + ws.closeReason + ")" : "");
             } catch (Refused e) {
                 error = e.getMessage();
-                backoff = Math.max(backoff, 60000); // blocked or full: don't hammer the relay
+                refused = true; // blocked or full: don't hammer the relay
             } catch (Exception e) {
                 error = e.getMessage() == null ? e.toString() : e.getMessage();
             }
             WebSocket w = ws;
             ws = null;
-            if (w != null) w.close();
+            if (w != null) {
+                w.close();
+                undelivered.dropped(w, w.lastPong());
+            }
+            wake(); // the connection's watcher ends
             if (stopped) break;
+            boolean worked = connected;
             connected = false;
             lastError = error;
             notifyState();
-            if (System.currentTimeMillis() - began > 60000) backoff = 1000;
-            long wait = backoff + (long) (Math.random() * 500);
-            backoff = Math.min(backoff * 2, 60000);
+            long wait;
+            if (refused) {
+                wait = 60000;
+            } else if (worked && System.currentTimeMillis() - began > 10000) {
+                wait = 250; // it was working: go straight back
+                backoff = 1000;
+            } else {
+                wait = backoff;
+                backoff = Math.min(backoff * 2, 15000);
+                if (busy()) wait = Math.min(wait, 3000);
+            }
+            wait += (long) (Math.random() * 750);
             long until = System.currentTimeMillis() + wait;
             while (!stopped && System.currentTimeMillis() < until && retryNow < began) {
                 try {
@@ -197,17 +223,85 @@ public final class RelayClient {
         connected = true;
         lastError = null;
         notifyState();
-        // The relay pings every 25 seconds; three missed pings mean the connection is gone.
-        w.setReadTimeout(80000);
+        // The relay pings every 25 seconds; two missed pings mean the connection is gone. While Claude
+        // is using the phone, watch() notices much sooner.
+        w.setReadTimeout(60000);
+        Thread watcher = new Thread(() -> watch(w), "relay-watch");
+        watcher.setDaemon(true);
+        watcher.start();
         while (!stopped) {
             String text = w.readText();
             if (text == null) return;
             JSONObject m = new JSONObject(text);
             String t = m.optString("t");
-            if (t.equals("req")) pool.execute(() -> answer(w, m));
+            if (t.equals("req")) {
+                requested();
+                pool.execute(() -> answer(w, m));
+            }
             else if (t.equals("error")) throw new Refused(m.optString("msg", "the relay dropped this phone"));
         }
     }
+
+    private boolean busy() {
+        synchronized (requests) {
+            return System.nanoTime() - lastRequest < busyMs * 1_000_000;
+        }
+    }
+
+    private void requested() {
+        synchronized (requests) {
+            lastRequest = System.nanoTime();
+            requests.notifyAll();
+        }
+    }
+
+    private void wake() {
+        synchronized (requests) {
+            requests.notifyAll();
+        }
+    }
+
+    /**
+     * Moving between networks can leave a connection that looks open and carries nothing. While Claude
+     * is using the phone this asks the relay for a sign of life every few seconds and drops a silent
+     * connection, so the phone reconnects at once. Does nothing (and costs no battery) the rest of the time.
+     */
+    private void watch(WebSocket w) {
+        try {
+            while (!stopped && ws == w && !w.isClosed()) {
+                synchronized (requests) {
+                    if (System.nanoTime() - lastRequest >= busyMs * 1_000_000) {
+                        requests.wait();
+                        continue;
+                    }
+                }
+                // On its own thread: sending waits while a big answer is on its way out.
+                pinger.execute(() -> {
+                    try {
+                        w.ping();
+                    } catch (IOException e) {
+                        w.close();
+                    }
+                });
+                Thread.sleep(checkEveryMs);
+                if (w.silentMs() > deadAfterMs + w.unconfirmedBytes() / SLOWEST) {
+                    closeOffThread(w);
+                    return;
+                }
+            }
+        } catch (InterruptedException ignored) {
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            // stopping
+        }
+    }
+
+    /** One ping at a time; more while one waits are pointless. */
+    private final ExecutorService pinger = new java.util.concurrent.ThreadPoolExecutor(0, 1, 30, java.util.concurrent.TimeUnit.SECONDS,
+            new java.util.concurrent.ArrayBlockingQueue<>(1), r -> {
+        Thread t = new Thread(r, "relay-ping");
+        t.setDaemon(true);
+        return t;
+    }, new java.util.concurrent.ThreadPoolExecutor.DiscardPolicy());
 
     private static String need(String s) throws IOException {
         if (s == null) throw new IOException("the relay closed the connection");
@@ -228,6 +322,8 @@ public final class RelayClient {
     private void answer(WebSocket w, JSONObject m) {
         long rid = m.optLong("rid");
         JSONObject res = new JSONObject();
+        String tool = null, said = "";
+        java.util.List<Undelivered.Sent> before = java.util.Collections.emptyList();
         try {
             res.put("t", "res").put("rid", rid);
             String method = m.optString("m", "POST"), path = m.optString("p", "/");
@@ -262,6 +358,18 @@ public final class RelayClient {
                 if (v != null) rh.put(k, v);
             }
             c.disconnect();
+            tool = Undelivered.action(body);
+            if (tool != null) said = Undelivered.said(out);
+            // Only an answer Claude reads as a tool's can carry the report.
+            java.util.List<Undelivered.Sent> l = undelivered.take(System.currentTimeMillis());
+            if (!l.isEmpty()) {
+                byte[] with = Undelivered.withNote(out, Undelivered.note(l, System.currentTimeMillis(), locked.getAsBoolean()));
+                if (with == null) undelivered.giveBack(l);
+                else {
+                    out = with;
+                    before = l;
+                }
+            }
             res.put("s", status).put("h", rh).put("b", Base64.getEncoder().encodeToString(out));
         } catch (Exception e) {
             try {
@@ -271,10 +379,15 @@ public final class RelayClient {
             } catch (Exception ignored) {
             }
         }
+        Undelivered.Sent s = new Undelivered.Sent(w, System.currentTimeMillis(), tool, said, before);
+        undelivered.sending(s);
         try {
             w.sendText(res.toString());
-        } catch (IOException ignored) {
-            // the connection dropped; the relay tells Claude to try again
+            s.ping = w.ping(); // its answer proves this one arrived
+            if (ws != w) undelivered.dropped(w, w.lastPong());
+        } catch (IOException e) {
+            // the connection dropped: Claude gets an error, and the next answer says what ran
+            undelivered.missed(s);
         }
     }
 

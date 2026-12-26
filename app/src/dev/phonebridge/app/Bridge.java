@@ -419,6 +419,7 @@ public final class Bridge {
             linkStartError = "Couldn't use the relay: " + e.getMessage();
             return;
         }
+        relay.locked = () -> ctx.getSystemService(android.app.KeyguardManager.class).isDeviceLocked();
         relay.start();
         // A new network (Wi-Fi to mobile data, and back) silently breaks the old connection: reconnect at once.
         netCallback = new android.net.ConnectivityManager.NetworkCallback() {

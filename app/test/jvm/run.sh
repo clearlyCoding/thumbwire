@@ -29,3 +29,5 @@ java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.CallC
 java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.NowLineTest
 # "New link": the old link stops at once (kept-open connections too), and the relay connection is never closed on the main thread.
 java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.NewLinkTest
+# Other apps' floating windows (Maps while navigating) over a button: never tapped through.
+java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.FloatingWindowTest

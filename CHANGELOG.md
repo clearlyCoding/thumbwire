@@ -39,6 +39,20 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   The server itself is hardened, with automatic security updates, a firewall and a locked-down
   service. Abuse reports go to the contact on the relay's home page.
 
+## 2.0.1, not released yet
+
+- **Back sooner after a dropped connection.** A connection that was working is now retried in under a
+  second, and later tries wait 15 seconds at most (before: up to a minute). While Claude is using the
+  phone, Thumbwire also checks every few seconds that the connection still carries anything, so one that
+  silently died, as can happen when the phone changes networks, is replaced in about 10 seconds instead of
+  up to 80. When Claude isn't using the phone it doesn't check, to save battery.
+- **Claude finds out what already ran.** If the connection drops before an answer gets through, Claude only
+  sees an error and can't tell whether the tap happened. The next answer now lists the actions that ran, so
+  Claude doesn't do them twice. While the phone is locked, it names only the tools.
+- **Taps no longer land on a floating window.** When another app's small window (Maps while navigating, a
+  video) covers a button, Thumbwire taps a part of the button that's open, or drags the window aside first.
+  It doesn't close the window. If the window won't move, Claude is told and nothing is tapped.
+
 ## 2.0.0, December 25, 2026
 
 - **Free, for everyone.** Every tool in the full app works on every phone, with no plans, prices or
@@ -47,7 +61,7 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   under *Settings and help › Options*, and only then does Android ask for the microphone. The phone
   listens by itself: nothing is recorded, and no sound leaves the phone. It uses some battery. After a
   restart, Android wants one tap on Thumbwire's notification before it listens again. Saying it again
-  can bring back your last voice chat instead of starting a new one; a fix is coming in 2.0.1. The voice model
+  can bring back your last voice chat instead of starting a new one; a fix is coming. The voice model
   (about 1.7 MB) comes from the Thumbwire relay, and only the official app gets it. **This part's code
   isn't in this repository**, so an app you build yourself doesn't have it. Everything else is here.
 - **Your link changes once.** Thumbwire 2 makes a new key in the phone's secure hardware, one the

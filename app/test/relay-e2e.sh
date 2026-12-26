@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end check of the app's relay client (WebSocket.java, RelayClient.java) against a real
 # relay (relay/), both on this computer: requests, a 3 MB answer, parallel requests, ping/pong,
-# and reconnecting to the same address after the relay restarts.
+# reconnecting to the same address after the relay restarts, and a connection that drops mid-action.
 # Needs Go and a JDK. JSON_JAR=path/to/org.json jar (downloaded from Maven Central if missing).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -19,7 +19,7 @@ PORT=${PORT:-18080}
 sleep 1
 mkdir -p "$W/classes"
 javac -nowarn -d "$W/classes" -cp "$JSON_JAR" app/src/dev/phonebridge/app/bridge/WebSocket.java \
-  app/src/dev/phonebridge/app/bridge/RelayClient.java app/test/RelayClientTest.java
+  app/src/dev/phonebridge/app/bridge/RelayClient.java app/src/dev/phonebridge/app/bridge/Undelivered.java app/test/RelayClientTest.java app/test/RelayDropTest.java
 java -cp "$W/classes:$JSON_JAR" RelayClientTest ws://127.0.0.1:$PORT restart > "$W/test.log" 2>&1 & T=$!
 for _ in $(seq 1 120); do grep -q -e PINGS-OK -e FAIL "$W/test.log" && break; sleep 1; done
 kill $RELAY; wait $RELAY 2>/dev/null || true
@@ -29,6 +29,10 @@ set +e
 wait $T; rc=$?
 set -e
 cat "$W/test.log"
+if [ $rc = 0 ]; then
+  # The connection cut or going silent in the middle of an action: back fast, nothing twice, and reported.
+  java -cp "$W/classes:$JSON_JAR" dev.phonebridge.app.bridge.RelayDropTest $PORT || rc=$?
+fi
 echo "--- relay log"
 cat "$W/relay.log"
 exit $rc
