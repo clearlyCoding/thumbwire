@@ -178,7 +178,9 @@ final class FakePhone implements A11yApi {
                                 typed.add(body.getString("text"));
                                 if (err != null) return new JSONObject().put("ok", false).put("error", err);
                                 x.text = body.getString("text");
-                                return new JSONObject().put("ok", true).put("method", "accessibility set-text");
+                                boolean there = false; // some pages go on by themselves once a field is full
+                                for (Window v : windows) there |= v.buttons.contains(x);
+                                return new JSONObject().put("ok", true).put("method", "accessibility set-text").put("went_on", !there);
                             }
                     }
                     return new JSONObject().put("ok", false).put("error", "no focused text field");

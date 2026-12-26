@@ -95,6 +95,53 @@ public class TypeTwiceTest {
         }
     }
 
+    /** A code box on a screen that goes on by itself: once it takes the text, the box is gone and next has the focus. */
+    static class LeavingField extends FakeField {
+        FakeRoot screen;
+        FakeField next;
+        boolean gone = false, answersNo = false;
+        @Override public boolean refresh() { return !gone; }
+        @Override public CharSequence getText() { return gone ? "" : super.getText(); } // what was read before it went
+        @Override public boolean performAction(int action, Bundle a) {
+            if (gone) return false;
+            boolean took = super.performAction(action, a);
+            if (action != ACTION_SET_TEXT || !took) return took;
+            gone = true;
+            screen.kids.clear();
+            if (next != null) screen.kids.add(next);
+            return !answersNo;
+        }
+    }
+
+    /** The box goes away as it is filled: the next page's field must stay as it was, and nothing goes on the clipboard. */
+    static void leaving(String name, LeavingField f, FakeField next, String text, boolean wantOk) throws Exception {
+        f.screen = new FakeRoot(); f.screen.kids.add(f); f.next = next;
+        f.bounds.set(900, 700, 1010, 830);
+        clip = "what the user copied";
+        String had = next == null ? "" : next.text;
+        Field uf = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe");
+        uf.setAccessible(true);
+        Object unsafe = uf.get(null);
+        FakeService svc = (FakeService) unsafe.getClass().getMethod("allocateInstance", Class.class).invoke(unsafe, FakeService.class);
+        svc.field = f.screen;
+        Method type = Api.class.getDeclaredMethod("type", JSONObject.class);
+        type.setAccessible(true);
+        JSONObject r = (JSONObject) type.invoke(new Api(svc), new JSONObject().put("text", text).put("mode", "replace")
+                .put("bounds", new org.json.JSONArray().put(900).put(700).put(1010).put(830)));
+        String now = next == null ? "" : next.visible();
+        check(name, now.equals(had) && (next == null || next.pastes == 0) && clip.equals("what the user copied") && r.optBoolean("ok") == wantOk && r.optBoolean("went_on") == wantOk,
+                "next page's field=\"" + now + "\" clipboard=\"" + clip + "\" ok=" + r.optBoolean("ok") + " went on=" + r.optBoolean("went_on") + " " + r.optString("error"));
+    }
+
+    /** A page that draws its box again when it gets text: the new box is the same field, and still needs the text. */
+    static class RedrawnField extends LeavingField {
+        @Override public boolean performAction(int action, Bundle a) {
+            boolean took = super.performAction(action, a);
+            if (action == ACTION_SET_TEXT) next.bounds.set(bounds);
+            return took;
+        }
+    }
+
     /** A web page's box: Chrome marks its nodes with chromeRole. */
     static class WebField extends FakeField {
         final Bundle extras = new Bundle();
@@ -275,6 +322,23 @@ public class TypeTwiceTest {
         b1 = new FakeField(); b1.bounds.set(0, 300, 1080, 400); b1.focused = false; b1.focusAt = System.currentTimeMillis() + 400;
         root = new FakeRoot(); root.kids.add(b1);
         run("no bounds, focus shows 400 ms after the tap", root, b1, null, "replace", "482913", "482913", null, null);
+        // The page goes on by itself after the last digit: that digit must not land in the next page's field.
+        FakeField nx;
+        nx = new FakeField(); nx.bounds.set(40, 300, 1040, 420); leaving("last digit, then the next page's empty field", new LeavingField(), nx, "3", true);
+        nx = new FakeField(); nx.text = "Jane"; nx.bounds.set(40, 300, 1040, 420); leaving("last digit, then the next page's filled field", new LeavingField(), nx, "3", true);
+        nx = new FakeField(); nx.bounds.set(40, 300, 1040, 420); leaving("whole code in one box, then the next page", new LeavingField(), nx, "482913", true);
+        nx = new FakeField() { @Override public CharSequence getHintText() { return "Name"; } };
+        nx.bounds.set(900, 700, 1010, 830); leaving("the next page's field is in the very same place", new LeavingField(), nx, "3", true);
+        leaving("last digit, then a page with no field", new LeavingField(), null, "3", true);
+        LeavingField no = new LeavingField(); no.answersNo = true;
+        nx = new FakeField(); nx.bounds.set(40, 300, 1040, 420); leaving("the box took it but answered no, then went", no, nx, "3", false);
+        RedrawnField rd = new RedrawnField(); nx = new FakeField(); root = new FakeRoot(); root.kids.add(rd); rd.screen = root; rd.next = nx;
+        rd.bounds.set(0, 300, 1080, 400);
+        run("a box drawn again without its text still gets it", root, nx, new android.graphics.Rect(rd.bounds), "replace", "hello", "hello", null, null);
+        rd = new RedrawnField(); root = new FakeRoot(); root.kids.add(rd); rd.screen = root; rd.next = nx = new FakeField() { @Override public CharSequence getHintText() { return null; } };
+        nx.text = "hello"; rd.bounds.set(0, 300, 1080, 400);
+        run("a box drawn again with its text and no hint isn't pasted into", root, nx, new android.graphics.Rect(rd.bounds), "replace", "hello", "hello", null, null);
+        check("and not treated as gone", nx.pastes == 0, "pastes=" + nx.pastes);
         // Web terminals: the text has to reach the terminal, once, not just the hidden box.
         TerminalField t;
         t = new TerminalField(); terminal("web terminal, replace", t, "replace", "uptime", "uptime", true);

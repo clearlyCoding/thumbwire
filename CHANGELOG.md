@@ -64,6 +64,8 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   writes the code as 482-913 or G-482913. If the page goes on by itself after the last digit, nothing more
   is typed and Enter isn't pressed. The digits stay hidden from Claude, in
   the screen read and in screenshots.
+- **When an app goes on by itself as soon as a field is full**, the text no longer lands a second time in
+  the next page's field, and Enter isn't pressed there.
 - **Finish what I ask**, a new switch in *Options*, off until you turn it on. With it on, Thumbwire no
   longer tells Claude to ask again before it sends, books, orders, confirms or enters a verification code
   that you asked for. Claude has rules of its own, which this doesn't change.

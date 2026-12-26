@@ -1075,7 +1075,7 @@ public final class Tools {
         String shown = maskedAs != null ? maskedAs : text.length() <= 60 ? text : text.substring(0, 57) + "…";
         String msg = (text.isEmpty() ? "Cleared the field" : (maskedAs != null ? "Filled " : "Typed ") + (maskedAs != null ? shown : "\"" + shown + "\"")
                 + " (" + text.length() + " chars, " + (append ? "after the existing text" : "replacing the field's content") + ")") + " via " + method
-                + (submit ? ", then pressed Enter" : "") + ".";
+                + (!submit ? "" : method.endsWith(Device.WENT_ON) ? ", so Enter wasn't pressed" : ", then pressed Enter") + ".";
         return ok(obs ? observe(600, msg, null) : msg);
     }
 

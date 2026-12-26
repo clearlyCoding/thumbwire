@@ -702,8 +702,9 @@ class Api {
             // Many fields (Jetpack Compose, web pages, React Native) show the new text a frame or
             // more after set-text. Reading it back at once used to see the old text, decide set-text
             // had failed and paste the text again next to the first copy. Wait for it to show.
-            n = settle(n, next, 1200, true);
-            if (TextMatch.shows(shown(n), next, true)) {
+            AccessibilityNodeInfo now = settle(n, next, 1200, true);
+            if (now != null) n = now;
+            if (now != null && TextMatch.shows(shown(n), next, true)) {
                 select(n, next.length(), next.length());
                 return new JSONObject().put("ok", true).put("method", "accessibility set-text")
                         .put("placeholder_ignored", placeholder);
@@ -712,7 +713,14 @@ class Api {
         // The field ignored set-text (some web, React Native and custom fields): select, then paste.
         // Read the field again first: what it holds now, not what it held before set-text, decides
         // what to select, and if the text has shown up after all, pasting would add a second copy.
-        n = fresh(n);
+        AccessibilityNodeInfo same = fresh(n, next);
+        // The app took the text and went on by itself (many do after the last digit of a code). The
+        // text must not be pasted into whatever field the next page has.
+        if (same == null) return accepted
+                ? new JSONObject().put("ok", true).put("method", "accessibility set-text").put("went_on", true)
+                        .put("placeholder_ignored", placeholder)
+                : new JSONObject().put("ok", false).put("error", "the field went away as it was filled; read the screen before typing again");
+        n = same;
         String now = fieldText(n);
         if (!text.isEmpty() && TextMatch.shows(shown(n), next, accepted)) {
             select(n, now.length(), now.length());
@@ -732,7 +740,8 @@ class Api {
         Thread.sleep(150);
         boolean pasted = n.performAction(AccessibilityNodeInfo.ACTION_PASTE);
         // Some apps paste but report failure; counting that as a failure made the bridge type again.
-        boolean shows = TextMatch.shows(shown(settle(n, next, pasted ? 600 : 400, true)), next, true);
+        AccessibilityNodeInfo after = settle(n, next, pasted ? 600 : 400, true);
+        boolean shows = after != null && TextMatch.shows(shown(after), next, true);
         boolean ok = pasted || shows;
         return new JSONObject().put("ok", ok).put("method", "clipboard paste")
                 .put("error", ok ? JSONObject.NULL : "the field refused both set-text and paste");
@@ -864,20 +873,41 @@ class Api {
         return cs == null || n.isShowingHintText() ? "" : cs.toString();
     }
 
-    /** The node re-read from the app; the focused field again if the app replaced the node. */
-    private AccessibilityNodeInfo fresh(AccessibilityNodeInfo n) {
+    /**
+     * The node re-read from the app. When the app drew the field again, the focused field, but only
+     * if it is that same field; null when the field is gone and the focus is somewhere else.
+     * want: the text the field is getting.
+     */
+    private AccessibilityNodeInfo fresh(AccessibilityNodeInfo n, String want) {
         if (n.refresh()) return n;
         AccessibilityNodeInfo f = focusedInput();
-        return f != null ? f : n;
+        return f != null && sameField(n, f, want) ? f : null;
     }
 
-    /** Re-reads the field until it shows want, for up to maxMs; returns the freshest node. */
+    /**
+     * Whether b, on the screen now, is the field a was: same window, place, kind and name, and the
+     * same hint or already the wanted text (some fields drop their hint once they hold text).
+     */
+    private static boolean sameField(AccessibilityNodeInfo a, AccessibilityNodeInfo b, String want) {
+        Rect r = new Rect();
+        a.getBoundsInScreen(r);
+        return a.getWindowId() == b.getWindowId() && sameBounds(b, r) && b.isEditable() == a.isEditable()
+                && same(a.getClassName(), b.getClassName()) && same(a.getViewIdResourceName(), b.getViewIdResourceName())
+                && (same(a.getHintText(), b.getHintText()) || !want.isEmpty() && TextMatch.shows(shown(b), want, true));
+    }
+
+    private static boolean same(CharSequence a, CharSequence b) {
+        return (a == null ? "" : a.toString()).equals(b == null ? "" : b.toString());
+    }
+
+    /** Re-reads the field until it shows want, for up to maxMs; returns the freshest node, or null when the field is gone. */
     private AccessibilityNodeInfo settle(AccessibilityNodeInfo n, String want, long maxMs, boolean loose) throws InterruptedException {
         long end = System.currentTimeMillis() + maxMs;
         long pause = 50;
         while (true) {
-            n = fresh(n);
-            if (TextMatch.shows(shown(n), want, loose) || System.currentTimeMillis() >= end) return n;
+            AccessibilityNodeInfo now = fresh(n, want);
+            if (now != null) n = now;
+            if (now != null && TextMatch.shows(shown(now), want, loose) || System.currentTimeMillis() >= end) return now;
             Thread.sleep(pause);
             pause = Math.min(pause * 2, 200);
         }

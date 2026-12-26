@@ -146,6 +146,18 @@ public final class FinishTest {
                     !r.optBoolean("isError") && t.contains("into 6 boxes") && p.typed.size() == 6 && next.text.isEmpty());
             check("and Enter isn't pressed there", t.contains("Enter wasn't pressed") && p.keys.isEmpty());
         }
+        // The same with the whole code in one field.
+        p = phone(1, 900);
+        FakePhone q1 = p;
+        FakePhone.Button name = new FakePhone.Button("", EDIT, 60, 300, 1020, 400);
+        fields.get(0).typing = t -> { q1.windows.get(0).buttons.clear(); q1.windows.get(0).with(name); return null; };
+        r = fill(p, placeholder(p), "\"submit\":true");
+        check("one field that goes on by itself: the code once, Enter not pressed on the next page, and Claude is told", !r.optBoolean("isError")
+                && p.typed.size() == 1 && name.text.isEmpty() && p.keys.isEmpty() && FakePhone.text(r).contains("went on by itself, so Enter wasn't pressed"));
+        p = phone(1, 900);
+        r = fill(p, placeholder(p), "\"submit\":true");
+        check("one field that stays: Enter is pressed once", p.keys.equals(java.util.Arrays.asList("enter")) && FakePhone.text(r).contains("then pressed Enter"));
+
         p = phone(6, 120);
         r = fill(p, placeholder(p), "\"submit\":true");
         check("boxes still there: Enter is pressed once", p.keys.equals(java.util.Arrays.asList("enter")) && FakePhone.text(r).contains("then pressed Enter"));

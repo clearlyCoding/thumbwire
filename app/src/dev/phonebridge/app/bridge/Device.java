@@ -1186,6 +1186,7 @@ public final class Device {
     String typeText(String text, boolean enter, boolean replace, int[] bounds, boolean retry) throws IOException {
         synchronized (uiLock) {
             String method = null;
+            boolean wentOn = false;
             if (replace || !text.isEmpty()) {
                 if (!useCompanion()) throw noRoute(null);
                 IOException err = null;
@@ -1198,7 +1199,10 @@ public final class Device {
                         JSONObject body = obj("text", text, "mode", replace ? "replace" : "append");
                         if (bounds != null) body.put("bounds", new org.json.JSONArray().put(bounds[0]).put(bounds[1]).put(bounds[2]).put(bounds[3]));
                         JSONObject r = companion.req("POST", "/type", body, 15000);
-                        if (r.optBoolean("ok")) method = r.optString("method", "accessibility");
+                        if (r.optBoolean("ok")) {
+                            wentOn = r.optBoolean("went_on");
+                            method = r.optString("method", "accessibility") + (wentOn ? WENT_ON : "");
+                        }
                         else {
                             String why = r.optString("error", "the field refused the text");
                             err = new IOException(why);
@@ -1212,7 +1216,8 @@ public final class Device {
                 }
                 if (method == null) throw err;
             }
-            if (enter) {
+            // Not when the app went on by itself: Enter would press something on the next page.
+            if (enter && !wentOn) {
                 String why = null;
                 try {
                     if (keyStandard("enter", 1, false) == null) why = "this field has no Enter action";
@@ -1224,6 +1229,9 @@ public final class Device {
             return method == null ? "nothing" : method;
         }
     }
+
+    /** Ends what typeText returns when the field was gone after it took the text; then Enter isn't pressed. */
+    static final String WENT_ON = ", and the app went on by itself";
 
     /** Text that went in must not look like text that didn't: Claude would type it a second time. */
     static String enterFailed(boolean typed, String why) {
