@@ -530,10 +530,12 @@ public class MainActivity extends Activity {
         intro.setPadding(0, dp(18), 0, dp(2));
         root.addView(intro);
         root.addView(numbered(1, "Tap \"Open Claude\" below. It opens your connectors on claude.ai. Sign in if asked.", null));
-        root.addView(numbered(2, "Tap Thumbwire.", null));
+        boolean switched = b.privateSwitched();
+        root.addView(numbered(2, switched ? "Tap Thumbwire Private, the new one." : "Tap Thumbwire.", null));
         root.addView(numbered(3, "Where it lists Thumbwire's tools, choose \"Always allow\" (not \"Always ask\"). If the tools "
                 + "are in groups, do it for each group.", null));
-        root.addView(numbered(4, "Come back here and tap \"I've set Always allow\".", null));
+        if (switched) root.addView(numbered(4, "Remove the old Thumbwire from the list. It no longer works.", null));
+        root.addView(numbered(switched ? 5 : 4, "Come back here and tap \"I've set Always allow\".", null));
         root.addView(button("Open Claude", true, v -> open(new Intent(Intent.ACTION_VIEW, Uri.parse(YOUR_CONNECTORS)))));
         root.addView(button("I've set Always allow", false, v -> b.allowAllDone()));
         root.addView(small("If Claude still asks in a chat, choose \"Always allow\" there. After an update that changes "
@@ -611,6 +613,7 @@ public class MainActivity extends Activity {
                 root.addView(button("Let Claude open apps", false, v -> openOverlay()));
             }
         }
+        if (running && up && b.privateOffer()) root.addView(privateOfferCard(b.connectorUrl()));
         if (running) root.addView(button("Pause Thumbwire", false, v -> BridgeService.start(this, BridgeService.ACTION_STOP)));
 
         root.addView(link("Settings and help", v -> openMore()));
@@ -650,6 +653,30 @@ public class MainActivity extends Activity {
                         + "and add it again with this link.");
         c.addView(button("Copy my link", true, v -> copyLink(url)));
         return c;
+    }
+
+    /** The private link is ready and Claude still has the older one. Not urgent: the older one keeps working until then. */
+    LinearLayout privateOfferCard(String url) {
+        LinearLayout c = card("→", ACCENT, "Make your link private",
+                "The new link is end-to-end encrypted, so no one but you and Claude can see what's going on. "
+                        + "Your old link works until Claude uses the new one.");
+        c.addView(privacyPolicyLink());
+        c.addView(cardStep(1, "Tap \"Copy my new link\", then \"Open Claude\"."));
+        c.addView(cardStep(2, "Tap \"Add\", \"Custom\", \"Web\". Name it Thumbwire Private, paste the link and choose \"No sign in\"."));
+        c.addView(cardStep(3, "Tap Thumbwire Private in the list and choose \"Always allow\" for its tools."));
+        c.addView(cardStep(4, "Then remove the old Thumbwire from the list."));
+        c.addView(button("Copy my new link", true, v -> copyLink(url)));
+        c.addView(button("Open Claude", false, v -> openClaudeConnectors()));
+        return c;
+    }
+
+    /** Beside every line that says the link is encrypted: the privacy policy says exactly what that covers. */
+    View privacyPolicyLink() {
+        TextView t = text("More info in the privacy policy.", 14, Brut.WHITE, true);
+        t.setPaintFlags(t.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
+        t.setPadding(0, dp(10), 0, dp(6));
+        t.setOnClickListener(v -> open(new Intent(Intent.ACTION_VIEW, Uri.parse("https://thumbwire.com/privacy"))));
+        return t;
     }
 
     /** Settings: whether the relay verified this phone's key, or null when there is nothing to say. */
@@ -718,6 +745,12 @@ public class MainActivity extends Activity {
                     t.start();
                     render();
                 }).setNegativeButton("Cancel", null).show()));
+        if (b.privateUsed()) {
+            TextView t = text("✓ End-to-end encrypted, so no one but you and Claude can see what's going on.", 14, MUTED, false);
+            t.setPadding(0, dp(10), 0, 0);
+            lc.addView(t);
+            lc.addView(privacyPolicyLink());
+        }
         String trust = trustLine();
         if (trust != null) {
             TextView t = text(trust, 14, MUTED, false);
@@ -737,6 +770,15 @@ public class MainActivity extends Activity {
         boot.setChecked(b.prefs.getBoolean("autostart", true));
         boot.setOnCheckedChangeListener((v, on) -> b.prefs.edit().putBoolean("autostart", on).apply());
         o.addView(boot);
+        if (!b.lite) {
+            CheckBox finish = new CheckBox(this);
+            finish.setButtonTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+            finish.setText("Finish what I ask: Thumbwire doesn't make Claude ask again before it sends, books, orders or enters a code");
+            finish.setTextColor(INK);
+            finish.setChecked(b.tools.policy.option(Tools.FINISH, false));
+            finish.setOnCheckedChangeListener((v, on) -> b.tools.policy.setOption(Tools.FINISH, on));
+            o.addView(finish);
+        }
         CheckBox awake = new CheckBox(this);
         awake.setButtonTintList(android.content.res.ColorStateList.valueOf(ACCENT));
         awake.setText("Answer instantly while the screen is off (uses a little more battery)");
@@ -770,7 +812,7 @@ public class MainActivity extends Activity {
      * because rebuilding the screen while a finger is down swallows the tap.
      */
     String uiState() {
-        return b.trust() + b.linkChanged() + "|" + showMore + "|" + b.setupDone() + "|" + b.claudeConnected() + b.allowAllPending() + "|" + b.prefs.getBoolean("welcomed", false)
+        return b.trust() + b.linkChanged() + b.privateOffer() + b.privateUsed() + "|" + showMore + "|" + b.setupDone() + "|" + b.claudeConnected() + b.allowAllPending() + "|" + b.prefs.getBoolean("welcomed", false)
                 + "|" + b.prefs.getInt("a11y_tries", 0) + b.prefs.getInt("notif_tries", 0) + b.prefs.getBoolean("skip_notif", false)
                 + b.prefs.getBoolean("skip_battery", false) + "|" + b.isRunning() + "|" + notificationsAllowed()
                 + "|" + b.connectorUrl() + "|" + b.linkError() + "|" + b.linkUp() + "|" + b.relayHost()

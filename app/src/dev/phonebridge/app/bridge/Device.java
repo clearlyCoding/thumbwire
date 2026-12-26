@@ -113,12 +113,16 @@ public final class Device {
 
     // ------------------------------------------------------------------ state
 
-    private boolean awake() { return ((PowerManager) ctx.getSystemService(Context.POWER_SERVICE)).isInteractive(); }
+    /** Screen and lock, where there is no Android to ask (tests); null in the app. */
+    interface Lock { boolean awake(); boolean keyguard(); boolean secure(); }
+    Lock lock;
+
+    private boolean awake() { return lock != null ? lock.awake() : ((PowerManager) ctx.getSystemService(Context.POWER_SERVICE)).isInteractive(); }
 
     /** Whether the screen is on (not off or dozing). */
     public boolean isAwake() { return awake(); }
 
-    private boolean keyguard() { return ((KeyguardManager) ctx.getSystemService(Context.KEYGUARD_SERVICE)).isKeyguardLocked(); }
+    private boolean keyguard() { return lock != null ? lock.keyguard() : ((KeyguardManager) ctx.getSystemService(Context.KEYGUARD_SERVICE)).isKeyguardLocked(); }
 
     /**
      * Whether the phone is locked with a PIN, pattern or password (not a swipe-only lock): what
@@ -132,7 +136,7 @@ public final class Device {
         }
     }
 
-    private boolean deviceLocked() { return ((KeyguardManager) ctx.getSystemService(Context.KEYGUARD_SERVICE)).isDeviceLocked(); }
+    private boolean deviceLocked() { return lock != null ? lock.secure() : ((KeyguardManager) ctx.getSystemService(Context.KEYGUARD_SERVICE)).isDeviceLocked(); }
 
     private boolean dozing() {
         DisplayManager dm = (DisplayManager) ctx.getSystemService(Context.DISPLAY_SERVICE);
@@ -820,10 +824,14 @@ public final class Device {
                 String fg = foreground().get("package");
                 if (fg != null) scr.focusPkg = fg;
             }
+            if (hideCodeBoxes.getAsBoolean()) CodeBoxes.hide(scr);
             last = scr;
             return scr;
         }
     }
+
+    /** Whether one-time codes are hidden from Claude; Tools sets it from the user's privacy options. */
+    volatile java.util.function.BooleanSupplier hideCodeBoxes = () -> true;
 
     public static final class Shot {
         public byte[] data;
@@ -1023,6 +1031,13 @@ public final class Device {
         }
     }
 
+    /** One finger along the points (moving at one speed), for {@link Floating}'s drag. */
+    void stroke(JSONArray points, int ms) throws IOException {
+        synchronized (uiLock) {
+            touch(new JSONArray().put(stroke(points, ms, 0)), "drag");
+        }
+    }
+
     /** "completed", "not_dispatched", or "cancelled" / "timeout" / "unknown" (it may have landed). */
     public String gesture(JSONArray strokes) throws Exception {
         if (!useCompanion()) throw new IOException("Gestures need Thumbwire's accessibility service. " + A11yRouter.OFF);
@@ -1164,6 +1179,11 @@ public final class Device {
 
     /** bounds: the target field's screen bounds {left, top, right, bottom}, or null for the focused field. */
     public String typeText(String text, boolean enter, boolean replace, int[] bounds) throws IOException {
+        return typeText(text, enter, replace, bounds, true);
+    }
+
+    /** retry false: for a field that can go away as it is filled, when a second try could land in the next page's field. */
+    String typeText(String text, boolean enter, boolean replace, int[] bounds, boolean retry) throws IOException {
         synchronized (uiLock) {
             String method = null;
             if (replace || !text.isEmpty()) {
@@ -1172,7 +1192,7 @@ public final class Device {
                 // A field that is still appearing can refuse the text for a moment: one more try, but
                 // only when nothing can have been typed. Retrying after a timeout or a paste that may
                 // have worked put the text in twice.
-                for (int attempt = 0; attempt < 2 && method == null; attempt++) {
+                for (int attempt = 0; attempt < (retry ? 2 : 1) && method == null; attempt++) {
                     if (attempt > 0) sleep(500);
                     try {
                         JSONObject body = obj("text", text, "mode", replace ? "replace" : "append");

@@ -23,11 +23,7 @@ public class NewLinkTest {
         if (!ok) failures++;
     }
 
-    static int freePort() throws Exception {
-        try (ServerSocket s = new ServerSocket(0)) {
-            return s.getLocalPort();
-        }
-    }
+    static int freePort() throws Exception { return DropTest.freePort(); }
 
     /** One HTTP/1.1 keep-alive GET on an open socket; returns the status code, or -1 if the connection is gone. */
     static int get(Socket s, String path) {
@@ -108,9 +104,9 @@ public class NewLinkTest {
         try (ServerSocket ss = new ServerSocket(0)) {
             Socket client = new Socket("127.0.0.1", ss.getLocalPort());
             Socket peer = ss.accept();
-            Constructor<WebSocket> ctor = WebSocket.class.getDeclaredConstructor(Socket.class, InputStream.class, int.class);
+            Constructor<WebSocket> ctor = WebSocket.class.getDeclaredConstructor(Socket.class, Socket.class, InputStream.class, int.class);
             ctor.setAccessible(true);
-            WebSocket ws = ctor.newInstance(client, client.getInputStream(), 1 << 20);
+            WebSocket ws = ctor.newInstance(client, client, client.getInputStream(), 1 << 20);
             RelayClient rc = new RelayClient("ws://127.0.0.1:1", null, 1, "test", null);
             Field f = RelayClient.class.getDeclaredField("ws");
             f.setAccessible(true);
@@ -132,7 +128,7 @@ public class NewLinkTest {
                 ranOn[0] = Thread.currentThread();
                 r.run();
             });
-            WebSocket ws2 = ctor.newInstance(client, client.getInputStream(), 1 << 20);
+            WebSocket ws2 = ctor.newInstance(client, client, client.getInputStream(), 1 << 20);
             f.set(rc, ws2);
             rc.stop();
             for (int i = 0; i < 100 && !client.isClosed(); i++) Thread.sleep(10);

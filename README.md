@@ -227,7 +227,8 @@ private data, get root, or get past the lock screen without a PIN you give.
 - Thumbwire's server listens only on `127.0.0.1`. From outside, the phone is reachable only
   through the relay, and its secret link.
 - **Safety rails.** Claude is told to ask before anything outward or irreversible (sending,
-  posting, buying, deleting). Thumbwire itself refuses to turn on airplane mode, turn off Wi-Fi or
+  posting, buying, deleting). *Finish what I ask* in *Options*, off until you turn it on, drops
+  that second question for things you asked for. Claude may still ask by its own rules. Thumbwire itself refuses to turn on airplane mode, turn off Wi-Fi or
   delete files unless you explicitly insist after hearing the consequence.
 - Every action is listed in the app. Typed text is logged only as a character count.
 - Some banking and payment apps refuse to run while an accessibility service is on.

@@ -35,5 +35,15 @@ java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.Float
 java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.LinkLogTest
 # A silent relay connection is noticed within 35 seconds, and one that is only quiet between pings is kept.
 java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.QuietLinkTest
-# Other apps' floating windows (Maps while navigating) over a button: never tapped through.
-java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.FloatingWindowTest
+# Taps on a pretend phone: a button under a floating window is still tapped, once, and a tap that changes nothing says so.
+java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.TouchTest
+# The connection drops in the middle of a tap: noticed and back in under 5 seconds, and never a second tap.
+java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.DropTest
+# The same over the private link, where the relay only carries encrypted bytes.
+java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.DropTest private
+# What Claude is told after an answer got lost with the connection.
+java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.JournalTest
+# "Finish what I ask", and a verification code entered to the end, one box or one per digit, without Claude seeing it.
+java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.FinishTest
+# The private link: both links work until Claude uses it, then only it; and which one the app shows.
+java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.PrivateLinkTest

@@ -205,11 +205,23 @@ public final class UiTree {
             return res;
         }
 
+        /** The same for two readings that show the same. What floats over the app (a moving map, a video) doesn't count. */
+        /** So many controls are compared; what changes after them isn't seen. */
+        static final int COMPARED = 400;
+
+        /** Whether the screen can change without signature() showing it: a password field, or a very long page. */
+        boolean mayHideChanges() {
+            if (elements.size() > COMPARED) return true;
+            for (Element e : elements) if (e.flags.contains("password")) return true;
+            return false;
+        }
+
         public String signature() {
             StringBuilder s = new StringBuilder(focusPkg);
             int n = 0;
             for (Element e : elements) {
-                if (n++ > 120) break;
+                if (e.inFloating) continue;
+                if (n++ >= COMPARED) break;
                 s.append('\n').append(e.kind).append(':').append(e.label()).append(':')
                         .append(e.b[0]).append(',').append(e.b[1]).append(':').append(String.join(",", e.flags));
             }

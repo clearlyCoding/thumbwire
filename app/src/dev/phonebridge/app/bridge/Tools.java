@@ -69,7 +69,7 @@ public final class Tools {
     final NowLine now;
     private final JSONObject doingSpec;
     public final JSONArray specs;
-    public final String instructions;
+    private final String instructions, asking, askingFinish;
     /** The server instructions of Thumbwire Lite. */
     public final String instructionsLite;
     /** Full or Lite: what Claude is offered and may call (Tiers decides which tool is which). */
@@ -82,6 +82,21 @@ public final class Tools {
     }
 
     public Tools(Context ctx, Device dev, Notifs notifs, Audit audit, Flavor flavor) throws Exception {
+        this(ctx, dev, notifs, audit, flavor, readSpecs(ctx));
+    }
+
+    private static JSONObject readSpecs(Context ctx) throws Exception {
+        try (InputStream in = ctx.getAssets().open("tools.json")) {
+            ByteArrayOutputStream o = new ByteArrayOutputStream();
+            byte[] b = new byte[8192];
+            int n;
+            while ((n = in.read(b)) > 0) o.write(b, 0, n);
+            return new JSONObject(o.toString("UTF-8"));
+        }
+    }
+
+    /** d: tools.json. Tests, which have no app file to read it from, come in here. */
+    Tools(Context ctx, Device dev, Notifs notifs, Audit audit, Flavor flavor, JSONObject d) throws Exception {
         this.ctx = ctx;
         this.flavor = flavor;
         dev.directRoute = () -> flavor.lite;
@@ -91,20 +106,16 @@ public final class Tools {
         this.policy = new AppPolicy(ctx);
         this.callCard = new CallCard(dev, p -> policy.level(p) != AppPolicy.Level.BLOCKED);
         dev.callCard = callCard;
-        this.floating = new Floating(dev);
+        this.floating = new Floating(dev, p -> policy.level(p) != AppPolicy.Level.BLOCKED);
         redactor.opts = policy.options();
+        dev.hideCodeBoxes = () -> redactor.opts.codes;
         this.now = new NowLine(InAppA11y.STRIP, redactor::hasSecret);
-        try (InputStream in = ctx.getAssets().open("tools.json")) {
-            ByteArrayOutputStream o = new ByteArrayOutputStream();
-            byte[] b = new byte[8192];
-            int n;
-            while ((n = in.read(b)) > 0) o.write(b, 0, n);
-            JSONObject d = new JSONObject(o.toString("UTF-8"));
-            specs = d.getJSONArray("tools");
-            instructions = d.getString("instructions");
-            instructionsLite = d.getString("instructions_lite");
-            doingSpec = d.optJSONObject(NowLine.ARG);
-        }
+        specs = d.getJSONArray("tools");
+        instructions = d.getString("instructions");
+        asking = d.getString("asking");
+        askingFinish = d.getString("asking_finish");
+        instructionsLite = d.getString("instructions_lite");
+        doingSpec = d.optJSONObject(NowLine.ARG);
         for (int i = 0; i < specs.length(); i++) byName.put(specs.getJSONObject(i).getString("name"), specs.getJSONObject(i));
     }
 
@@ -119,8 +130,19 @@ public final class Tools {
         return full() ? NowLine.offer(l, doingSpec) : l;
     }
 
-    /** The server instructions for this build. */
-    public String instructions() { return full() ? instructions : instructionsLite; }
+    /** The server instructions for this build, with the ask-first rule the user chose ({@link #FINISH}). */
+    public String instructions() {
+        return full() ? instructions.replace("@ASKING@", finishes() ? askingFinish : asking) : instructionsLite;
+    }
+
+    /**
+     * "Finish what I ask", off until the user turns it on: Thumbwire no longer tells Claude to ask
+     * again before sending, booking, buying or entering a code that the user asked for. It changes
+     * only what Thumbwire says; the assistant keeps whatever rules of its own it has.
+     */
+    public static final String FINISH = "finish_what_i_ask";
+
+    public boolean finishes() { return full() && policy.option(FINISH, false); }
 
     // ------------------------------------------------------------------ results
 
@@ -167,13 +189,28 @@ public final class Tools {
     /** The tool being run right now (null between calls): tells questions meant for the person that a tap came from Claude. */
     public static volatile String inCall;
 
+    /** Answers lost with the connection (see Journal). */
+    public final Journal journal = new Journal();
+
+    /** A call that came over the relay; from is the relay client's name for it, null for a direct call; chat is Claude's session, if it said. */
+    public JSONObject call(String name, JSONObject args, String from, String chat) {
+        if (from == null) return call(name, args);
+        return journal.run(from, chat, name, args, new Journal.Phone() {
+            public JSONObject call(String tool, JSONObject a) { return Tools.this.call(tool, a); }
+
+            public JSONObject look() { return full() && !dev.secureLocked() ? Tools.this.call("screen", new JSONObject()) : null; }
+
+            public boolean locked() { return dev.secureLocked(); }
+        });
+    }
+
     public JSONObject call(String name, JSONObject args) {
         long started = System.currentTimeMillis();
         String[] status = {"ok"};
         String doing = NowLine.take(args);
         broughtBack.remove();
-        movedNote.remove();
         callCard.begin();
+        floating.begin();
         dev.takeTouchNote();
         inCall = name;
         JSONObject r;
@@ -186,8 +223,8 @@ public final class Tools {
         if (touch != null) prepend(r, touch);
         String card = callCard.note();
         if (card != null) prepend(r, card);
-        if (movedNote.get() != null) prepend(r, movedNote.get());
-        movedNote.remove();
+        String aside = floating.note();
+        if (aside != null) prepend(r, aside);
         String back = broughtBack.get();
         broughtBack.remove();
         if (back != null && !name.equals("screen"))
@@ -335,20 +372,28 @@ public final class Tools {
 
     /** compare false: don't hold the new screen against the last reading (it may rightly be the same). */
     String observe(int settleMs, String prefix, String before, boolean compare) {
+        return observe(settleMs, prefix, before, compare, null);
+    }
+
+    /** nothing: the reply's first line instead of prefix when the screen stayed the same. */
+    String observe(int settleMs, String prefix, String before, boolean compare, String nothing) {
         Device.sleep(Math.max(0, settleMs));
         // In Lite, results never carry the screen: reading it is for the full app.
         if (!full()) return prefix;
+        boolean bare = dev.last != null && dev.last.elements.isEmpty(); // nothing to read before either: don't wait for it
         if (!compare) before = null;
-        else if (before == null && dev.last != null) before = dev.last.signature();
+        else if (before == null && dev.last != null && !bare) before = dev.last.signature();
         try {
             UiTree.Screen scr = dev.dumpUi(false);
             // Re-read while the action is not visible yet (unchanged) or the next screen is still
             // being drawn (no elements: activity transitions briefly have no accessible window).
-            for (int i = 0; i < 4 && scr.hiddenWindow.isEmpty() && (scr.elements.isEmpty() || (before != null && scr.signature().equals(before))); i++) {
+            for (int i = 0; i < (bare ? 1 : 4) && scr.hiddenWindow.isEmpty() && (scr.elements.isEmpty() || (before != null && scr.signature().equals(before))); i++) {
                 Device.sleep(i < 2 ? 700 : 1200);
                 scr = dev.dumpUi(false);
             }
-            String note = afterActionNote(before != null && scr.signature().equals(before), !scr.hiddenWindow.isEmpty());
+            boolean same = before != null && scr.signature().equals(before);
+            if (same && nothing != null && scr.hiddenWindow.isEmpty()) return nothing + "\nScreen now:\n" + fmt(scr, 150, null);
+            String note = afterActionNote(same, !scr.hiddenWindow.isEmpty());
             return (prefix.isEmpty() ? "" : prefix + "\n") + note + "Screen now:\n" + fmt(scr, 150, null);
         } catch (Exception e) {
             return (prefix.isEmpty() ? "" : prefix + "\n") + "(Could not read the screen after the action: " + e.getMessage()
@@ -427,6 +472,10 @@ public final class Tools {
             if (redactor.hasSecret(e.text) || redactor.hasSecret(e.desc) || redactor.hasSecret(e.hint)) boxes.add(e.b);
             for (Object[] part : e.parts) if (redactor.hasSecret((String) part[0])) boxes.add((int[]) part[1]);
         }
+        if (redactor.opts.codes) {
+            for (UiTree.Element e : CodeBoxes.filled(scr)) boxes.add(e.b);
+            for (UiTree.Element e : scr.elements) if (e.flags.contains("edit") && e.parts.stream().filter(p -> CodeBoxes.HIDDEN.equals(p[0])).count() >= 3) boxes.add(e.b);
+        }
         return boxes;
     }
 
@@ -459,6 +508,12 @@ public final class Tools {
     // ------------------------------------------------------------------ status
 
     @SuppressWarnings("unchecked")
+    /** In phone_status too: a chat that was already open read its instructions before the switch changed. */
+    String finishLine() {
+        return finishes() ? "Finish what I ask: on (the user's request covers sending, booking, ordering, confirming and codes; no second yes needed by Thumbwire)"
+                : "Finish what I ask: off (ask before anything outward unless the user already said exactly that)";
+    }
+
     JSONObject status() throws Exception {
         Map<String, Object> st = dev.screenState();
         Map<String, String> focus = (Map<String, String>) st.get("focus");
@@ -479,6 +534,7 @@ public final class Tools {
         if (full()) s.append("; foreground: ").append(fg != null ? dev.label(fg) : focus.getOrDefault("system_window", "?"))
                 .append(" (").append(fg == null ? "-" : fg).append("); keyboard ").append(kb ? "shown" : "hidden");
         s.append('\n');
+        if (full()) s.append(finishLine()).append('\n');
         Intent bi = ctx.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         if (bi != null) {
             int level = bi.getIntExtra(BatteryManager.EXTRA_LEVEL, -1), scale = bi.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
@@ -759,11 +815,25 @@ public final class Tools {
             if (again == null) throw new Bad("The keyboard was covering that element; after closing it the element is gone. Call screen again.");
             return again;
         }
-        if (el.underFloating) throw new Bad("Element [" + el.id + "] is under a " + el.hiddenBy + ", so the touch would go to that window. "
-                + "Thumbwire touched nothing. " + Floating.HOW);
+        if (el.underFloating) return el; // reach() gets past the floating window, or refuses
         if (!el.hiddenBy.isEmpty()) throw new Bad("Element [" + el.id + "] is covered by '" + el.hiddenBy + "'. Deal with that first (read the screen).");
         return el;
     }
+
+    /** Where a touch reaches the control: a floating window over it is avoided or moved first. Throws when it can't. */
+    int[] reach(UiTree.Element e, int x, int y) throws Bad {
+        callCard.notUnder(x, y);
+        if (e.inFloating) return new int[]{x, y};
+        List<int[]> others = new ArrayList<>();
+        UiTree.Screen scr = dev.last;
+        if (scr != null) for (UiTree.Element o : scr.elements) if (o != e && o.id != e.id && o.interactive && !o.inFloating) others.add(o.b);
+        // On a slider, a web page or a list, another spot means something else: only this one will do.
+        int[] p = floating.reach(ONE_SPOT.contains(e.kind) ? new int[]{x - 20, y - 20, x + 20, y + 20} : e.b, x, y, e.underFloating, others);
+        if (p[0] != x || p[1] != y) callCard.notUnder(p[0], p[1]);
+        return p;
+    }
+
+    static final Set<String> ONE_SPOT = new HashSet<>(java.util.Arrays.asList("Slider", "Rating", "Progress", "Web", "List", "Grid", "Scroll", "Pager"));
 
     Object[] pick(String text, Integer index, boolean exact) throws Exception {
         UiTree.Screen scr = null;
@@ -806,91 +876,75 @@ public final class Tools {
         callCard.clear();
         int px, py;
         String what;
-        boolean position = false, onFloating = false;
+        UiTree.Element on = null;
         if (!a.isNull("element")) {
-            UiTree.Element e = resolve(a.getInt("element"));
-            if (!e.underFloating) e = uncover(e); // a floating window may be moved below
-            int[] at = clearOfFloating(e, e.cx(), e.cy());
-            px = at[0]; py = at[1]; what = e.line(); onFloating = e.inFloating;
+            UiTree.Element e = uncover(resolve(a.getInt("element")));
+            px = e.cx(); py = e.cy(); what = e.line(); on = e;
             if (CallCard.CALL_APPS.contains(e.pkg)) callCard.notWhereItWas(px, py); // it was on the card itself
         } else if (str(a, "text") != null) {
             Object[] p = pick(a.getString("text"), a.isNull("index") ? null : a.getInt("index"), bool(a, "exact", false));
             UiTree.Element e = (UiTree.Element) p[1];
             px = (Integer) p[2]; py = (Integer) p[3];
-            if (!e.hiddenBy.isEmpty() && !e.underFloating) { e = uncover(e); px = e.cx(); py = e.cy(); }
-            int[] at = clearOfFloating(e, px, py);
-            px = at[0]; py = at[1];
+            if (!e.hiddenBy.isEmpty()) { e = uncover(e); px = e.cx(); py = e.cy(); }
             what = e.line();
-            onFloating = e.inFloating;
+            on = e;
         } else if (!a.isNull("x") && !a.isNull("y")) {
             int[] p = dev.toDevice(a.getDouble("x"), a.getDouble("y"), a.optString("coords", "device"));
             int[] d = dev.displaySize();
             if (p[0] < 0 || p[1] < 0 || p[0] >= d[0] || p[1] >= d[1]) return fail("(" + p[0] + "," + p[1] + ") is outside the screen (" + d[0] + "x" + d[1] + ").");
             px = p[0]; py = p[1]; what = "(" + px + "," + py + ")";
             callCard.notWhereItWas(px, py);
-            position = true;
         } else {
             return fail("Say what to tap: element, text, or x and y.");
         }
-        callCard.notUnder(px, py);
-        if (position) floating.notUnderUnlessMeant(px, py);
-        else if (!onFloating) floating.notUnder(px, py);
+        // The screen right before the touch, to tell whether the touch changed anything.
+        UiTree.Screen seen = obs ? seenNow() : null;
+        String before = seen == null ? null : seen.signature();
+        boolean toFloating;
+        if (on == null) {
+            callCard.notUnder(px, py);
+            toFloating = floating.notUnderUnlessMeant(px, py);
+        } else {
+            int[] p = reach(on, px, py);
+            px = p[0]; py = p[1];
+            toFloating = on.inFloating;
+        }
         String verb;
         if (bool(a, "long_press", false)) { dev.longPress(px, py, a.optInt("duration_ms", 800)); verb = "Long-pressed"; }
         else if (bool(a, "double", false)) { dev.doubleTap(px, py); verb = "Double-tapped"; }
         else { dev.tap(px, py); verb = "Tapped"; }
-        String msg = verb + " " + what + " at (" + px + "," + py + ").";
-        return ok(obs ? observe(600, msg, null) : msg);
+        what += " at (" + px + "," + py + ")";
+        if (!obs) return ok(verb + " " + what + ". (Not checked: observe was off, so Thumbwire can't say whether it changed anything.)");
+        return ok(observe(600, verb + " " + what + ".", before, before != null && !toFloating, seen != null && seen.mayHideChanges()
+                ? verb + " " + what + ". (Thumbwire sees no change, but this page doesn't show it everything, so the touch may well have worked. "
+                + "Look with screen mode=screenshot before touching it again.)"
+                : "NOTHING CHANGED on the screen after Thumbwire touched " + what
+                + ", so it may have done nothing. Look with screen mode=screenshot before touching it again, above all if it sends or pays."));
     }
 
-    /** Where to touch an element, x and y unless another app's floating window covers that spot; moves the window if it must. */
-    int[] clearOfFloating(UiTree.Element e, int x, int y) throws Exception {
-        int[] mid = {x, y};
-        if (e.inFloating || !dev.useCompanion()) return mid; // the floating window itself was asked for, or can't tell
-        String moved = null;
-        for (int tries = 0; ; tries++) {
-            JSONObject data;
-            try {
-                data = dev.companion.req("GET", "/windows", null, 3000);
-            } catch (IOException old) {
-                return mid; // can't tell (1.0's helper has no /windows): go on as before
-            }
-            List<FloatingWindow.Win> wins = FloatingWindow.in(data);
-            int[] p = FloatingWindow.covered(x, y, wins) ? FloatingWindow.spot(e.b, wins) : mid;
-            if (p != null) {
-                if (moved != null) movedNote.set("(Moved the small floating " + moved + " window out of the way first.)");
-                return p;
-            }
-            FloatingWindow.Win over = null;
-            for (FloatingWindow.Win w : wins)
-                if (FloatingWindow.spot(e.b, java.util.Collections.singletonList(w)) == null) over = w;
-            if (over == null && !wins.isEmpty()) over = wins.get(0);
-            if (tries == 2 || over == null || hidden(over.pkg))
-                throw new Bad("A small floating window" + (over == null || hidden(over.pkg) ? "" : " (" + dev.label(over.pkg) + ")")
-                        + " is over " + e.line() + " and Thumbwire couldn't move it, so nothing was tapped. Ask the user to move it, then try again.");
-            int[] d = dev.displaySize(), g = FloatingWindow.drag(over, e.b, d[0], d[1]);
-            dev.swipe(g[0], g[1], g[2], g[3], g[4]);
-            dev.takeTouchNote(); // about this drag, not the tap; the next look settles it
-            moved = dev.label(over.pkg);
-            Device.sleep(FloatingWindow.settleMs);
+    /** What the screen shows at this moment, to compare with after an action; null when it can't be read. */
+    private UiTree.Screen seenNow() {
+        if (!full()) return null;
+        UiTree.Screen last = dev.last;
+        // A page Thumbwire couldn't read a moment ago (a game, a camera): asking again only takes time.
+        if (last != null && (!last.hiddenWindow.isEmpty() || last.elements.isEmpty())) return null;
+        try {
+            UiTree.Screen scr = dev.dumpUi(false);
+            return scr.hiddenWindow.isEmpty() && !scr.elements.isEmpty() ? scr : null;
+        } catch (IOException e) {
+            return null;
         }
     }
 
-    /** An app the user blocked in the privacy settings: neither named nor touched. */
-    private boolean hidden(String pkg) { return policy.level(pkg) == AppPolicy.Level.BLOCKED; }
-
-    /** What this call did with a floating window, for its reply. */
-    private final ThreadLocal<String> movedNote = new ThreadLocal<>();
-
     JSONObject typeText(JSONObject a) throws Exception {
-        return typeInto(a, a.getString("text"), null);
+        return typeInto(a, a.getString("text"), null, false);
     }
 
     JSONObject fillMasked(JSONObject a) throws Exception {
         MaskVault.Entry e = vault.get(a.getString("placeholder"));
         if (e == null) return fail("There's no masked value " + a.getString("placeholder") + " (placeholders expire after 10 minutes). "
                 + "Read the screen, notification or message again to get a fresh one.");
-        return typeInto(a, e.value, "[" + e.id + "]");
+        return typeInto(a, e.value, "[" + e.id + "]", e.kind.equals("code"));
     }
 
     JSONObject revealMasked(JSONObject a) throws Exception {
@@ -907,16 +961,73 @@ public final class Tools {
         return ok("The user allowed it once. " + e.id + " = " + e.value + "\nTreat it as private: don't repeat it beyond what the user asked.");
     }
 
-    /** type_text and fill_masked: find and focus the field, type, and describe it without the value when masked. */
-    JSONObject typeInto(JSONObject a, String text, String maskedAs) throws Exception {
+    /**
+     * Puts a masked value into a row of one-character boxes, or returns null when the screen has no
+     * such row for it. meant: the field it should go to, or null when nothing says.
+     */
+    private JSONObject fillBoxes(UiTree.Screen scr, UiTree.Element meant, String value, String maskedAs, boolean code, boolean submit, boolean obs) throws Exception {
+        List<UiTree.Element> boxes = null;
+        String text = value;
+        for (String t : CodeBoxes.spellings(value, code)) {
+            boxes = CodeBoxes.find(scr, t.length(), meant);
+            text = t;
+            if (boxes != null) break;
+        }
+        if (boxes == null) return null;
+        int n = boxes.size();
+        for (int i = 0; i < n; i++) {
+            UiTree.Element box = boxes.get(i);
+            try {
+                // Many pages go on by themselves after the last character. Then Android may say that the
+                // box refused it, and a second try would type into whatever is there now.
+                dev.typeText(text.substring(i, i + 1), false, true, box.b, i < n - 1);
+            } catch (IOException e) {
+                List<UiTree.Element> now = CodeBoxes.find(dev.dumpUi(false), n, null);
+                if (now == null && i == n - 1) break;
+                if (now != null && box.text.trim().isEmpty() && !now.get(i).text.trim().isEmpty()) continue; // it is in there after all
+                return fail("Filled " + i + " of the " + n + " boxes for " + maskedAs + ", then stopped: " + e.getMessage()
+                        + ". Read the screen before trying again.");
+            }
+        }
+        String msg = "Filled " + maskedAs + " into " + n + " boxes, one character each";
+        // Enter only while the boxes are still there: on the next page it could press something else.
+        if (submit) {
+            Device.sleep(300);
+            if (CodeBoxes.find(dev.dumpUi(false), n, null) == null) msg += ". The page went on by itself, so Enter wasn't pressed";
+            else {
+                try {
+                    dev.typeText("", true, false, null);
+                    msg += ", then pressed Enter";
+                } catch (IOException e) {
+                    msg += ", so don't fill them again. " + e.getMessage().replaceAll("\\.$", "");
+                }
+            }
+        }
+        msg += ".";
+        return ok(obs ? observe(600, msg, null) : msg);
+    }
+
+    /** type_text and fill_masked: find and focus the field, type, and describe it without the value when masked. code: the value is a one-time code. */
+    JSONObject typeInto(JSONObject a, String text, String maskedAs, boolean code) throws Exception {
         boolean obs = bool(a, "observe", true);
         dev.ensureReady(false);
         if (a.isNull("element")) returnFromClaude();
         String front = frontApp();
         if (policy.level(front) == AppPolicy.Level.BLOCKED) throw blocked(front);
         callCard.clear();
+        // Before any new read, which gives the elements new ids.
+        UiTree.Element named = a.isNull("element") ? null : resolve(a.getInt("element"));
         UiTree.Element target = null;
-        if (!a.isNull("element")) target = uncover(resolve(a.getInt("element")));
+        // With no field named, before anything else is looked for; with a field named, once it is found.
+        boolean byName = named == null && str(a, "field") != null;
+        if (maskedAs != null && !byName) {
+            UiTree.Screen now = dev.dumpUi(false);
+            UiTree.Element meant = named;
+            if (meant == null) for (UiTree.Element e : now.elements) if (e.flags.contains("edit") && e.flags.contains("focused")) { meant = e; break; }
+            JSONObject r = fillBoxes(now, meant, text, maskedAs, code, bool(a, "submit", false), obs);
+            if (r != null) return r;
+        }
+        if (named != null) target = uncover(named);
         else if (str(a, "field") != null) {
             UiTree.Screen scr = null;
             // The field may still be appearing (a screen that is loading): look a few times.
@@ -928,6 +1039,10 @@ public final class Tools {
                 if (target == null && !c.isEmpty()) target = (UiTree.Element) c.get(0)[1];
             }
             if (target == null) return fail("No text field matching \"" + a.getString("field") + "\" (looked 3 times over 2 seconds).\n" + fmt(scr, 50, null));
+            if (maskedAs != null) {
+                JSONObject r = fillBoxes(scr, target.flags.contains("edit") ? target : CodeBoxes.nearestField(scr, target), text, maskedAs, code, bool(a, "submit", false), obs);
+                if (r != null) return r;
+            }
         } else {
             UiTree.Screen scr = dev.dumpUi(false);
             for (UiTree.Element e : scr.elements) if (e.flags.contains("edit") && e.flags.contains("focused")) { target = e; break; }
@@ -945,9 +1060,8 @@ public final class Tools {
         if (target != null) {
             if (!target.hiddenBy.isEmpty()) target = uncover(target);
             if (!target.flags.contains("focused")) {
-                callCard.notUnder(target.cx(), target.cy());
-                if (!target.inFloating) floating.notUnder(target.cx(), target.cy());
-                dev.tap(target.cx(), target.cy());
+                int[] p = reach(target, target.cx(), target.cy());
+                dev.tap(p[0], p[1]);
                 Device.sleep(500);
             }
         }
@@ -992,11 +1106,14 @@ public final class Tools {
         double frac = amount.equals("small") ? 0.25 : amount.equals("half") ? 0.45 : 0.7;
         int dur = amount.equals("fling") ? 120 : 450;
         final int[] rg = region;
-        int cx = (rg[0] + rg[2]) / 2, cy = (rg[1] + rg[3]) / 2, hh = rg[3] - rg[1], ww = rg[2] - rg[0];
-        int[] from = dir.equals("down") ? new int[]{cx, (int) (cy + hh * frac / 2)} : dir.equals("up") ? new int[]{cx, (int) (cy - hh * frac / 2)}
-                : dir.equals("right") ? new int[]{(int) (cx + ww * frac / 2), cy} : new int[]{(int) (cx - ww * frac / 2), cy};
+        int mx = (rg[0] + rg[2]) / 2, my = (rg[1] + rg[3]) / 2, hh = rg[3] - rg[1], ww = rg[2] - rg[0];
+        boolean upDown = dir.equals("down") || dir.equals("up");
+        int[] from = dir.equals("down") ? new int[]{mx, (int) (my + hh * frac / 2)} : dir.equals("up") ? new int[]{mx, (int) (my - hh * frac / 2)}
+                : dir.equals("right") ? new int[]{(int) (mx + ww * frac / 2), my} : new int[]{(int) (mx - ww * frac / 2), my};
+        // A floating window over the middle: scroll beside it, else move it.
+        if (!onFloating) from = floating.start(from[0], from[1], rg, upDown);
+        final int cx = upDown ? from[0] : mx, cy = upDown ? my : from[1];
         callCard.notUnder(from[0], from[1]);
-        if (!onFloating) floating.notUnder(from[0], from[1]);
         Runnable[] one = new Runnable[1];
         IOException[] err = new IOException[1];
         one[0] = () -> {

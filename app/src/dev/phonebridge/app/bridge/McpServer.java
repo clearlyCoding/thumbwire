@@ -30,6 +30,11 @@ public final class McpServer extends Thread {
     static final String[] VERSIONS = {"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"};
     private final int port;
     private final byte[] token;
+    /** The private link's secret (LinkChoice), or null; and whether the older link's still counts. */
+    private final byte[] privateToken;
+    private volatile boolean oldLinkOk = true;
+    /** The request being answered came with the private link's secret. */
+    private static final ThreadLocal<Boolean> viaPrivate = new ThreadLocal<>();
     private final Tools tools;
     private volatile ServerSocket ss;
     private volatile boolean running = true;
@@ -45,14 +50,24 @@ public final class McpServer extends Thread {
     public static volatile String version = "unknown";
     /** Called when a client lists the tools (Claude does when a connector is added, and in each chat). */
     public static volatile Runnable onToolsListed;
+    /** The same, through the private link. */
+    public static volatile Runnable onPrivateToolsListed;
 
-    public McpServer(int port, String token, Tools tools) {
+    public McpServer(int port, String token, Tools tools) { this(port, token, null, true, tools); }
+
+    /** privateToken: the private link's secret; oldLinkOk: whether the older link (token) still works too. */
+    public McpServer(int port, String token, String privateToken, boolean oldLinkOk, Tools tools) {
         super("mcp-http");
         setDaemon(true);
         this.port = port;
         this.token = token.getBytes(StandardCharsets.UTF_8);
+        this.privateToken = privateToken == null || privateToken.isEmpty() ? null : privateToken.getBytes(StandardCharsets.UTF_8);
+        this.oldLinkOk = oldLinkOk;
         this.tools = tools;
     }
+
+    /** From now on only the private link's secret is accepted. */
+    public void refuseOldLink() { oldLinkOk = false; }
 
     public void shutdown() {
         running = false;
@@ -103,11 +118,18 @@ public final class McpServer extends Thread {
         String p = path.split("\\?")[0];
         String[] parts = p.replaceAll("^/+|/+$", "").split("/");
         if (parts.length == 2 && parts[1].equals("mcp"))
-            return MessageDigest.isEqual(parts[0].getBytes(StandardCharsets.UTF_8), token);
+            return secretOk(parts[0]);
         String auth = h.get("authorization");
         if (p.equals("/mcp") && auth != null && auth.startsWith("Bearer "))
-            return MessageDigest.isEqual(auth.substring(7).trim().getBytes(StandardCharsets.UTF_8), token);
+            return secretOk(auth.substring(7).trim());
         return false;
+    }
+
+    private boolean secretOk(String s) {
+        byte[] b = s.getBytes(StandardCharsets.UTF_8);
+        boolean priv = privateToken != null && MessageDigest.isEqual(b, privateToken);
+        viaPrivate.set(priv);
+        return priv || oldLinkOk && MessageDigest.isEqual(b, token);
     }
 
     private void handle(Socket sock) {
@@ -167,7 +189,7 @@ public final class McpServer extends Thread {
             {
                 String[] parts = p.replaceAll("^/+|/+$", "").split("/");
                 if (method.equals("GET") && parts.length == 2 && parts[1].equals("debug")
-                        && MessageDigest.isEqual(parts[0].getBytes(StandardCharsets.UTF_8), token)) {
+                        && secretOk(parts[0])) {
                     JSONArray a;
                     synchronized (requestLog) {
                         a = new JSONArray(requestLog);
@@ -206,7 +228,7 @@ public final class McpServer extends Thread {
             JSONObject e = new JSONObject()
                     .put("t", System.currentTimeMillis())
                     .put("method", method)
-                    .put("path", p.replace(tok, "<token>"))
+                    .put("path", (privateToken == null ? p : p.replace(new String(privateToken, StandardCharsets.UTF_8), "<private>")).replace(tok, "<token>"))
                     .put("status", lastStatus.get() == null ? 0 : lastStatus.get());
             for (String k : new String[]{"user-agent", "content-type", "accept", "content-length", "transfer-encoding",
                     "mcp-protocol-version", "mcp-session-id", "origin", "authorization"}) {
@@ -299,22 +321,24 @@ public final class McpServer extends Thread {
             return;
         }
         Map<String, String> extra = new HashMap<>();
+        String call = h.get(RelayClient.CALL_HEADER.toLowerCase(Locale.ROOT)), chat = h.get("mcp-session-id");
         if (msg instanceof JSONArray) {
             JSONArray in = (JSONArray) msg, replies = new JSONArray();
             for (int i = 0; i < in.length(); i++) {
-                JSONObject r = rpc(in.optJSONObject(i), extra);
+                JSONObject r = rpc(in.optJSONObject(i), extra, call, chat);
                 if (r != null) replies.put(r);
             }
             if (replies.length() == 0) respond(out, 202, "application/json", new byte[0], extra);
             else respond(out, 200, "application/json", replies.toString().getBytes(StandardCharsets.UTF_8), extra);
             return;
         }
-        JSONObject r = rpc((JSONObject) msg, extra);
+        JSONObject r = rpc((JSONObject) msg, extra, call, chat);
         if (r == null) respond(out, 202, "application/json", new byte[0], extra);
         else respond(out, 200, "application/json", r.toString().getBytes(StandardCharsets.UTF_8), extra);
     }
 
-    private JSONObject rpc(JSONObject m, Map<String, String> extra) {
+    /** call: the relay connection's name for this request (RelayClient.CALL_HEADER), or null for a direct one. chat: the Mcp-Session-Id it came with, if any. */
+    private JSONObject rpc(JSONObject m, Map<String, String> extra, String call, String chat) {
         try {
             if (m == null || !"2.0".equals(m.optString("jsonrpc"))) return err(null, -32600, "Invalid Request");
             String method = m.optString("method", null);
@@ -341,7 +365,7 @@ public final class McpServer extends Thread {
                 }
                 case "ping": case "logging/setLevel": return ok(id, new JSONObject());
                 case "tools/list": {
-                    Runnable r = onToolsListed;
+                    Runnable r = Boolean.TRUE.equals(viaPrivate.get()) && onPrivateToolsListed != null ? onPrivateToolsListed : onToolsListed;
                     if (r != null) r.run();
                     // Thumbwire Lite lists only its own tools (Tiers): Claude isn't offered what would be refused.
                     return ok(id, new JSONObject().put("tools", tools.listing()));
@@ -350,7 +374,7 @@ public final class McpServer extends Thread {
                     String name = params.optString("name");
                     if (!tools.has(name)) return err(id, -32602, "Unknown tool: " + name);
                     JSONObject args = params.optJSONObject("arguments");
-                    return ok(id, tools.call(name, args == null ? new JSONObject() : args));
+                    return ok(id, tools.call(name, args == null ? new JSONObject() : args, call, chat));
                 }
                 case "resources/list": return ok(id, new JSONObject().put("resources", new JSONArray()));
                 case "resources/templates/list": return ok(id, new JSONObject().put("resourceTemplates", new JSONArray()));

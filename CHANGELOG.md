@@ -39,6 +39,44 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   The server itself is hardened, with automatic security updates, a firewall and a locked-down
   service. Abuse reports go to the contact on the relay's home page.
 
+## Thumbwire 2.1.0 (not released yet)
+
+- **A dropped connection never causes a second tap.** The phone now remembers what became of an action
+  whose answer got lost. The next answer says whether it was done, and Claude's next action is held once,
+  with that report, instead of being done on top of it. When several of Claude's chats use the phone, the
+  same action is held until the chat that repeats it has been told. Kept in memory for ten minutes at
+  most; answering and ending calls are never held.
+- **Back in under 5 seconds when the connection dies while Claude is using the phone.** For two minutes
+  after each request the phone asks the relay for a sign of life every second, and connects again when
+  none comes for 3 seconds. The first tries are quick (a quarter of a second, half, one, two) instead of
+  waiting up to a minute. On an idle phone nothing extra is sent, to save the battery: there a dead
+  connection is still noticed after 35 seconds. When the connection dies while a screenshot is on its way
+  out, the phone first gives the picture time to get through on a slow network, down to 200 kbit/s.
+- **Buttons under a floating window work the first time.** Thumbwire taps a part of the button that isn't
+  covered, or moves a picture-in-picture window such as Maps out of the way, checks that it moved, and
+  says so. It never moves the window of an app you blocked, and other apps' pop-up windows are still left
+  alone, with the reason. `scroll` starts beside the window. Android takes a touch just outside a
+  picture-in-picture window as resizing it, so Thumbwire keeps clear of its edge too.
+- **Claude is told when a tap did nothing.** When the screen didn't change, the answer starts with that
+  instead of "Tapped". On pages that don't show Thumbwire everything, such as a PIN pad, it says that it
+  can't tell.
+- **Verification codes with one box per digit** are filled in one go, also when the message
+  writes the code as 482-913 or G-482913. If the page goes on by itself after the last digit, nothing more
+  is typed and Enter isn't pressed. The digits stay hidden from Claude, in
+  the screen read and in screenshots.
+- **Finish what I ask**, a new switch in *Options*, off until you turn it on. With it on, Thumbwire no
+  longer tells Claude to ask again before it sends, books, orders, confirms or enters a verification code
+  that you asked for. Claude has rules of its own, which this doesn't change.
+- **An end-to-end encrypted link.** Each phone can now have a link of its own that is encrypted all the way
+  between Claude and the phone, so no one but you and Claude can see what's going on: the phone holds the only key, and the relay passes on what it
+  can't read. The relay still sees which phone is connected, when, and how much data passes. After the
+  update Thumbwire offers the new link; the old one works until Claude first uses the new one, and is then
+  refused. The new one is a new connector in Claude, so set its tools to *Always allow* again. A relay that
+  doesn't offer private links works as before.
+- **The Claude skill no longer stops at every verification code and order confirmation.** With the switch
+  off, a payment still needs your yes at the time. Passwords, CAPTCHAs, sign-in approvals and fingerprint
+  prompts are still yours.
+
 ## Thumbwire 2.0.1 (not released yet)
 
 - **A tap on a button hidden by a floating window now fails with the reason** ([issue #2](https://github.com/clearlyCoding/thumbwire/issues/2)).

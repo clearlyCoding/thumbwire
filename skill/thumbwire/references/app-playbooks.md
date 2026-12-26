@@ -68,13 +68,13 @@ remembered positions.
 
 ## Play Store (com.android.vending)
 - App page: `open_intent url="market://details?id=<pkg>"`; search: `market://search?q=...`.
-- "Install"/"Update"/"Uninstall" are outward actions: confirm first. Paid apps: never buy
-  without an explicit yes; Google may ask for the user's password/fingerprint: hand over.
+- "Install"/"Update"/"Uninstall" are outward actions: confirm first, unless *Finish what I ask*
+  is on and the user asked for it. Paid apps the same way; Google may ask for the user's password/fingerprint: hand over.
 
 ## Banking, payments, password managers
 - Many block screenshots (black image) and some refuse to run while Developer options are on.
-  Read what you can from the element list; for logins, payments and confirmations hand over to
-  the user.
+  Read what you can from the element list; a password or fingerprint is
+  the user's to enter. A payment or confirmation they asked for goes by section 3 of the skill.
 
 ## Social apps (Instagram, X, Facebook, TikTok, LinkedIn)
 - Posting, commenting, liking, following and DMs are outward actions: confirm exact content.

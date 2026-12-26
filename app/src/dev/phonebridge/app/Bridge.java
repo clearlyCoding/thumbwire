@@ -18,6 +18,7 @@ import dev.phonebridge.app.bridge.A11yRouter;
 import dev.phonebridge.app.bridge.Companion;
 import dev.phonebridge.app.bridge.Device;
 import dev.phonebridge.app.bridge.LinkLog;
+import dev.phonebridge.app.bridge.LinkChoice;
 import dev.phonebridge.app.bridge.McpServer;
 import dev.phonebridge.app.bridge.Flavor;
 import dev.phonebridge.app.bridge.Notifs;
@@ -66,6 +67,7 @@ public final class Bridge {
         this.linkLog = new LinkLog(new java.io.File(ctx.getFilesDir(), "link.log"));
         linkLog.add("Thumbwire started");
         if (!prefs.contains("token")) prefs.edit().putString("token", randomHex(24)).putString("ctoken", randomHex(24)).apply();
+        if (!prefs.contains("ptoken")) prefs.edit().putString("ptoken", randomHex(24)).apply();
         forgetWirelessDebugging();
         forgetCloudflare();
         this.companion = new Companion(companionPort(), prefs.getString("ctoken", ""));
@@ -82,6 +84,18 @@ public final class Bridge {
                         .putBoolean("link_changed", false).apply();
                 changed();
             }
+        };
+        McpServer.onPrivateToolsListed = () -> {
+            boolean first = !prefs.getBoolean("private_used", false);
+            if (first) {
+                // Claude has the private link: the older one, which the relay can read, stops working.
+                // It is a new connector in Claude, so its tools have to be set to Always allow again.
+                prefs.edit().putBoolean("private_used", true).putBoolean("private_switched", claudeConnected()).putLong("claude_seen", System.currentTimeMillis())
+                        .putBoolean("allow_all_pending", true).putBoolean("link_changed", false).apply();
+                McpServer sv = server;
+                if (sv != null) sv.refuseOldLink();
+                changed();
+            } else McpServer.onToolsListed.run();
         };
     }
 
@@ -124,7 +138,7 @@ public final class Bridge {
     }
 
     public void allowAllDone() {
-        prefs.edit().putBoolean("allow_all_pending", false).apply();
+        prefs.edit().putBoolean("allow_all_pending", false).putBoolean("private_switched", false).apply();
         changed();
     }
 
@@ -204,7 +218,12 @@ public final class Bridge {
     public int companionPort() { return prefs.getInt("cport", lite ? 8776 : 8766); }
 
     public void rotateToken() {
-        prefs.edit().putString("token", randomHex(24)).putLong("claude_seen", 0).apply();
+        SharedPreferences.Editor e = prefs.edit().putString("token", randomHex(24)).putString("ptoken", randomHex(24)).putLong("claude_seen", 0);
+        // The way out when the private link can't work any more (another relay, no certificate): only
+        // by this button, never by itself, because the relay can read the older link.
+        RelayClient r = relay;
+        if (r != null && r.connected && r.privateBase() == null) e.putBoolean("private_used", false);
+        e.apply();
         if (isRunning()) {
             stopAll();
             startAll();
@@ -215,14 +234,36 @@ public final class Bridge {
         RelayClient r = relay;
         if (r == null) return null;
         String base = r.base != null ? r.base : prefs.getString("relay_base", null);
-        return base == null ? null : base.replaceAll("/+$", "") + "/" + token() + "/mcp";
+        String priv = r.privateBase();
+        // While reconnecting, the link known from last time.
+        if (priv == null && !r.connected) priv = prefs.getString("private_base", null);
+        return LinkChoice.link(priv, prefs.getString("ptoken", ""), r.privateHost != null && r.privateError == null,
+                privateUsed(), base, token(), prefs.getLong("claude_seen", 0) > 0, System.currentTimeMillis() - upSince);
     }
+
+    /** Claude uses the private link, which the relay can't read; the older one is refused. */
+    public boolean privateUsed() { return prefs.getBoolean("private_used", false); }
+
+    /** Claude came to the private link from the older one, so its list still has the connector that no longer works. */
+    public boolean privateSwitched() { return prefs.getBoolean("private_switched", false); }
+
+    /** The private link is ready, but Claude still uses the older one. */
+    public boolean privateOffer() {
+        RelayClient r = relay;
+        return r != null && r.privateBase() != null && !privateUsed() && claudeConnected();
+    }
+
+    /** When the phone last connected to the relay. */
+    private volatile long upSince = System.currentTimeMillis();
 
     /** Claude can reach the phone right now: the relay accepted it. */
     public boolean linkUp() {
         RelayClient r = relay;
-        return r != null && r.connected;
+        return r != null && r.connected && !privateMissing(r);
     }
+
+    /** Claude has only the private link, and the phone can't answer it now. */
+    private boolean privateMissing(RelayClient r) { return privateUsed() && r.privateBase() == null; }
 
     // ------------------------------------------------------------------ how Claude reaches the phone
 
@@ -250,7 +291,7 @@ public final class Bridge {
         SharedPreferences.Editor e = prefs.edit();
         if (h == null) e.remove("relay_host");
         else e.putString("relay_host", h);
-        if (!same) e.putLong("claude_seen", 0).remove("relay_base"); // the link changes: Claude has to be given the new one
+        if (!same) e.putLong("claude_seen", 0).remove("relay_base").remove("private_base").remove("private_used"); // the link changes: Claude has to be given the new one
         e.apply();
         // Only the link restarts: Thumbwire's own server keeps answering requests in progress.
         if (isRunning()) new Thread(() -> {
@@ -277,6 +318,8 @@ public final class Bridge {
     /** Why Claude can't reach the phone right now, or null. */
     public String linkError() {
         RelayClient r = relay;
+        if (r != null && r.connected && privateMissing(r))
+            return "Your private link isn't ready" + (r.privateError == null ? " yet." : ": " + r.privateError);
         if (r != null) return r.connected ? null : r.lastError;
         return isRunning() ? linkStartError : null;
     }
@@ -300,6 +343,9 @@ public final class Bridge {
         sb.append("Link: ").append(connectorUrl()).append(" (").append(usingRelay() ? "relay " + relayHost() : "no relay in this build")
                 .append(linkUp() ? ", up" : ", down").append(")\n");
         sb.append("Link error: ").append(linkError()).append("\n");
+        RelayClient rc = relay;
+        if (rc != null) sb.append("Private link: ").append(rc.privateHost == null ? "not offered by this relay" : rc.privateBase() != null ? "ready" : "not ready")
+                .append(privateUsed() ? ", used by Claude" : ", not used by Claude yet").append(rc.privateError == null ? "" : ", " + rc.privateError).append("\n");
         McpServer sv = server;
         sb.append("\n--- Connection to the relay (newest last) ---\n").append(linkLog.text());
         sb.append("\n--- Requests to this phone (newest last) ---\n").append(sv != null ? sv.requestLogText() : "(server not running)\n");
@@ -324,6 +370,8 @@ public final class Bridge {
         String out = sb.toString();
         String tok = token();
         if (!tok.isEmpty()) out = out.replace(tok, "<secret>");
+        String ptok = prefs.getString("ptoken", "");
+        if (!ptok.isEmpty()) out = out.replace(ptok, "<secret>");
         return out;
     }
 
@@ -338,7 +386,7 @@ public final class Bridge {
         try {
             McpServer.version = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0).versionName;
         } catch (Exception ignored) {}
-        server = new McpServer(port(), token(), tools);
+        server = new McpServer(port(), token(), prefs.getString("ptoken", ""), !privateUsed(), tools);
         server.start();
         startLink();
         AtomicBoolean s = stop;
@@ -409,13 +457,18 @@ public final class Bridge {
             public byte[][] chain() throws Exception { return keys().chain(); }
         };
         try {
-            relay = new RelayClient(relayHost(), signer, port(), version, (connected, base, error) -> {
+            relay = new RelayClient(relayHost(), signer, new TlsKeys(ctx), port(), version, (connected, base, error) -> {
+                RelayClient rc = relay;
+                if (connected && !wasUp) upSince = System.currentTimeMillis();
+                wasUp = connected;
+                String pb = rc == null ? null : rc.privateBase();
+                if (pb != null && !pb.equals(prefs.getString("private_base", null))) prefs.edit().putString("private_base", pb).apply();
                 String before = prefs.getString("relay_base", null);
                 if (connected && base != null && !base.equals(before)) {
                     android.content.SharedPreferences.Editor e = prefs.edit().putString("relay_base", base);
                     // The address changed (Thumbwire 2's new phone key): the old link no longer reaches
                     // this phone, so Claude has to be given the new one, once.
-                    if (before != null) e.putLong("claude_seen", 0).putBoolean("link_changed", true);
+                    if (before != null) e.putLong("claude_seen", 0).putBoolean("link_changed", true).remove("private_base");
                     e.apply();
                 }
                 linkLog.state(connected, error);
@@ -427,7 +480,7 @@ public final class Bridge {
             linkStartError = "Couldn't use the relay: " + e.getMessage();
             return;
         }
-        relay.locked = () -> ctx.getSystemService(android.app.KeyguardManager.class).isDeviceLocked();
+        relay.calls = tools.journal; // an action whose answer is lost with the connection isn't done twice
         relay.start();
         // A new network (Wi-Fi to mobile data, and back) silently breaks the old connection: reconnect at once.
         netCallback = new android.net.ConnectivityManager.NetworkCallback() {
@@ -456,6 +509,8 @@ public final class Bridge {
             netCallback = null;
         }
     }
+
+    private volatile boolean wasUp;
 
     /** The connection's ups and downs, for "Copy logs". */
     private final LinkLog linkLog;

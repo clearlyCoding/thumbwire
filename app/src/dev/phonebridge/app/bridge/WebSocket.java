@@ -23,24 +23,34 @@ import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 
 /**
- * A small WebSocket client (RFC 6455) for the relay: text messages, ping/pong and close, over
+ * A small WebSocket client (RFC 6455) for the relay: text and binary messages, ping/pong and close, over
  * TLS (wss) or, for testing on this computer, plain TCP (ws). Plain Java, so it runs in tests too.
  */
 public final class WebSocket implements Closeable {
     private static final String GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
-    private final Socket sock;
+    /** The answer to a ping sent with ping(): the bytes it was sent with. */
+    public interface PongListener { void onPong(byte[] payload); }
+
+    /** raw is the plain connection under sock (the same one without TLS), for abort(). */
+    private final Socket sock, raw;
     private final InputStream in;
     private final OutputStream out;
     private final int maxMessage;
     private final SecureRandom rnd = new SecureRandom();
-    private final Object writeLock = new Object();
+    private final java.util.concurrent.locks.ReentrantLock writeLock = new java.util.concurrent.locks.ReentrantLock();
+    /** System.nanoTime() when the frame going out now was begun, or 0 while none is. */
+    private volatile long writingSince;
     private volatile boolean closed;
+    public volatile PongListener onPong;
+    /** System.nanoTime() when anything last arrived, part of a long message included. */
+    public volatile long heardAt = System.nanoTime();
     /** The reason the other side gave when it closed the connection, if any. */
     public volatile String closeReason = "";
 
-    private WebSocket(Socket sock, InputStream in, int maxMessage) throws IOException {
+    private WebSocket(Socket sock, Socket raw, InputStream in, int maxMessage) throws IOException {
         this.sock = sock;
+        this.raw = raw;
         this.in = in;
         this.out = sock.getOutputStream();
         this.maxMessage = maxMessage;
@@ -59,7 +69,7 @@ public final class WebSocket implements Closeable {
         if (!tls && !"ws".equals(scheme)) throw new IOException("unsupported address " + uri);
         String host = uri.getHost();
         int port = uri.getPort() > 0 ? uri.getPort() : (tls ? 443 : 80);
-        Socket s = new Socket();
+        Socket s = new Socket(), plain = s;
         try {
             s.connect(new InetSocketAddress(host, port), timeoutMs);
             s.setTcpNoDelay(true);
@@ -102,7 +112,7 @@ public final class WebSocket implements Closeable {
             String want = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-1")
                     .digest((key + GUID).getBytes(StandardCharsets.US_ASCII)));
             if (!want.equals(accept)) throw new IOException("the relay's answer wasn't a WebSocket");
-            return new WebSocket(s, in, maxMessage);
+            return new WebSocket(s, plain, in, maxMessage);
         } catch (IOException e) {
             s.close();
             throw e;
@@ -130,48 +140,21 @@ public final class WebSocket implements Closeable {
     /** How long a read may wait before it fails (the relay pings every 25 seconds). */
     public void setReadTimeout(int ms) throws IOException { sock.setSoTimeout(ms); }
 
-    private volatile long heardAt = System.nanoTime();
-    private volatile int lastPong;
-    private int pings;
-    private final java.util.concurrent.atomic.AtomicLong sent = new java.util.concurrent.atomic.AtomicLong();
-    private volatile long arrived;
-    /** Ping number to the bytes sent up to it. */
-    private final java.util.Map<Integer, Long> upTo = new java.util.concurrent.ConcurrentHashMap<>();
-
-    /** Milliseconds since anything arrived. The clock stops while the phone sleeps, so sleep isn't silence. */
-    public long silentMs() { return (System.nanoTime() - heardAt) / 1_000_000; }
-
-    /** Bytes sent that may still be on their way: a big answer on a slow network holds up the replies behind it. */
-    public long unconfirmedBytes() { return sent.get() - arrived; }
-
-    /** The number of the last ping that was answered. Everything sent before that ping has arrived. */
-    public int lastPong() { return lastPong; }
-
-    /** Sends a ping and returns its number (from 1). */
-    public synchronized int ping() throws IOException {
-        int n = ++pings;
-        upTo.put(n, sent.get());
-        send(0x9, new byte[]{(byte) (n >>> 24), (byte) (n >>> 16), (byte) (n >>> 8), (byte) n});
-        return n;
-    }
-
-    private void heard() { heardAt = System.nanoTime(); }
-
-    private void pong(int n) {
-        if (n > lastPong) lastPong = n;
-        Long bytes = upTo.get(n);
-        if (bytes != null && bytes > arrived) arrived = bytes;
-        upTo.keySet().removeIf(k -> k <= n);
-    }
-
     /** The next text message, or null once the connection is closed. Answers pings by itself. */
     public String readText() throws IOException {
+        Object m;
+        do m = readMessage(); while (m instanceof byte[]);
+        return (String) m;
+    }
+
+    /** The next message, a String (text) or a byte[] (binary), or null once the connection is closed. */
+    public Object readMessage() throws IOException {
         ByteArrayOutputStream msg = null;
         int msgOp = 0;
         while (true) {
             int b0 = in.read(), b1 = in.read();
             if (b0 < 0 || b1 < 0) throw new EOFException("the relay closed the connection");
-            heard();
+            heardAt = System.nanoTime();
             boolean fin = (b0 & 0x80) != 0;
             int op = b0 & 0x0f;
             long len = b1 & 0x7f;
@@ -186,8 +169,10 @@ public final class WebSocket implements Closeable {
             if (mask != null) for (int i = 0; i < payload.length; i++) payload[i] ^= mask[i & 3];
             if (op >= 8) {
                 if (op == 9) send(0xA, payload); // ping → pong
-                else if (op == 0xA && payload.length == 4)
-                    pong((payload[0] & 0xff) << 24 | (payload[1] & 0xff) << 16 | (payload[2] & 0xff) << 8 | payload[3] & 0xff);
+                else if (op == 0xA) {
+                    PongListener l = onPong;
+                    if (l != null) l.onPong(payload);
+                }
                 else if (op == 8) {
                     if (payload.length > 2) closeReason = new String(payload, 2, payload.length - 2, StandardCharsets.UTF_8);
                     try {
@@ -208,7 +193,8 @@ public final class WebSocket implements Closeable {
             if (msg.size() > maxMessage) throw new IOException("message too large");
             if (fin) {
                 if (msgOp == 1) return new String(msg.toByteArray(), StandardCharsets.UTF_8);
-                msg = null; // binary: not used by the relay
+                if (msgOp == 2) return msg.toByteArray();
+                msg = null;
             }
         }
     }
@@ -226,12 +212,36 @@ public final class WebSocket implements Closeable {
             int r = in.read(b, off, n - off);
             if (r < 0) throw new EOFException("the relay closed the connection");
             off += r;
-            heard();
+            heardAt = System.nanoTime();
         }
         return b;
     }
 
     public void sendText(String s) throws IOException { send(0x1, s.getBytes(StandardCharsets.UTF_8)); }
+
+    /**
+     * Asks the other side for a sign of life; it answers with the same bytes (at most 125), after
+     * everything sent before the ping. So the answer also proves that all of that arrived.
+     */
+    public void ping(byte[] payload) throws IOException { send(0x9, payload); }
+
+    /**
+     * The same, but never waits: false, with nothing sent, while another frame is going out. On a
+     * dead link that frame can hold everything behind it up for many minutes.
+     */
+    public boolean pingIfFree(byte[] payload) throws IOException {
+        if (!writeLock.tryLock()) return false;
+        try {
+            send(0x9, payload);
+            return true;
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
+    public long writingSince() { return writingSince; }
+
+    public void sendBinary(byte[] b) throws IOException { send(0x2, b); }
 
     /** One frame; a client masks everything it sends. Safe to call from several threads. */
     private void send(int op, byte[] data) throws IOException {
@@ -254,14 +264,30 @@ public final class WebSocket implements Closeable {
         byte[] masked = new byte[n];
         for (int i = 0; i < n; i++) masked[i] = (byte) (data[i] ^ mask[i & 3]);
         f.write(masked, 0, n);
-        sent.addAndGet(f.size());
-        synchronized (writeLock) {
+        writeLock.lock();
+        try {
+            writingSince = Math.max(1, System.nanoTime());
             out.write(f.toByteArray());
             out.flush();
+        } finally {
+            writingSince = 0;
+            writeLock.unlock();
         }
     }
 
     public boolean isClosed() { return closed; }
+
+    /**
+     * Drops the connection without saying goodbye: for a dead link, where a TLS goodbye could wait
+     * behind an answer that will never get out. Reads and writes in progress fail at once.
+     */
+    public void abort() {
+        closed = true;
+        try {
+            raw.close();
+        } catch (IOException ignored) {
+        }
+    }
 
     @Override
     public void close() {
