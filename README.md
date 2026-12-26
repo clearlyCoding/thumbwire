@@ -1,5 +1,17 @@
 # Thumbwire
 
+## Don't tap. Just say it.
+
+Claude uses your Android phone for you, by text or by voice. You lead. Claude helps.
+
+<img src="docs/directions-clip.gif" width="320" alt="Asked “Take me to Mom's house”, Claude opens Mom's contact, then starts directions in Maps">
+
+*Redrawn from a real run.*
+
+Free, and the app is open source. Android 11 or newer. No root, no computer, no Thumbwire account.
+
+**[Get the app](https://github.com/clearlyCoding/thumbwire/releases/latest)** · **[Watch it go](https://thumbwire.com)**
+
 Created by [@clearlyCoding](https://github.com/clearlyCoding).
 
 *An independent open-source project. Not made by, affiliated with or endorsed by Anthropic or
