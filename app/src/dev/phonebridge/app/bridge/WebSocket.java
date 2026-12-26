@@ -130,6 +130,40 @@ public final class WebSocket implements Closeable {
     /** How long a read may wait before it fails (the relay pings every 25 seconds). */
     public void setReadTimeout(int ms) throws IOException { sock.setSoTimeout(ms); }
 
+    private volatile long heardAt = System.nanoTime();
+    private volatile int lastPong;
+    private int pings;
+    private final java.util.concurrent.atomic.AtomicLong sent = new java.util.concurrent.atomic.AtomicLong();
+    private volatile long arrived;
+    /** Ping number to the bytes sent up to it. */
+    private final java.util.Map<Integer, Long> upTo = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Milliseconds since anything arrived. The clock stops while the phone sleeps, so sleep isn't silence. */
+    public long silentMs() { return (System.nanoTime() - heardAt) / 1_000_000; }
+
+    /** Bytes sent that may still be on their way: a big answer on a slow network holds up the replies behind it. */
+    public long unconfirmedBytes() { return sent.get() - arrived; }
+
+    /** The number of the last ping that was answered. Everything sent before that ping has arrived. */
+    public int lastPong() { return lastPong; }
+
+    /** Sends a ping and returns its number (from 1). */
+    public synchronized int ping() throws IOException {
+        int n = ++pings;
+        upTo.put(n, sent.get());
+        send(0x9, new byte[]{(byte) (n >>> 24), (byte) (n >>> 16), (byte) (n >>> 8), (byte) n});
+        return n;
+    }
+
+    private void heard() { heardAt = System.nanoTime(); }
+
+    private void pong(int n) {
+        if (n > lastPong) lastPong = n;
+        Long bytes = upTo.get(n);
+        if (bytes != null && bytes > arrived) arrived = bytes;
+        upTo.keySet().removeIf(k -> k <= n);
+    }
+
     /** The next text message, or null once the connection is closed. Answers pings by itself. */
     public String readText() throws IOException {
         ByteArrayOutputStream msg = null;
@@ -137,6 +171,7 @@ public final class WebSocket implements Closeable {
         while (true) {
             int b0 = in.read(), b1 = in.read();
             if (b0 < 0 || b1 < 0) throw new EOFException("the relay closed the connection");
+            heard();
             boolean fin = (b0 & 0x80) != 0;
             int op = b0 & 0x0f;
             long len = b1 & 0x7f;
@@ -151,6 +186,8 @@ public final class WebSocket implements Closeable {
             if (mask != null) for (int i = 0; i < payload.length; i++) payload[i] ^= mask[i & 3];
             if (op >= 8) {
                 if (op == 9) send(0xA, payload); // ping → pong
+                else if (op == 0xA && payload.length == 4)
+                    pong((payload[0] & 0xff) << 24 | (payload[1] & 0xff) << 16 | (payload[2] & 0xff) << 8 | payload[3] & 0xff);
                 else if (op == 8) {
                     if (payload.length > 2) closeReason = new String(payload, 2, payload.length - 2, StandardCharsets.UTF_8);
                     try {
@@ -189,6 +226,7 @@ public final class WebSocket implements Closeable {
             int r = in.read(b, off, n - off);
             if (r < 0) throw new EOFException("the relay closed the connection");
             off += r;
+            heard();
         }
         return b;
     }
@@ -216,6 +254,7 @@ public final class WebSocket implements Closeable {
         byte[] masked = new byte[n];
         for (int i = 0; i < n; i++) masked[i] = (byte) (data[i] ^ mask[i & 3]);
         f.write(masked, 0, n);
+        sent.addAndGet(f.size());
         synchronized (writeLock) {
             out.write(f.toByteArray());
             out.flush();

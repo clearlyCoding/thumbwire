@@ -44,7 +44,9 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
 - **A tap on a button hidden by a floating window now fails with the reason** ([issue #2](https://github.com/clearlyCoding/thumbwire/issues/2)).
   With a floating window (picture-in-picture, such as Maps, or a pop-up window) over the button, the
   window got the tap and Thumbwire still said it was done. `tap`, `type_text` and `scroll` now name the
-  window in the way and say how to move it. A tap by x,y that was meant for the window itself goes
+  window in the way and say how to move it. For a tap on an element under a picture-in-picture window,
+  Thumbwire first tries a part of the button that is open, or drags the window aside without closing it,
+  and refuses only if that doesn't work. A tap by x,y that was meant for the window itself goes
   through when it is sent a second time.
 - **Copy logs shows when the phone lost and regained the relay** ([issue #1](https://github.com/clearlyCoding/thumbwire/issues/1)):
   the last 80 changes, with the time, how long the connection had lasted and why it ended. They stay on
@@ -54,7 +56,12 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   now finds the box inside the frame and retries for up to about 2.5 seconds, and never when Enter may
   already have gone in. If Enter still fails after `type_text`, the message says the text is already typed.
 - **The phone reconnects sooner when its mobile data goes silent.** Thumbwire now notices a dead connection
-  to the relay after 35 seconds instead of 80, and connects again by itself.
+  to the relay after 35 seconds instead of 80, and connects again by itself. While Claude is using the
+  phone it checks every few seconds and notices within about 10. A connection that was working is tried
+  again in under a second, and later tries wait 15 seconds at most (before: up to a minute).
+- **Claude finds out what already ran.** When the connection drops before an answer gets through, the next
+  answer lists the actions that did run, so Claude doesn't do them twice. While the phone is locked, it
+  names only the tools.
 - **The relay tells Claude why a call failed** instead of a bare server error: the phone isn't connected,
   its connection dropped before it answered, it didn't answer in time, it is busy, or the link has been
   replaced. When the action may already have been done, the message says so. Requests that got no answer
@@ -69,7 +76,7 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   under *Settings and help › Options*, and only then does Android ask for the microphone. The phone
   listens by itself: nothing is recorded, and no sound leaves the phone. It uses some battery. After a
   restart, Android wants one tap on Thumbwire's notification before it listens again. Saying it again
-  can bring back your last voice chat instead of starting a new one; a fix is coming in 2.0.1. The voice model
+  can bring back your last voice chat instead of starting a new one; a fix is coming. The voice model
   (about 1.7 MB) comes from the Thumbwire relay, and only the official app gets it. **This part's code
   isn't in this repository**, so an app you build yourself doesn't have it. Everything else is here.
 - **Your link changes once.** Thumbwire 2 makes a new key in the phone's secure hardware, one the

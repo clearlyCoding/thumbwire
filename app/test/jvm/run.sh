@@ -35,3 +35,5 @@ java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.Float
 java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.LinkLogTest
 # A silent relay connection is noticed within 35 seconds, and one that is only quiet between pings is kept.
 java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.QuietLinkTest
+# Other apps' floating windows (Maps while navigating) over a button: never tapped through.
+java -cp "$OUT/log$S$ANDROID_ALL$S$OUT/classes" dev.phonebridge.app.bridge.FloatingWindowTest
