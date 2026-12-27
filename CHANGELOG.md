@@ -64,6 +64,8 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   writes the code as 482-913 or G-482913. If the page goes on by itself after the last digit, nothing more
   is typed and Enter isn't pressed. The digits stay hidden from Claude, in
   the screen read and in screenshots.
+- **A code written with a dash or a space**, like 482-913, goes into a single field as its digits only.
+  Before, a field for six digits took the dash as one of the six and lost the last digit.
 - **When an app goes on by itself as soon as a field is full**, the text no longer lands a second time in
   the next page's field, and Enter isn't pressed there.
 - **Finish what I ask**, a new switch in *Options*, off until you turn it on. With it on, Thumbwire no

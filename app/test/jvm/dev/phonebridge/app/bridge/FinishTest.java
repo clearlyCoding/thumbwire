@@ -111,6 +111,23 @@ public final class FinishTest {
         p = phone(7, 100);
         p.tools.typeInto(new JSONObject(), "G-482913", "[code]", true);
         check("seven boxes: G-482913 with its letter", entered().equals("G482913"));
+        // One field that takes six characters and goes on by itself when it is full.
+        for (String[] c : new String[][]{{"482-913", "482913"}, {"482 913", "482913"}, {"G-482913", "482913"}, {"482913", "482913"}, {"4829-1307", "48291307"}, {"K7QX2M", "K7QX2M"}}) {
+            p = phone(1, 900);
+            r = p.tools.typeInto(new JSONObject(), c[0], "[code]", true);
+            check("one field: " + c[0] + " goes in as " + c[1], entered().equals(c[1]) && p.typed.size() == 1 && !r.optBoolean("isError")
+                    && FakePhone.text(r).contains("(" + c[1].length() + " chars"));
+        }
+        for (String msg : new String[]{"482-913", "G-482913"}) {
+            p = phone(1, 900);
+            String m = p.tools.redactor.mask(msg + " is your Shop verification code", "Messages", new int[1]);
+            r = fill(p, m.substring(m.indexOf('['), m.indexOf(']') + 1), "");
+            check("one field: " + msg + " from a message, whole and hidden from Claude", entered().equals(CODE) && hidden(FakePhone.text(r))
+                    && hidden(FakePhone.text(p.tools.call("screen", new JSONObject()))));
+        }
+        p = phone(1, 900);
+        p.tools.typeInto(new JSONObject(), "4829-1307", "[number]", false);
+        check("one field: another masked number keeps its dash", entered().equals("4829-1307"));
         p = phone(6, 120);
         p.tools.typeInto(new JSONObject(), "482-913", "[number]", false);
         check("another masked number is never taken apart", !entered().equals(CODE));

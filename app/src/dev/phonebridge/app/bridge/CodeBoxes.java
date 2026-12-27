@@ -27,6 +27,16 @@ final class CodeBoxes {
         return out;
     }
 
+    /**
+     * A code as it goes into one field. A dash or space is only there to make the message easy to read:
+     * a field for six digits would take it as one of the six and lose the last digit. The letters in
+     * front of "G-482913" name the sender and aren't entered either. Letters mixed with digits stay as they are.
+     */
+    static String oneField(String value) {
+        String v = value.trim();
+        return v.matches("(?:[A-Za-z]{1,3}[-\u2010-\u2015 ])?\\d+(?:[-\u2010-\u2015 ]\\d+)*") ? v.replaceAll("\\D", "") : value;
+    }
+
     /** The text field closest to a label on the screen, or null when there is none. */
     static UiTree.Element nearestField(UiTree.Screen scr, UiTree.Element label) {
         UiTree.Element best = null;
