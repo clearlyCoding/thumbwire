@@ -39,7 +39,7 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   The server itself is hardened, with automatic security updates, a firewall and a locked-down
   service. Abuse reports go to the contact on the relay's home page.
 
-## Thumbwire 2.1.0 (not released yet)
+## 2.1.0, December 27, 2026
 
 - **A dropped connection never causes a second tap.** The phone now remembers what became of an action
   whose answer got lost. The next answer says whether it was done, and Claude's next action is held once,
@@ -81,7 +81,7 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   off, a payment still needs your yes at the time. Passwords, CAPTCHAs, sign-in approvals and fingerprint
   prompts are still yours.
 
-## Thumbwire 2.0.1 (not released yet)
+## 2.0.1 (no release of its own; everything here is in 2.1.0)
 
 - **A tap on a button hidden by a floating window now fails with the reason** ([issue #2](https://github.com/clearlyCoding/thumbwire/issues/2)).
   With a floating window (picture-in-picture, such as Maps, or a pop-up window) over the button, the
