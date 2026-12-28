@@ -153,7 +153,9 @@ public class NowLineTest {
         n.end(true);
         check("back in Claude: goes sooner", f.hideIn == NowLine.BACK_IN_CLAUDE_MS);
 
-        check("which apps are Claude's", NowLine.isClaude("Claude") && NowLine.isClaude("Claude Duet") && NowLine.isClaude("com.anthropic.aibo") && !NowLine.isClaude("Maps"));
+        check("which apps are Claude's", Assistant.CLAUDE.isApp("Claude") && Assistant.CLAUDE.isApp("Claude Duet") && Assistant.CLAUDE.isApp("com.anthropic.aibo")
+                && !Assistant.CLAUDE.isApp("Maps") && !Assistant.CLAUDE.isApp("ChatGPT"));
+        check("which app is ChatGPT's", Assistant.CHATGPT.isApp("ChatGPT") && Assistant.CHATGPT.isApp("com.openai.chatgpt") && !Assistant.CHATGPT.isApp("Claude"));
 
         if (failures > 0) {
             System.out.println(failures + " failed");

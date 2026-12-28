@@ -4,7 +4,6 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -23,8 +22,11 @@ import java.util.regex.Pattern;
  * later), and a pop-up call notification goes up, back into the shade.
  */
 final class CallCard {
-    /** The apps whose call card this is: Claude and Claude Duet. */
-    static final Set<String> CALL_APPS = new HashSet<>(Arrays.asList("com.anthropic.claude", "com.anthropic.aibo"));
+    /** The apps whose call card this is: Claude, Claude Duet and ChatGPT. */
+    static final Set<String> CALL_APPS = new HashSet<>();
+    static {
+        for (Assistant a : Assistant.values()) CALL_APPS.addAll(a.apps);
+    }
     private static final String SYSTEM_UI = "com.android.systemui";
     private static final Pattern CALL_WORDS = Pattern.compile("\\b(call|voice|listening)\\b", Pattern.CASE_INSENSITIVE);
 
@@ -62,6 +64,16 @@ final class CallCard {
     CallCard(Device dev, Predicate<String> mayTouch) {
         this.dev = dev;
         this.mayTouch = mayTouch;
+    }
+
+    /** The last card met, for its name in replies. */
+    private volatile Card last;
+
+    /** Whose card it is, by the name people know: "Claude" or "ChatGPT". */
+    String whose() {
+        Card c = stuck != null ? stuck : last;
+        Assistant a = c == null ? null : Assistant.ofPackage(c.pkg);
+        return a == null ? Assistant.now().title : a.title;
     }
 
     // ------------------------------------------------------------------ spotting it
@@ -204,6 +216,7 @@ final class CallCard {
         synchronized (dev.uiLock) {
             Card c = look();
             for (int tries = 0; c != null; tries++) {
+                last = c;
                 Card s = stuck;
                 boolean known = c.same(s) && System.currentTimeMillis() < stuckUntil;
                 if (known || tries == 2 || !mayTouch.test(c.pkg)) {
@@ -249,22 +262,22 @@ final class CallCard {
 
     /** Before every touch: never through a card that wouldn't move. */
     void notUnder(int x, int y) throws Tools.Bad {
-        if (covers(x, y)) throw new Tools.Bad("The Claude call card is over that spot and wouldn't move aside, so Thumbwire didn't touch it. "
+        if (covers(x, y)) throw new Tools.Bad("The " + whose() + " call card is over that spot and wouldn't move aside, so Thumbwire didn't touch it. "
                 + "Ask the user to swipe the card away, then try again.");
     }
 
     /** For a spot given as a position: whoever chose it was looking at the card, not at what is there now. */
     void notWhereItWas(int x, int y) throws Tools.Bad {
         notUnder(x, y);
-        if (sweptFrom(x, y)) throw new Tools.Bad("The Claude call card was over that spot. Thumbwire swiped it away and touched nothing else. "
+        if (sweptFrom(x, y)) throw new Tools.Bad("The " + whose() + " call card was over that spot. Thumbwire swiped it away and touched nothing else. "
                 + "Read the screen again and use what it shows now.");
     }
 
     /** What happened to the card during this tool call, for its reply, or null. */
     String note() {
         if (met.get() && stuck != null)
-            return "(The Claude call card is on the screen and wouldn't move aside. Thumbwire won't touch anything under it: "
+            return "(The " + whose() + " call card is on the screen and wouldn't move aside. Thumbwire won't touch anything under it: "
                     + "if it's in the way, ask the user to swipe it away.)";
-        return swept.get().isEmpty() ? null : "(Swiped the Claude call card out of the way first.)";
+        return swept.get().isEmpty() ? null : "(Swiped the " + whose() + " call card out of the way first.)";
     }
 }

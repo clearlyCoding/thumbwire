@@ -69,6 +69,14 @@ public class PrivateLinkTest {
         check("already connected: the older link stays shown until the private one is ready", ou.equals(LinkChoice.link(null, priv, true, false, ob, old, true, 0)));
         check("once the private link was used, never back to the older one", LinkChoice.link(null, priv, false, true, ob, old, true, 1 << 30) == null);
         check("a relay without private links: the older link", ou.equals(LinkChoice.link(null, priv, false, false, ob, old, false, 0)));
+
+        Assistant cl = Assistant.CLAUDE, gp = Assistant.CHATGPT;
+        check("Claude moves, nobody else there: nobody is cut off", LinkChoice.leftBehind(true, "claude", cl).isEmpty());
+        check("Claude moves, ChatGPT was on the older link", LinkChoice.leftBehind(true, "claude chatgpt", cl).equals("chatgpt"));
+        check("ChatGPT is added with the private link, Claude was on the older one", LinkChoice.leftBehind(true, "claude", gp).equals("claude"));
+        check("the same on a phone that never noted who used it", LinkChoice.leftBehind(true, "", gp).equals("claude"));
+        check("a phone new to both: nobody is cut off", LinkChoice.leftBehind(false, "", gp).isEmpty());
+        check("each user of the older link is noted once", LinkChoice.withUser(LinkChoice.withUser(LinkChoice.withUser("", cl), gp), cl).equals("claude chatgpt"));
         System.out.println(failures == 0 ? "PASS all" : failures + " FAILED");
         System.exit(failures == 0 ? 0 : 1);
     }

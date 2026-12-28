@@ -12,6 +12,7 @@ import java.io.InputStream;
 import java.security.SecureRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import dev.phonebridge.app.bridge.Assistant;
 import dev.phonebridge.app.bridge.Audit;
 import dev.phonebridge.app.a11y.InAppA11y;
 import dev.phonebridge.app.bridge.A11yRouter;
@@ -77,30 +78,73 @@ public final class Bridge {
         this.audit = new Audit(ctx.getFilesDir());
         this.tools = new Tools(ctx, dev, notifs, audit);
         InAppA11y.setNotificationHook(this::notificationsChanged);
+        Assistant.choose(Assistant.byId(prefs.getString("assistant", "")));
         McpServer.onToolsListed = () -> {
-            if (prefs.getLong("claude_seen", 0) <= 0) {
-                // Newly connected: until its tools are set to Always allow, Claude asks before every action.
-                prefs.edit().putLong("claude_seen", System.currentTimeMillis()).putBoolean("allow_all_pending", true)
-                        .putBoolean("link_changed", false).apply();
-                changed();
-            }
+            String users = prefs.getString("old_link_users", ""), now = LinkChoice.withUser(users, Assistant.asking());
+            if (!now.equals(users)) prefs.edit().putString("old_link_users", now).apply();
+            connected();
         };
         McpServer.onPrivateToolsListed = () -> {
             boolean first = !prefs.getBoolean("private_used", false);
             if (first) {
-                // Claude has the private link: the older one, which the relay can read, stops working.
+                // Claude (or ChatGPT) has the private link: the older one, which the relay can read, stops working.
                 // It is a new connector in Claude, so its tools have to be set to Always allow again.
-                prefs.edit().putBoolean("private_used", true).putBoolean("private_switched", claudeConnected()).putLong("claude_seen", System.currentTimeMillis())
+                Assistant who = Assistant.asking();
+                String left = LinkChoice.leftBehind(claudeConnected(), prefs.getString("old_link_users", ""), who);
+                boolean moved = claudeConnected() && (who == null || left.isEmpty()
+                        || (" " + prefs.getString("old_link_users", "") + " ").contains(" " + who.id + " "));
+                if (who != null) choose(who);
+                prefs.edit().putBoolean("private_used", true).putBoolean("private_switched", moved).putString("left_behind", left)
+                        .remove("old_link_users").putLong("claude_seen", System.currentTimeMillis())
                         .putBoolean("allow_all_pending", true).putBoolean("link_changed", false).apply();
                 McpServer sv = server;
                 if (sv != null) sv.refuseOldLink();
                 changed();
-            } else McpServer.onToolsListed.run();
+            } else {
+                Assistant who = Assistant.asking();
+                if (who != null && who == leftBehind()) {
+                    prefs.edit().remove("left_behind").apply();
+                    changed();
+                }
+                connected();
+            }
         };
     }
 
+    /** An assistant listed the tools: the first time through this link, setup goes on. */
+    private void connected() {
+        if (prefs.getLong("claude_seen", 0) > 0) return;
+        // The one that connects is the one they use, whatever was picked on the screen.
+        if (Assistant.asking() != null) choose(Assistant.asking());
+        // Newly connected: until its tools are set to Always allow, Claude asks before every action.
+        prefs.edit().putLong("claude_seen", System.currentTimeMillis()).putBoolean("allow_all_pending", true)
+                .putBoolean("link_changed", false).apply();
+        changed();
+    }
+
+    /** The assistant whose older link stopped when the other one moved to the private link, or null. */
+    public Assistant leftBehind() {
+        String id = prefs.getString("left_behind", "");
+        return id.isEmpty() ? null : Assistant.byId(id);
+    }
+
+    /** They don't want it connected any more. */
+    public void leftBehindDone() {
+        prefs.edit().remove("left_behind").apply();
+        changed();
+    }
+
+    /** The assistant the user picked, Claude unless they chose ChatGPT: whose name and steps the app shows. */
+    public Assistant assistant() { return Assistant.chosen(); }
+
+    public void choose(Assistant a) {
+        prefs.edit().putString("assistant", a.id).apply();
+        Assistant.choose(a);
+        changed();
+    }
+
     /**
-     * Claude has connected through the current link (it listed Thumbwire's tools). A new link
+     * Claude (or ChatGPT) has connected through the current link (it listed Thumbwire's tools). A new link
      * means connecting again. A phone updated from a version without this check counts as
      * connected if Claude has used it before.
      */
@@ -218,7 +262,8 @@ public final class Bridge {
     public int companionPort() { return prefs.getInt("cport", lite ? 8776 : 8766); }
 
     public void rotateToken() {
-        SharedPreferences.Editor e = prefs.edit().putString("token", randomHex(24)).putString("ptoken", randomHex(24)).putLong("claude_seen", 0);
+        SharedPreferences.Editor e = prefs.edit().putString("token", randomHex(24)).putString("ptoken", randomHex(24)).putLong("claude_seen", 0)
+                .remove("old_link_users").remove("left_behind");
         // The way out when the private link can't work any more (another relay, no certificate): only
         // by this button, never by itself, because the relay can read the older link.
         RelayClient r = relay;
@@ -291,7 +336,7 @@ public final class Bridge {
         SharedPreferences.Editor e = prefs.edit();
         if (h == null) e.remove("relay_host");
         else e.putString("relay_host", h);
-        if (!same) e.putLong("claude_seen", 0).remove("relay_base").remove("private_base").remove("private_used"); // the link changes: Claude has to be given the new one
+        if (!same) e.putLong("claude_seen", 0).remove("relay_base").remove("private_base").remove("private_used").remove("old_link_users").remove("left_behind"); // the link changes: Claude has to be given the new one
         e.apply();
         // Only the link restarts: Thumbwire's own server keeps answering requests in progress.
         if (isRunning()) new Thread(() -> {
@@ -345,7 +390,7 @@ public final class Bridge {
         sb.append("Link error: ").append(linkError()).append("\n");
         RelayClient rc = relay;
         if (rc != null) sb.append("Private link: ").append(rc.privateHost == null ? "not offered by this relay" : rc.privateBase() != null ? "ready" : "not ready")
-                .append(privateUsed() ? ", used by Claude" : ", not used by Claude yet").append(rc.privateError == null ? "" : ", " + rc.privateError).append("\n");
+                .append(privateUsed() ? ", in use" : ", not in use yet").append(rc.privateError == null ? "" : ", " + rc.privateError).append("\n");
         McpServer sv = server;
         sb.append("\n--- Connection to the relay (newest last) ---\n").append(linkLog.text());
         sb.append("\n--- Requests to this phone (newest last) ---\n").append(sv != null ? sv.requestLogText() : "(server not running)\n");
@@ -409,7 +454,7 @@ public final class Bridge {
     private void startLink() {
         linkStartError = null;
         if (usingRelay()) startRelay();
-        else linkStartError = "This copy of Thumbwire was built without a relay (app/assets/relay.json), so Claude can't reach it.";
+        else linkStartError = "This copy of Thumbwire was built without a relay (app/assets/relay.json), so " + assistant().title + " can't reach it.";
     }
 
     private void stopLink() {

@@ -14,13 +14,14 @@ Free, and the app is open source. Android 11 or newer. No root, no computer, no 
 
 Created by [@clearlyCoding](https://github.com/clearlyCoding).
 
-*An independent open-source project. Not made by, affiliated with or endorsed by Anthropic or
-Google. Claude is a trademark of Anthropic, PBC. Android is a trademark of Google LLC.*
+*An independent open-source project. Not made by, affiliated with or endorsed by Anthropic,
+OpenAI or Google. Claude is a trademark of Anthropic, PBC. ChatGPT is a trademark of OpenAI. Android is a
+trademark of Google LLC.*
 
 Thumbwire lets Claude operate your Android phone, by text or by voice in the Claude app. Claude
 can read the screen, tap and type, open apps, read and answer notifications, change settings,
 control media, look up contacts, messages and the calendar, and carry out multi-step tasks
-across apps.
+across apps. It works with ChatGPT too: see [With ChatGPT](#with-chatgpt).
 
 It is one Android app, with no computer, cable or root, and no Developer options: you turn on two
 switches in Settings. It uses Android's accessibility service and notification access, runs an
@@ -69,7 +70,8 @@ It checks the screen first, so nothing is sent twice.
 ## Requirements
 
 - Android 11 or newer.
-- A Claude plan that supports custom connectors.
+- A Claude plan that supports custom connectors, or a ChatGPT plan that allows custom MCP servers
+  (see [With ChatGPT](#with-chatgpt)).
 - An internet connection. Thumbwire reaches Claude through the Thumbwire relay, with no account,
   domain or setup.
 
@@ -131,6 +133,33 @@ As soon as Claude connects, Thumbwire asks you to set *Always allow* (step 3 abo
 until you tap *I've set Always allow*; then its screen changes to *Thumbwire is on*. Later, the
 link is under *Settings and help › Your link for Claude*.
 
+### With ChatGPT
+
+The same link works for Claude and ChatGPT, even at the same time. Pick *ChatGPT* on Thumbwire's
+first screen, on its connect step, or later under *Settings and help*, and its steps change to these:
+
+1. Tap *Copy my link*, then *Open ChatGPT's website*. It has to be the website: ChatGPT's app
+   can't add a custom server. If *Plugins* doesn't show, turn on *Desktop site* in the browser's
+   menu or use a computer.
+2. Open *Plugins*, tap the plus, then *Add custom MCP server*. Type `Thumbwire` as the name, paste
+   the link and choose *No authentication*.
+3. ChatGPT warns about servers it hasn't checked. Read it, tick the box if you agree, create it and
+   install it.
+4. In a new chat, type `@` and pick *Thumbwire*.
+
+What's different from Claude:
+
+- **Plans.** OpenAI documents custom servers for Business, Enterprise and Edu. Other plans may not
+  offer them.
+- **Approvals.** ChatGPT asks before anything that changes something, and you approve by tapping,
+  also in voice. Reading the screen or your notifications is marked as only looking, so it
+  shouldn't ask. After an approval brings the ChatGPT app to the front, Thumbwire goes back to the
+  app it was working in.
+- **Four more tool names.** For ChatGPT, `read_notifications`, `read_files`, `read_clipboard` and
+  `now_playing` are split off `notifications`, `files`, `clipboard` and `media`. They can only look:
+  Thumbwire refuses anything else under those names. Claude's list stays as it was, so Claude
+  doesn't ask for its approvals again.
+
 ### 5. Add the skill (optional)
 
 The skill helps Claude turn loose spoken requests into careful phone actions. Download
@@ -145,8 +174,8 @@ plugin* (on the older layout, *Customize › Skills › + › Upload a skill*). 
 - **Away from Wi-Fi**, it keeps working on mobile data.
 - **To stop everything**, tap *Pause Thumbwire* in the app, or switch Thumbwire off in
   *Accessibility*.
-- **"Hey Thumbwire"** opens Claude's voice mode when you say it. Turn it on under *Settings and help ›
-  Options* (the switch shows once the phone has downloaded the voice model, about 1.7 MB). The phone
+- **"Hey Thumbwire"** goes straight into Claude's voice, or ChatGPT's if you use that, when you say it.
+  Turn it on under *Settings and help › Options* (the switch shows once the phone has downloaded the voice model, about 1.7 MB). The phone
   listens by itself: nothing is recorded, and no sound leaves the phone. It uses some battery, and after
   a restart it needs one tap on Thumbwire's notification. It's in the official app only: its code isn't
   in this repository.

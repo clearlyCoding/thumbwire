@@ -119,7 +119,7 @@ public final class Tools {
         for (int i = 0; i < specs.length(); i++) byName.put(specs.getJSONObject(i).getString("name"), specs.getJSONObject(i));
     }
 
-    public boolean has(String name) { return byName.containsKey(name); }
+    public boolean has(String name) { return byName.containsKey(LookOnly.tool(name)); }
 
     /** The full app, where every tool is offered and runs. Thumbwire Lite has the Lite tools only. */
     public boolean full() { return !flavor.lite; }
@@ -127,12 +127,17 @@ public final class Tools {
     /** tools/list: everything (each tool also taking NowLine.ARG); in Thumbwire Lite the Lite tools only, described for Lite. */
     public JSONArray listing() throws JSONException {
         JSONArray l = Tiers.listing(specs, full());
+        Assistant who = Assistant.now();
+        if (who == Assistant.CHATGPT) l = LookOnly.split(l); // it asks before every tool that isn't marked as only looking
+        if (who != Assistant.CLAUDE)
+            for (int i = 0; i < l.length(); i++) l.getJSONObject(i).put("description", Assistant.say(l.getJSONObject(i).getString("description")));
         return full() ? NowLine.offer(l, doingSpec) : l;
     }
 
     /** The server instructions for this build, with the ask-first rule the user chose ({@link #FINISH}). */
     public String instructions() {
-        return full() ? instructions.replace("@ASKING@", finishes() ? askingFinish : asking) : instructionsLite;
+        return Assistant.say(full() ? instructions.replace("@ASKING@", finishes() ? askingFinish : asking) : instructionsLite)
+                + (Assistant.now() != Assistant.CHATGPT ? "" : full() ? CHATGPT_NOTE : CHATGPT_NOTE_LITE);
     }
 
     /**
@@ -143,6 +148,15 @@ public final class Tools {
     public static final String FINISH = "finish_what_i_ask";
 
     public boolean finishes() { return full() && policy.option(FINISH, false); }
+
+    /** ChatGPT asks for approval on the screen, also in voice, where saying yes doesn't count. */
+    static final String CHATGPT_NOTE = "\nApprovals: ChatGPT may ask the user to approve a step before it runs. They approve by tapping on the "
+            + "screen, also in voice, where saying yes isn't enough. Tell them so before the first such step, and get things done in few "
+            + "steps: look with the tools that only look (screen, read_notifications, phone_data), and prefer one direct step (open_intent, "
+            + "a notification reply, media) over many taps.";
+    static final String CHATGPT_NOTE_LITE = "\nApprovals: ChatGPT may ask the user to approve a step before it runs. They approve by hand on "
+            + "the phone, also in voice, where saying yes isn't enough. Tell them so before the first such step. Looking (read_notifications, "
+            + "now_playing, phone_data) needs no approval.";
 
     // ------------------------------------------------------------------ results
 
@@ -184,7 +198,7 @@ public final class Tools {
 
     // ------------------------------------------------------------------ dispatch
 
-    /** The app returnFromClaude brought back during the current call, so the reply can say so. */
+    /** The app returnToWork brought back during the current call, so the reply can say so. */
     private final ThreadLocal<String> broughtBack = new ThreadLocal<>();
     /** The tool being run right now (null between calls): tells questions meant for the person that a tap came from Claude. */
     public static volatile String inCall;
@@ -209,6 +223,13 @@ public final class Tools {
         String[] status = {"ok"};
         String doing = NowLine.take(args);
         broughtBack.remove();
+        try {
+            String no = LookOnly.check(name, args);
+            if (no != null) return fail(no);
+        } catch (JSONException e) {
+            return safeFail(name + " failed: " + e.getMessage());
+        }
+        name = LookOnly.tool(name);
         callCard.begin();
         floating.begin();
         dev.takeTouchNote();
@@ -228,7 +249,7 @@ public final class Tools {
         String back = broughtBack.get();
         broughtBack.remove();
         if (back != null && !name.equals("screen"))
-            prepend(r, "(Brought " + dev.label(back) + " back to the front first: the Claude app had come up, likely for an approval.)");
+            prepend(r, "(Brought " + dev.label(back) + " back to the front first: the " + Assistant.now().title + " app had come up, likely for an approval.)");
         int masked = name.equals("reveal_masked") ? 0 : redact(r, source(name));
         if (audit != null) audit.log(name, args, status[0] + (masked > 0 ? " · " + masked + " masked" : ""), System.currentTimeMillis() - started);
         return r;
@@ -301,7 +322,7 @@ public final class Tools {
             try {
                 r = dispatch(name, args);
             } finally {
-                now.end(name.equals("open_app") && NowLine.isClaude(args.optString("app")));
+                now.end(name.equals("open_app") && Assistant.now().isApp(args.optString("app")));
             }
             if (r.optBoolean("isError")) status = "error";
             return r;
@@ -417,7 +438,7 @@ public final class Tools {
     public String fmt(UiTree.Screen scr, int max, String query) {
         AppPolicy.Level l = policy.level(scr.focusPkg);
         if (l == AppPolicy.Level.BLOCKED)
-            return scr.header() + "\n(" + dev.label(scr.focusPkg) + " is blocked in Thumbwire's privacy settings, so Claude can't see it. "
+            return scr.header() + "\n(" + dev.label(scr.focusPkg) + " is blocked in Thumbwire's privacy settings, so " + Assistant.now().title + " can't see it. "
                     + "The user can change that in Thumbwire › Privacy.)";
         if (l == AppPolicy.Level.LABELS)
             return labelsOnly(scr).format(max, query) + "\n(" + dev.label(scr.focusPkg) + " shows labels only (privacy settings): buttons "
@@ -491,7 +512,7 @@ public final class Tools {
     }
 
     Bad blocked(String pkg) {
-        return new Bad(dev.label(pkg) + " is blocked in Thumbwire's privacy settings, so Claude can't use it. The user can change that in "
+        return new Bad(dev.label(pkg) + " is blocked in Thumbwire's privacy settings, so " + Assistant.now().title + " can't use it. The user can change that in "
                 + "Thumbwire › Privacy.");
     }
 
@@ -651,8 +672,8 @@ public final class Tools {
             if (!(Boolean) st.get("awake"))
                 return ok("The screen is off (" + st.get("wakefulness") + "). Press the 'wake' key first (press_key key=wake).");
         }
-        String back = returnFromClaude();
-        if (back != null) parts.add("(Brought " + dev.label(back) + " back to the front: the Claude app had come up, likely for an approval.)");
+        String back = returnToWork();
+        if (back != null) parts.add("(Brought " + dev.label(back) + " back to the front: the " + Assistant.now().title + " app had come up, likely for an approval.)");
         if (!mode.equals("screenshot")) {
             try {
                 scr = dev.dumpUi(incSys);
@@ -734,22 +755,22 @@ public final class Tools {
                 + "codes on it may show.";
     }
 
-    static final Set<String> CLAUDE_APPS = new HashSet<>(java.util.Arrays.asList("com.anthropic.claude"));
     static final long WORK_APP_WINDOW_MS = 3 * 60_000;
 
     /**
-     * Approving a tool call in the Claude app brings Claude to the front, which made the approved
-     * action fail or land in the wrong app. When the Claude app is in front and Claude was just
-     * working in another app (it read that app's screen in the last 3 minutes), bring that app
-     * back first. Returns the app brought back, or null if nothing changed.
+     * Approving a tool call in the Claude or ChatGPT app brings that app to the front, which made
+     * the approved action fail or land in the wrong app. When the app of the assistant that is
+     * asking is in front and it was just working in another app (it read that app's screen in the
+     * last 3 minutes), bring that app back first. Returns the app brought back, or null if nothing
+     * changed.
      */
-    String returnFromClaude() {
+    String returnToWork() {
         UiTree.Screen l = dev.last;
-        if (l == null || l.focusPkg.isEmpty() || CLAUDE_APPS.contains(l.focusPkg)) return null;
+        if (l == null || !Assistant.now().steppedInFrontOf(l.focusPkg, null)) return null;
         if (System.currentTimeMillis() - l.takenAt > WORK_APP_WINDOW_MS) return null;
         try {
             String fg = dev.foreground().get("package");
-            if (fg == null || !CLAUDE_APPS.contains(fg)) return null;
+            if (fg == null || !Assistant.now().steppedInFrontOf(l.focusPkg, fg)) return null;
             Map<String, Object> r = dev.launch(l.focusPkg);
             if (!Boolean.TRUE.equals(r.get("opened"))) return null;
             Device.sleep(600); // let it finish drawing before the action lands on it
@@ -767,8 +788,8 @@ public final class Tools {
         if (System.currentTimeMillis() - scr.takenAt > 1500) {
             String fg = dev.foreground().get("package");
             if (fg != null && !scr.focusPkg.isEmpty() && !fg.equals(scr.focusPkg)) {
-                // The Claude app came to the front (an approval prompt): go back and find the element again.
-                if (CLAUDE_APPS.contains(fg) && returnFromClaude() != null) {
+                // The Claude or ChatGPT app came to the front (an approval prompt): go back and find the element again.
+                if (returnToWork() != null) {
                     UiTree.Element again = refind(e);
                     if (again != null) return again;
                     throw new Bad("Went back to " + dev.label(scr.focusPkg) + ", but element [" + id + "] isn't there any more. "
@@ -872,7 +893,7 @@ public final class Tools {
     JSONObject tap(JSONObject a) throws Exception {
         boolean obs = bool(a, "observe", true);
         dev.ensureReady(false);
-        if (a.isNull("element")) returnFromClaude();
+        if (a.isNull("element")) returnToWork();
         callCard.clear();
         int px, py;
         String what;
@@ -955,8 +976,8 @@ public final class Tools {
                 : e.kind.equals("phone") ? "a phone number" : "a value";
         String reason = a.getString("reason").trim();
         if (reason.length() > 200) reason = reason.substring(0, 200) + "…";
-        boolean ok = Reveal.ask(ctx, "Claude wants to see " + what,
-                "From " + (e.source.isEmpty() ? "your phone" : e.source) + ". Claude says: \"" + reason + "\". Allow once?", 60000);
+        boolean ok = Reveal.ask(ctx, Assistant.now().title + " wants to see " + what,
+                "From " + (e.source.isEmpty() ? "your phone" : e.source) + ". " + Assistant.now().title + " says: \"" + reason + "\". Allow once?", 60000);
         if (!ok) return fail("The user didn't allow it (denied, or no answer within 60 seconds). Don't ask again unless the user says so.");
         return ok("The user allowed it once. " + e.id + " = " + e.value + "\nTreat it as private: don't repeat it beyond what the user asked.");
     }
@@ -1011,7 +1032,7 @@ public final class Tools {
     JSONObject typeInto(JSONObject a, String text, String maskedAs, boolean code) throws Exception {
         boolean obs = bool(a, "observe", true);
         dev.ensureReady(false);
-        if (a.isNull("element")) returnFromClaude();
+        if (a.isNull("element")) returnToWork();
         String front = frontApp();
         if (policy.level(front) == AppPolicy.Level.BLOCKED) throw blocked(front);
         callCard.clear();
@@ -1084,7 +1105,7 @@ public final class Tools {
         boolean obs = bool(a, "observe", true);
         String dir = a.getString("direction");
         dev.ensureReady(false);
-        if (a.isNull("element")) returnFromClaude();
+        if (a.isNull("element")) returnToWork();
         callCard.clear();
         int[] region = null;
         boolean onFloating = false;
@@ -1161,7 +1182,7 @@ public final class Tools {
     JSONObject swipe(JSONObject a) throws Exception {
         boolean obs = bool(a, "observe", true);
         dev.ensureReady(false);
-        returnFromClaude();
+        returnToWork();
         callCard.clear();
         String coords = a.optString("coords", "device");
         String msg;
@@ -1206,7 +1227,7 @@ public final class Tools {
         String key = a.getString("key");
         String k = key.trim().toLowerCase(Locale.ROOT);
         if (!NO_WAKE.contains(k)) dev.ensureReady(k.equals("notifications") || k.equals("quick_settings") || k.equals("collapse") || k.equals("power_menu"));
-        if (IN_APP_KEYS.contains(k)) returnFromClaude();
+        if (IN_APP_KEYS.contains(k)) returnToWork();
         int times = a.optInt("times", 1);
         String out = dev.key(key, times, bool(a, "long_press", false)).trim();
         String msg = "Pressed " + key + (times > 1 ? " x" + times : "") + "." + (out.isEmpty() ? "" : " " + out);
@@ -1812,7 +1833,7 @@ public final class Tools {
             if (t == null) return fail("Give text.");
             // Any app may write the clipboard, even from the background.
             android.content.ClipboardManager cm = (android.content.ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
-            cm.setPrimaryClip(android.content.ClipData.newPlainText("Claude", t));
+            cm.setPrimaryClip(android.content.ClipData.newPlainText(Assistant.now().title, t));
             return ok("Clipboard set. Paste it with a long press on a field, or press_key paste.");
         }
         // Reading: Android 10+ allows it only to the app in front, so show an invisible activity for a moment.

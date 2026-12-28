@@ -87,12 +87,6 @@ public final class NowLine {
         strip.show(plain(tool, args, locked, inFront, app));
     }
 
-    /** Whether open_app is going back to a Claude app, by name or package. */
-    static boolean isClaude(String app) {
-        String a = app.toLowerCase(java.util.Locale.ROOT);
-        return a.contains("claude") || a.startsWith("com.anthropic.");
-    }
-
     /** That call is over. */
     public synchronized void end(boolean backInClaude) {
         if (running > 0) running--;

@@ -399,7 +399,7 @@ public final class Device {
                 {"spotify", "com.spotify.music"}, {"whatsapp", "com.whatsapp", "com.whatsapp.w4b"},
                 {"instagram", "com.instagram.android"}, {"facebook", "com.facebook.katana"}, {"messenger", "com.facebook.orca"},
                 {"telegram", "org.telegram.messenger"}, {"signal", "org.thoughtcrime.securesms"},
-                {"x", "com.twitter.android"}, {"twitter", "com.twitter.android"}, {"claude", "com.anthropic.claude"},
+                {"x", "com.twitter.android"}, {"twitter", "com.twitter.android"}, {"claude", "com.anthropic.claude"}, {"chatgpt", "com.openai.chatgpt"},
                 {"notes", "com.google.android.keep", "com.samsung.android.app.notes"}, {"keep", "com.google.android.keep"},
                 {"files", "com.google.android.apps.nbu.files", "com.google.android.documentsui", "com.sec.android.app.myfiles"},
                 {"calculator", "com.google.android.calculator", "com.sec.android.app.popupcalculator"}};
@@ -668,7 +668,7 @@ public final class Device {
 
     private boolean underCallCard(int x, int y) {
         if (callCard == null || !callCard.covers(x, y)) return false;
-        routeNote = "the Claude call card is in the way and wouldn't move aside";
+        routeNote = "the " + callCard.whose() + " call card is in the way and wouldn't move aside";
         return true;
     }
 

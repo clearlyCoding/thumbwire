@@ -15,7 +15,7 @@ import (
 const (
 	msgOffline = "The phone isn't connected to Thumbwire's relay right now, so nothing was done on it. It usually comes back by " +
 		"itself within a minute or two (a phone call, a weak signal or a change of network can cut it off): wait a moment and try again. " +
-		"If it stays like this, ask the user to open Thumbwire on the phone and check that it says Ready for Claude."
+		"If it stays like this, ask the user to open Thumbwire on the phone and check that it says it is ready."
 	msgUnreachable = "The connection to the phone broke as this was being sent, so it probably wasn't done. Wait a moment, " +
 		"look at the screen first, then try again."
 	msgDropped = "The phone's connection dropped before it answered. The action may or may not have been done: " +
@@ -25,7 +25,7 @@ const (
 	msgBusy     = "Too many requests at once for this phone, so this one wasn't done. Wait a few seconds and try again."
 	msgTooLarge = "This request is too large for the relay, so it wasn't done."
 	msgOldLink  = "The phone is connected, but this connector's link is no longer the phone's link, so nothing was done. Ask the user to " +
-		"open Thumbwire, copy the link it shows, and put it in Claude's connector settings."
+		"open Thumbwire, copy the link it shows, and put it in place of the old one where Thumbwire was added (Claude's connectors, or ChatGPT's plugins)."
 	msgBadAnswer = "The phone answered with something the relay doesn't pass on. The action may have been done: look at the screen before doing it again."
 )
 

@@ -30,6 +30,7 @@ import android.widget.Toast;
 import java.util.List;
 
 import dev.phonebridge.app.bridge.AppPolicy;
+import dev.phonebridge.app.bridge.Assistant;
 import dev.phonebridge.app.bridge.Tools;
 import dev.phonebridge.app.bridge.UiTree;
 
@@ -179,10 +180,14 @@ public class MainActivity extends Activity {
     /** The Settings and help screen is open. */
     private boolean showMore;
 
+    /** The name of the assistant the user picked, as the screens call it. */
+    private String ai = "Claude";
+
     void render() {
         if (root == null) return;
         if (typing()) return; // rebuilding now would close the keyboard; the next tick catches up
         shownState = uiState();
+        ai = b.assistant().title;
         root.removeAllViews();
         recentBox = null;
         big = !showMore;
@@ -345,16 +350,20 @@ public class MainActivity extends Activity {
         boolean a11y = b.lite || Grants.accessibility(this); // Lite has no accessibility switch to turn on
         if (!b.prefs.getBoolean("welcomed", false)) {
             root.addView(brand());
-            headline("You lead.", "Claude helps.");
+            headline("You lead.", ai + " helps.");
             TextView bold = text("Don't tap. Just say it.", 22, Brut.WHITE, true);
             bold.setPadding(0, dp(22), 0, 0);
             root.addView(bold);
-            TextView dim = text(b.lite ? "You ask, Claude handles your notifications, music, contacts and apps."
-                    : "You ask, Claude does the tapping.", 18, Brut.DIM, false);
+            TextView dim = text(b.lite ? "You ask, " + ai + " handles your notifications, music, contacts and apps."
+                    : "You ask, " + ai + " does the tapping.", 18, Brut.DIM, false);
             dim.setPadding(0, dp(6), 0, 0);
             root.addView(dim);
+            TextView which = text("Which one do you use?", 16, Brut.WHITE, true);
+            which.setPadding(0, dp(22), 0, 0);
+            root.addView(which);
+            root.addView(assistantPicker());
             root.addView(tagRow("You stay in charge", "Free, MIT", "Android 11+"));
-            TextView go = button("Let Claude help", true, v -> {
+            TextView go = button("Let " + ai + " help", true, v -> {
                 b.prefs.edit().putBoolean("welcomed", true).apply();
                 if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
                     requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
@@ -380,7 +389,7 @@ public class MainActivity extends Activity {
             root.addView(numbered(3, android.os.Build.VERSION.SDK_INT >= 33
                     ? "Come back to this app, also if the switch is grey or your phone says \"App was denied access\": "
                     + "the fix is here." : "Come back to this app.", null));
-            root.addView(small("Your phone warns that Thumbwire can see and control the screen. That's what lets Claude help you."));
+            root.addView(small("Your phone warns that Thumbwire can see and control the screen. That's what lets " + ai + " help you."));
             root.addView(button("Open settings", true, v -> openAccessibility()));
             if (android.os.Build.VERSION.SDK_INT >= 33 && b.prefs.getInt("a11y_tries", 0) > 0)
                 root.addView(restrictedAccessibilityHelp());
@@ -408,7 +417,7 @@ public class MainActivity extends Activity {
         // Lite has no step 1 (it has no accessibility switch), so it shows steps 2 to 4 as three steps.
         headline(b.lite ? "Three steps." : "Four steps.", "All on the phone.");
         boolean notif = Grants.notifications(this), batt = Grants.battery(this);
-        String[] names = {"Turn on Thumbwire", "Allow notifications", "Keep Thumbwire running", "Connect Claude"};
+        String[] names = {"Turn on Thumbwire", "Allow notifications", "Keep Thumbwire running", "Connect " + ai};
         boolean[] done = {Grants.accessibility(this), notif, batt, false};
         boolean[] skipped = {false, !notif && b.prefs.getBoolean("skip_notif", false), !batt && b.prefs.getBoolean("skip_battery", false), false};
         LinearLayout list = new LinearLayout(this);
@@ -423,12 +432,12 @@ public class MainActivity extends Activity {
         if (current == 2) {
             if (b.lite) {
                 // Google Play: say plainly what is shared, with whom and when, before asking for access.
-                root.addView(body("Thumbwire Lite reads your notifications so Claude can read and answer them for you. "
-                        + "A notification is sent to Claude, through Thumbwire's relay, only when you ask Claude about it. "
+                root.addView(body("Thumbwire Lite reads your notifications so " + ai + " can read and answer them for you. "
+                        + "A notification is sent to " + ai + ", through Thumbwire's relay, only when you ask " + ai + " about it. "
                         + "One-time codes and card numbers are hidden first."));
                 root.addView(body("Tap the button, turn Thumbwire Lite on, tap Allow, then come back here."));
             } else {
-                root.addView(body("So Claude can read and answer your messages when you ask. Tap the button, turn Thumbwire on, "
+                root.addView(body("So " + ai + " can read and answer your messages when you ask. Tap the button, turn Thumbwire on, "
                         + "tap Allow, then come back here."));
             }
             root.addView(button(b.lite ? "Agree and allow notifications" : "Allow notifications", true, v -> openNotifications()));
@@ -440,9 +449,9 @@ public class MainActivity extends Activity {
                 render();
             }));
         } else if (current == 3) {
-            root.addView(body(b.lite ? "So Claude can reach your phone even when you're not using it. Tap the button, then tap "
+            root.addView(body(b.lite ? "So " + ai + " can reach your phone even when you're not using it. Tap the button, then tap "
                     + "\"App battery usage\" (or \"Battery\"), turn on \"Allow background usage\" and choose \"Unrestricted\"."
-                    : "So Claude can reach your phone even when you're not using it. Tap the button, then tap Allow."));
+                    : "So " + ai + " can reach your phone even when you're not using it. Tap the button, then tap Allow."));
             root.addView(button("Keep it running", true, v -> keepRunning()));
             if (Grants.samsung()) root.addView(small("On Samsung phones, also: Settings › Battery › Background usage limits › "
                     + "Never sleeping apps › add Thumbwire."));
@@ -486,10 +495,11 @@ public class MainActivity extends Activity {
         renderSteps(4);
     }
 
-    /** Step 4: the link, Claude's connector settings, and waiting for Claude to connect. */
+    /** Step 4: the link, the assistant's own settings, and waiting for it to connect. */
     void connectSteps() {
         String url = b.connectorUrl();
-        boolean up = b.linkUp();
+        boolean up = b.linkUp(), gpt = b.assistant() == Assistant.CHATGPT;
+        root.addView(assistantPicker());
         if (b.usingRelay()) {
             if (url == null || !up) {
                 root.addView(body("Getting your link ready…"));
@@ -497,38 +507,89 @@ public class MainActivity extends Activity {
                 if (err != null) root.addView(small("Still trying: " + err + "\nCheck that your phone is online. Thumbwire keeps trying."));
             } else {
                 if (b.linkChanged()) root.addView(linkChangedCard(url));
-                TextView intro = body(b.linkChanged() ? "Then give Claude the new link:" : "Now tell Claude about your phone:");
+                TextView intro = body(b.linkChanged() ? "Then give " + ai + " the new link:" : "Now tell " + ai + " about your phone:");
                 intro.setPadding(0, dp(18), 0, dp(2));
                 root.addView(intro);
-                root.addView(numbered(1, "Tap \"Copy my link\" below.", null));
-                root.addView(numbered(2, "Tap \"Open Claude\" below. It opens Claude's connectors page. Sign in if asked.", null));
-                root.addView(numbered(3, "Tap \"Add\", then \"Custom\", then \"Web\". (Older versions: \"Add custom "
-                        + "connector\".)", null));
-                root.addView(numbered(4, "Type Thumbwire as the name. Paste your link as the URL. Tap \"Continue\".", null));
-                root.addView(numbered(5, "Under \"Authentication\", choose \"No sign in\". Tap \"Continue\" or \"Add\" until "
-                        + "Thumbwire is added.", null));
+                String[] steps = gpt ? CHATGPT_STEPS : CLAUDE_STEPS;
+                for (int i = 0; i < steps.length; i++) root.addView(numbered(i + 1, steps[i], null));
                 root.addView(button("Copy my link", true, v -> copyLink(url)));
-                root.addView(button("Open Claude", false, v -> openClaudeConnectors()));
-                LinearLayout w = card(null, 0, "Waiting for Claude…", "This screen moves on by itself as soon as Claude connects.");
+                root.addView(button(gpt ? "Open ChatGPT's website" : "Open Claude", false, v -> openConnectors()));
+                if (gpt) root.addView(small("ChatGPT's app can't add a phone, only its website can. "
+                        + "No \"Plugins\" on the website? Turn on \"Desktop site\" in your browser's menu, or use a computer. "
+                        + "Still missing? Your ChatGPT plan may not allow it."));
+                LinearLayout w = card(null, 0, "Waiting for " + ai + "…", "This screen moves on by itself as soon as " + ai + " connects.");
                 root.addView(w);
                 root.addView(small("Your link: " + url + "\nKeep it private: anyone with it can use your phone."));
             }
         } else {
-            root.addView(body("This copy of Thumbwire was built without a relay, so Claude has no way to reach your phone. "
+            root.addView(body("This copy of Thumbwire was built without a relay, so " + ai + " has no way to reach your phone. "
                     + "Install Thumbwire from thumbwire.com instead."));
         }
-        root.addView(link("I've already connected Claude", v -> b.markClaudeConnected(true)));
+        root.addView(link("I've already connected " + ai, v -> b.markClaudeConnected(true)));
+    }
+
+    static final String[] CLAUDE_STEPS = {
+            "Tap \"Copy my link\" below.",
+            "Tap \"Open Claude\" below. It opens Claude's connectors page. Sign in if asked.",
+            "Tap \"Add\", then \"Custom\", then \"Web\". (Older versions: \"Add custom connector\".)",
+            "Type Thumbwire as the name. Paste your link as the URL. Tap \"Continue\".",
+            "Under \"Authentication\", choose \"No sign in\". Tap \"Continue\" or \"Add\" until Thumbwire is added."};
+
+    /** From OpenAI's help page on custom MCP servers, December 2026. */
+    static final String[] CHATGPT_STEPS = {
+            "Tap \"Copy my link\" below.",
+            "Tap \"Open ChatGPT's website\" below. Sign in if asked.",
+            "Open \"Plugins\", tap the plus, then \"Add custom MCP server\".",
+            "Type Thumbwire as the name. Paste your link as the address. Choose \"No authentication\".",
+            "ChatGPT warns you about servers it hasn't checked. Read it, and tick the box if you agree. Then create it and tap install."};
+
+    /** Claude or ChatGPT: two buttons side by side, the picked one solid. Everything on screen then speaks of that one. */
+    LinearLayout assistantPicker() {
+        LinearLayout row = new LinearLayout(this);
+        row.setPadding(0, dp(10), 0, 0);
+        for (Assistant a : Assistant.values()) {
+            boolean on = b.assistant() == a;
+            TextView t = button((on ? "✓ " : "") + a.title, on, v -> {
+                if (b.assistant() == a) return;
+                b.choose(a);
+                render();
+            });
+            t.setContentDescription(a.title + (on ? ", picked" : ""));
+            // Half a row each: less side padding, so "✓ ChatGPT" stays on one line on a narrow phone.
+            t.setPadding(dp(8), t.getPaddingTop(), dp(8) + t.getPaddingRight() - t.getPaddingLeft(), t.getPaddingBottom());
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            if (a != Assistant.values()[0]) lp.leftMargin = dp(12);
+            t.setLayoutParams(lp);
+            row.addView(t);
+        }
+        return row;
     }
 
     /**
-     * Step 4, last part: Claude has connected, but asks before every action until Thumbwire's tools are set to
-     * Always allow in its connector settings. Thumbwire can't see that setting, so the user says when it's done.
+     * Step 4, last part. Claude asks before every action until Thumbwire's tools are set to Always allow in its
+     * connector settings; Thumbwire can't see that setting, so the user says when it's done. ChatGPT decides
+     * for itself when to ask, so there it's only how to start.
      */
     void allowAllSteps() {
-        TextView intro = body("Claude is connected! One last thing, so Claude doesn't stop to ask you before every "
-                + (b.lite ? "action:" : "tap:"));
+        boolean gpt = b.assistant() == Assistant.CHATGPT;
+        TextView intro = body(gpt ? "ChatGPT is connected! To use your phone in a chat:"
+                : "Claude is connected! One last thing, so Claude doesn't stop to ask you before every " + (b.lite ? "action:" : "tap:"));
         intro.setPadding(0, dp(18), 0, dp(2));
         root.addView(intro);
+        if (gpt) {
+            root.addView(numbered(1, "Start a new chat in ChatGPT.", null));
+            root.addView(numbered(2, b.privateSwitched() ? "Type @ and pick Thumbwire Private, the new one." : "Type @ and pick Thumbwire.", null));
+            root.addView(numbered(3, "Say what you want, like \"open Maps\".", null));
+            if (b.privateSwitched()) root.addView(numbered(4, "Remove the old Thumbwire on ChatGPT's website. It no longer works.", null));
+            root.addView(small("ChatGPT asks you before it changes anything on your phone. You say yes by tapping, also while you talk to "
+                    + "it. If it offers to remember your yes for the chat, it asks less."));
+            root.addView(button("Open ChatGPT", true, v -> {
+                b.allowAllDone();
+                openAssistantApp();
+            }));
+            root.addView(button("Got it", false, v -> b.allowAllDone()));
+            return;
+        }
         root.addView(numbered(1, "Tap \"Open Claude\" below. It opens your connectors on claude.ai. Sign in if asked.", null));
         boolean switched = b.privateSwitched();
         root.addView(numbered(2, switched ? "Tap Thumbwire Private, the new one." : "Tap Thumbwire.", null));
@@ -543,21 +604,35 @@ public class MainActivity extends Activity {
     }
 
     void copyLink(String url) {
-        ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Claude connector", url));
+        ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText(ai + " connector", url));
         Toast.makeText(this, "Link copied", Toast.LENGTH_SHORT).show();
     }
 
     /** Claude's connectors page (where "Add" is) and the list of your own connectors (where each one's permissions are). */
     static final String CONNECTORS = "https://claude.ai/customize/connectors", YOUR_CONNECTORS = CONNECTORS + "/yours";
 
-    void openClaudeConnectors() {
-        open(new Intent(Intent.ACTION_VIEW, Uri.parse(CONNECTORS)));
+    void openConnectors() {
+        if (b.assistant() == Assistant.CLAUDE) open(new Intent(Intent.ACTION_VIEW, Uri.parse(CONNECTORS)));
+        else openInBrowser("https://chatgpt.com/");
     }
 
-    /** The Claude app if it's installed, otherwise claude.ai in the browser. */
-    void openClaudeApp() {
-        Intent i = getPackageManager().getLaunchIntentForPackage("com.anthropic.claude");
-        open(i != null ? i : new Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/new")));
+    /**
+     * Opens a page in the browser itself. A plain link to chatgpt.com opens the ChatGPT app when it's
+     * installed, and the app can't add a custom server.
+     */
+    void openInBrowser(String url) {
+        Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+        Intent browser = new Intent(view);
+        browser.setSelector(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER));
+        openFirst(browser, view);
+    }
+
+    /** The Claude or ChatGPT app if it's installed, otherwise its website. */
+    void openAssistantApp() {
+        Assistant a = b.assistant();
+        Intent i = getPackageManager().getLaunchIntentForPackage(a.mainApp);
+        open(i != null ? i : new Intent(Intent.ACTION_VIEW,
+                Uri.parse(a == Assistant.CHATGPT ? "https://chatgpt.com/" : "https://claude.ai/new")));
     }
 
     void openMore() {
@@ -576,12 +651,12 @@ public class MainActivity extends Activity {
         root.addView(brand());
         if (!running) {
             root.addView(statusTag("PAUSED"));
-            headline("Thumbwire is paused.", "Claude can't use your phone.");
+            headline("Thumbwire is paused.", ai + " can't use your phone.");
             root.addView(button("Turn Thumbwire on", true, v -> BridgeService.start(this, BridgeService.ACTION_START)));
         } else if (!a11y) {
             root.addView(statusTag("SWITCHED OFF"));
             headline("Thumbwire is off.", "Turn it back on.");
-            root.addView(body("Thumbwire's switch in your phone's settings is off, so Claude can't see or tap your screen."));
+            root.addView(body("Thumbwire's switch in your phone's settings is off, so " + ai + " can't see or tap your screen."));
             root.addView(button("Turn it on", true, v -> openAccessibility()));
             if (advancedProtection) root.addView(advancedProtectionCard());
             else if (android.os.Build.VERSION.SDK_INT >= 33)
@@ -593,27 +668,28 @@ public class MainActivity extends Activity {
             if (err != null) root.addView(small(err));
         } else if (!b.lite) {
             root.addView(statusTag("ON"));
-            headline("Thumbwire is on.", "Just ask Claude.");
+            headline("Thumbwire is on.", "Just ask " + ai + ".");
             TextView ex = text("Say things like \"Read my latest messages\", \"Open Maps\" or \"Turn up the volume\".", 18, Brut.DIM, false);
             ex.setPadding(0, dp(14), 0, 0);
             root.addView(ex);
-            root.addView(button("Open Claude", true, v -> openClaudeApp()));
+            root.addView(button("Open " + ai, true, v -> openAssistantApp()));
         } else {
             root.addView(statusTag("ON"));
-            headline("Just say it.", "You lead. Claude helps.");
-            root.addView(checkList("Claude helps you:", LITE_ITEMS));
-            root.addView(button("Open Claude", true, v -> openClaudeApp()));
+            headline("Just say it.", "You lead. " + ai + " helps.");
+            root.addView(checkList(ai + " helps you:", LITE_ITEMS));
+            root.addView(button("Open " + ai, true, v -> openAssistantApp()));
             // Plain text only: no link (Google Play).
             root.addView(small("Tapping and typing need the full version of Thumbwire (see thumbwire.com)."));
-            if (!Grants.notifications(this)) root.addView(small("Claude can't read your notifications. You can turn that on "
+            if (!Grants.notifications(this)) root.addView(small(ai + " can't read your notifications. You can turn that on "
                     + "in Settings and help."));
             if (!Notify.overlay(this)) {
-                root.addView(small("Android asks you to tap a notice each time Claude opens an app. To skip that, tap the "
+                root.addView(small("Android asks you to tap a notice each time " + ai + " opens an app. To skip that, tap the "
                         + "button, choose Thumbwire Lite in the list and turn on \"Allow display over other apps\"."));
-                root.addView(button("Let Claude open apps", false, v -> openOverlay()));
+                root.addView(button("Let " + ai + " open apps", false, v -> openOverlay()));
             }
         }
         if (running && up && b.privateOffer()) root.addView(privateOfferCard(b.connectorUrl()));
+        if (running && up && b.leftBehind() != null) root.addView(leftBehindCard(b.leftBehind(), b.connectorUrl()));
         if (running) root.addView(button("Pause Thumbwire", false, v -> BridgeService.start(this, BridgeService.ACTION_STOP)));
 
         root.addView(link("Settings and help", v -> openMore()));
@@ -649,24 +725,43 @@ public class MainActivity extends Activity {
         LinearLayout c = card("⚠", WARN, "Your link changed",
                 "Thumbwire 2 gives this phone a new, safer key, which the relay checks every time the phone connects. "
                         + "So a copied link alone can't reach your phone any more. Because of the new key, your link "
-                        + "changed. Give Claude the new one, once: in Claude, remove the old Thumbwire connector "
+                        + "changed. Give " + ai + " the new one, once: remove the old Thumbwire there "
                         + "and add it again with this link.");
         c.addView(button("Copy my link", true, v -> copyLink(url)));
         return c;
     }
 
+    /** One assistant moved to the private link, which stopped the older link the other one had. */
+    LinearLayout leftBehindCard(Assistant left, String url) {
+        LinearLayout c = card("→", ACCENT, left.title + " needs your new link",
+                "Your link is private now, and the old one stopped working. To keep using " + left.title
+                        + " too, remove the old Thumbwire there and add it again with this link.");
+        c.addView(button("Copy my new link", true, v -> copyLink(url)));
+        c.addView(button("I don't use " + left.title, false, v -> b.leftBehindDone()));
+        return c;
+    }
+
     /** The private link is ready and Claude still has the older one. Not urgent: the older one keeps working until then. */
     LinearLayout privateOfferCard(String url) {
+        boolean gpt = b.assistant() == Assistant.CHATGPT;
         LinearLayout c = card("→", ACCENT, "Make your link private",
-                "The new link is end-to-end encrypted, so no one but you and Claude can see what's going on. "
-                        + "Your old link works until Claude uses the new one.");
+                "The new link is end-to-end encrypted, so no one but you and " + ai + " can see what's going on. "
+                        + "Your old link works until " + ai + " uses the new one.");
         c.addView(privacyPolicyLink());
+        if (gpt) {
+            c.addView(cardStep(1, "Tap \"Copy my new link\", then \"Open ChatGPT's website\"."));
+            c.addView(cardStep(2, "Open \"Plugins\", tap the plus, then \"Add custom MCP server\". Name it Thumbwire Private, paste the link and choose \"No authentication\"."));
+            c.addView(cardStep(3, "Then remove the old Thumbwire. In a chat, type @ and pick Thumbwire Private."));
+            c.addView(button("Copy my new link", true, v -> copyLink(url)));
+            c.addView(button("Open ChatGPT's website", false, v -> openConnectors()));
+            return c;
+        }
         c.addView(cardStep(1, "Tap \"Copy my new link\", then \"Open Claude\"."));
         c.addView(cardStep(2, "Tap \"Add\", \"Custom\", \"Web\". Name it Thumbwire Private, paste the link and choose \"No sign in\"."));
         c.addView(cardStep(3, "Tap Thumbwire Private in the list and choose \"Always allow\" for its tools."));
         c.addView(cardStep(4, "Then remove the old Thumbwire from the list."));
         c.addView(button("Copy my new link", true, v -> copyLink(url)));
-        c.addView(button("Open Claude", false, v -> openClaudeConnectors()));
+        c.addView(button("Open Claude", false, v -> openConnectors()));
         return c;
     }
 
@@ -704,7 +799,7 @@ public class MainActivity extends Activity {
     }
 
     void footer() {
-        TextView made = text("Thumbwire, by " + Credits.AUTHOR + ". Not made by Anthropic or Google.", 13, Brut.DIM, false);
+        TextView made = text("Thumbwire, by " + Credits.AUTHOR + ". Not made by Anthropic, OpenAI or Google.", 13, Brut.DIM, false);
         made.setPadding(0, dp(30), 0, 0);
         root.addView(made);
     }
@@ -720,20 +815,24 @@ public class MainActivity extends Activity {
         root.addView(back);
         headline("Settings", "and help.");
         String url = b.connectorUrl();
-        LinearLayout lc = card("→", ACCENT, "Your link for Claude", url == null ? "The link appears here once Thumbwire is connected."
+        LinearLayout lc = card("→", ACCENT, "Your link for " + ai, url == null ? "The link appears here once Thumbwire is connected."
+                : (b.assistant() == Assistant.CHATGPT
+                ? "Add it on ChatGPT's website: Plugins › plus › Add custom MCP server, name Thumbwire, paste the link, \"No "
+                + "authentication\". In a chat, type @ and pick Thumbwire. "
                 : "Add it in Claude: Connectors › Add › Custom › Web, name Thumbwire, paste the link, \"No sign in\". Then "
-                + "open Thumbwire in your connectors and choose \"Always allow\" for its tools. Keep the link private: anyone "
-                + "with it can use this phone.");
+                + "open Thumbwire in your connectors and choose \"Always allow\" for its tools. ")
+                + "The same link works for both. Keep it private: anyone with it can use this phone.");
         if (url != null) {
             TextView u = text(url, 13, INK, false);
             u.setTextIsSelectable(true);
             u.setPadding(0, dp(8), 0, 0);
             lc.addView(u);
+            lc.addView(assistantPicker());
             lc.addView(button("Copy link", true, v -> copyLink(url)));
-            lc.addView(button("Open Claude", false, v -> openClaudeConnectors()));
+            lc.addView(button(b.assistant() == Assistant.CHATGPT ? "Open ChatGPT's website" : "Open Claude", false, v -> openConnectors()));
         }
         lc.addView(button("New link (the old one stops working)", false, v -> new android.app.AlertDialog.Builder(this)
-                .setTitle("Make a new link?").setMessage("The old link stops working, and you'll need to add the new one in Claude.")
+                .setTitle("Make a new link?").setMessage("The old link stops working, and you'll need to add the new one in " + ai + ".")
                 .setPositiveButton("New link", (d, w) -> {
                     showMore = false;
                     // Stopping the old link closes network connections, which Android doesn't allow on
@@ -746,7 +845,7 @@ public class MainActivity extends Activity {
                     render();
                 }).setNegativeButton("Cancel", null).show()));
         if (b.privateUsed()) {
-            TextView t = text("✓ End-to-end encrypted, so no one but you and Claude can see what's going on.", 14, MUTED, false);
+            TextView t = text("✓ End-to-end encrypted, so no one but you and " + ai + " can see what's going on.", 14, MUTED, false);
             t.setPadding(0, dp(10), 0, 0);
             lc.addView(t);
             lc.addView(privacyPolicyLink());
@@ -773,7 +872,7 @@ public class MainActivity extends Activity {
         if (!b.lite) {
             CheckBox finish = new CheckBox(this);
             finish.setButtonTintList(android.content.res.ColorStateList.valueOf(ACCENT));
-            finish.setText("Finish what I ask: Thumbwire doesn't make Claude ask again before it sends, books, orders or enters a code");
+            finish.setText("Finish what I ask: Thumbwire doesn't make " + ai + " ask again before it sends, books, orders or enters a code");
             finish.setTextColor(INK);
             finish.setChecked(b.tools.policy.option(Tools.FINISH, false));
             finish.setOnCheckedChangeListener((v, on) -> b.tools.policy.setOption(Tools.FINISH, on));
@@ -788,7 +887,7 @@ public class MainActivity extends Activity {
         o.addView(awake);
         root.addView(o);
 
-        LinearLayout a = card("≡", MUTED, "What Claude did recently", null);
+        LinearLayout a = card("≡", MUTED, "What " + ai + " did recently", null);
         recentBox = new LinearLayout(this);
         recentBox.setOrientation(LinearLayout.VERTICAL);
         a.addView(recentBox);
@@ -812,7 +911,7 @@ public class MainActivity extends Activity {
      * because rebuilding the screen while a finger is down swallows the tap.
      */
     String uiState() {
-        return b.trust() + b.linkChanged() + b.privateOffer() + b.privateUsed() + "|" + showMore + "|" + b.setupDone() + "|" + b.claudeConnected() + b.allowAllPending() + "|" + b.prefs.getBoolean("welcomed", false)
+        return b.assistant() + b.trust() + b.linkChanged() + b.privateOffer() + b.privateUsed() + b.leftBehind() + "|" + showMore + "|" + b.setupDone() + "|" + b.claudeConnected() + b.allowAllPending() + "|" + b.prefs.getBoolean("welcomed", false)
                 + "|" + b.prefs.getInt("a11y_tries", 0) + b.prefs.getInt("notif_tries", 0) + b.prefs.getBoolean("skip_notif", false)
                 + b.prefs.getBoolean("skip_battery", false) + "|" + b.isRunning() + "|" + notificationsAllowed()
                 + "|" + b.connectorUrl() + "|" + b.linkError() + "|" + b.linkUp() + "|" + b.relayHost()
@@ -884,7 +983,7 @@ public class MainActivity extends Activity {
 
     LinearLayout advancedProtectionCard() {
         return card("!", WARN, "Advanced Protection is on", "Android's Advanced Protection blocks apps like Thumbwire from using "
-                + "accessibility, so Claude can't see or touch the screen while it's on. Turn it off in Settings › Security & "
+                + "accessibility, so " + ai + " can't see or touch the screen while it's on. Turn it off in Settings › Security & "
                 + "privacy › Advanced Protection to use Thumbwire.");
     }
 
@@ -921,8 +1020,8 @@ public class MainActivity extends Activity {
 
     /** Lite: say what contacts are used for and get a yes before Android's own prompt (Google Play). */
     void askContacts() {
-        new android.app.AlertDialog.Builder(this).setTitle("Let Claude look up your contacts?")
-                .setMessage("When you ask, Thumbwire Lite looks up a contact's name, number or email and sends it to Claude through "
+        new android.app.AlertDialog.Builder(this).setTitle("Let " + ai + " look up your contacts?")
+                .setMessage("When you ask, Thumbwire Lite looks up a contact's name, number or email and sends it to " + ai + " through "
                         + "Thumbwire's relay. Nothing is sent unless you ask.")
                 .setPositiveButton("Agree", (d, w) -> requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, 2))
                 .setNegativeButton("Not now", null).show();
@@ -930,18 +1029,18 @@ public class MainActivity extends Activity {
 
     /** Optional grants for the tools. */
     LinearLayout permissionsCard() {
-        LinearLayout c = card("+", MUTED, "Optional permissions", "Each one lets Claude do a little more. Allow only what you want.");
+        LinearLayout c = card("+", MUTED, "Optional permissions", "Each one lets " + ai + " do a little more. Allow only what you want.");
         boolean data = true;
         for (String perm : DATA_PERMS) data &= Grants.granted(this, perm);
         Object[][] rows = b.lite ? new Object[][]{
                 // Lite: only what its manifest has, each with what is shared and when (Google Play).
-                {Grants.notifications(this), "Notification access: Claude reads and answers notifications when you ask",
+                {Grants.notifications(this), "Notification access: " + ai + " reads and answers notifications when you ask",
                         (Runnable) this::openNotifications},
-                {Grants.granted(this, Manifest.permission.READ_CONTACTS), "Contacts: Claude looks up a name or number when you ask",
+                {Grants.granted(this, Manifest.permission.READ_CONTACTS), "Contacts: " + ai + " looks up a name or number when you ask",
                         (Runnable) this::askContacts},
                 {Grants.battery(this), "Run in the background without Android putting Thumbwire Lite to sleep",
                         (Runnable) this::keepRunning},
-                {Notify.overlay(this), "Display over other apps: Claude opens apps for you without a \"Tap to open\" notice",
+                {Notify.overlay(this), "Display over other apps: " + ai + " opens apps for you without a \"Tap to open\" notice",
                         (Runnable) this::openOverlay},
         } : new Object[][]{
                 {Grants.notifications(this), "Notification access: read, answer and dismiss notifications", (Runnable) () ->
@@ -980,9 +1079,9 @@ public class MainActivity extends Activity {
     /** The Privacy card: what the phone masks, per-app levels, and what Claude saw last. */
     LinearLayout privacyCard() {
         Tools t = b.tools;
-        LinearLayout c = card("◐", MUTED, "Privacy", "The phone hides these before Claude sees them, as placeholders such as [code·a1]. "
-                + (b.lite ? "Claude never sees what's hidden. "
-                : "Claude can still type a hidden code into a field (it never sees it), and must ask you here before seeing one. ")
+        LinearLayout c = card("◐", MUTED, "Privacy", "The phone hides these before " + ai + " sees them, as placeholders such as [code·a1]. "
+                + (b.lite ? ai + " never sees what's hidden. "
+                : ai + " can still type a hidden code into a field (it never sees it), and must ask you here before seeing one. ")
                 + "Password fields are never read.");
         String[][] opts = {{"mask_codes", "One-time codes", "1"}, {"mask_cards", "Card numbers", "1"}, {"mask_banks", "Bank account and IBAN numbers", "1"},
                 {"mask_ids", "ID numbers (SSN, SIN)", "1"}, {"mask_emails", "Email addresses", "0"}, {"mask_phones", "Phone numbers", "0"}};
@@ -1004,7 +1103,7 @@ public class MainActivity extends Activity {
         TextView apps = text("Apps", 16, INK, true);
         apps.setPadding(0, dp(14), 0, 0);
         c.addView(apps);
-        c.addView(text("Banking, payment, password, authenticator and health apps show Claude labels only: buttons and field names, "
+        c.addView(text("Banking, payment, password, authenticator and health apps show " + ai + " labels only: buttons and field names, "
                 + "no text, values or screenshots. Blocked apps show nothing. Tap a level to change it; "
                 + "\"(default)\" marks the built-in choice.", 13, MUTED, false));
         java.util.Map<String, String> installed = b.dev.launchableApps();
@@ -1025,8 +1124,8 @@ public class MainActivity extends Activity {
             TextView bt = button(AppPolicy.describe(cur), false, v -> {
                 AppPolicy.Level[] levels = {AppPolicy.Level.NORMAL, AppPolicy.Level.LABELS, AppPolicy.Level.BLOCKED};
                 String[] names = {"Normal: masking only", "Labels only: buttons and field names, no text or screenshots",
-                        "Blocked: Claude sees nothing of it"};
-                new android.app.AlertDialog.Builder(this).setTitle(name + ": what Claude may see")
+                        "Blocked: " + ai + " sees nothing of it"};
+                new android.app.AlertDialog.Builder(this).setTitle(name + ": what " + ai + " may see")
                         .setSingleChoiceItems(names, cur.ordinal(), (d, which) -> {
                             t.policy.set(pkg, levels[which]);
                             d.dismiss();
@@ -1048,21 +1147,21 @@ public class MainActivity extends Activity {
             list.sort((x, y) -> x[1].compareToIgnoreCase(y[1]));
             String[] labels = new String[list.size()];
             for (int i = 0; i < labels.length; i++) labels[i] = list.get(i)[1];
-            new android.app.AlertDialog.Builder(this).setTitle("Show Claude labels only for…").setItems(labels, (d, which) -> {
+            new android.app.AlertDialog.Builder(this).setTitle("Show " + ai + " labels only for…").setItems(labels, (d, which) -> {
                 t.policy.set(list.get(which)[0], AppPolicy.Level.LABELS);
                 render();
             }).setNegativeButton("Cancel", null).show();
         }));
-        c.addView(button("Preview what Claude saw last", false, v -> {
+        c.addView(button("Preview what " + ai + " saw last", false, v -> {
             UiTree.Screen last = b.dev.last;
-            String txt = last == null ? "Claude hasn't read a screen since Thumbwire started."
+            String txt = last == null ? ai + " hasn't read a screen since Thumbwire started."
                     : t.redactor.mask(t.fmt(last, 120, null), "preview", null);
             TextView tv = text(txt, 12, INK, false);
             tv.setTextIsSelectable(true);
             tv.setPadding(dp(18), dp(12), dp(18), dp(12));
             ScrollView sv = new ScrollView(this);
             sv.addView(tv);
-            new android.app.AlertDialog.Builder(this).setTitle("What Claude saw last").setView(sv).setPositiveButton("Close", null).show();
+            new android.app.AlertDialog.Builder(this).setTitle("What " + ai + " saw last").setView(sv).setPositiveButton("Close", null).show();
         }));
         return c;
     }

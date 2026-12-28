@@ -14,7 +14,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 /**
- * reveal_masked: asks the user on the phone whether Claude may see one masked value. A heads-up
+ * reveal_masked: asks the user on the phone whether Claude or ChatGPT may see one masked value. A heads-up
  * notification with "Allow once" and "Deny"; no answer within the timeout counts as Deny.
  */
 public final class Reveal {
@@ -28,7 +28,7 @@ public final class Reveal {
     /** Blocks until the user answers or timeoutMs passes; true only for "Allow once". */
     public static boolean ask(Context c, String title, String text, long timeoutMs) throws InterruptedException {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
-        NotificationChannel ch = new NotificationChannel(CH, "Privacy requests from Claude", NotificationManager.IMPORTANCE_HIGH);
+        NotificationChannel ch = new NotificationChannel(CH, "Privacy requests", NotificationManager.IMPORTANCE_HIGH);
         nm.createNotificationChannel(ch);
         int id;
         synchronized (Reveal.class) {

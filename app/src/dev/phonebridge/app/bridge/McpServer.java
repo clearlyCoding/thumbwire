@@ -48,7 +48,7 @@ public final class McpServer extends Thread {
     public volatile String lastClient = "";
     /** The app's versionName, reported to clients in serverInfo. */
     public static volatile String version = "unknown";
-    /** Called when a client lists the tools (Claude does when a connector is added, and in each chat). */
+    /** Called when a client lists the tools (Claude and ChatGPT do when Thumbwire is added, and Claude in each chat). */
     public static volatile Runnable onToolsListed;
     /** The same, through the private link. */
     public static volatile Runnable onPrivateToolsListed;
@@ -214,7 +214,14 @@ public final class McpServer extends Thread {
                     respond(out, 200, "text/plain", new byte[0], null);
                 } else if (method.equals("POST")) {
                     lastRequest = System.currentTimeMillis();
-                    handlePost(out, body, h);
+                    // Who is asking: the session says it, or else the name the client's requests carry.
+                    Assistant a = Assistant.ofSession(h.get("mcp-session-id"));
+                    Assistant.answering(a != null ? a : Assistant.fromClient(h.get("user-agent")));
+                    try {
+                        handlePost(out, body, h);
+                    } finally {
+                        Assistant.answering(null); // this thread serves other clients next
+                    }
                 } else {
                     respond(out, 405, "text/plain", new byte[0], null);
                 }
@@ -353,11 +360,13 @@ public final class McpServer extends Thread {
                     for (String x : VERSIONS) if (x.equals(v)) ver = v;
                     JSONObject ci = params.optJSONObject("clientInfo");
                     lastClient = ci != null ? ci.optString("name", "") : "";
+                    Assistant named = Assistant.fromClient(lastClient);
+                    if (named != null) Assistant.answering(named);
                     byte[] sid = new byte[16];
                     new SecureRandom().nextBytes(sid);
                     StringBuilder hex = new StringBuilder();
                     for (byte b : sid) hex.append(String.format("%02x", b));
-                    extra.put("Mcp-Session-Id", hex.toString());
+                    extra.put("Mcp-Session-Id", Assistant.sessionId(Assistant.asking(), hex.toString()));
                     return ok(id, new JSONObject().put("protocolVersion", ver)
                             .put("capabilities", new JSONObject().put("tools", new JSONObject().put("listChanged", false)))
                             .put("serverInfo", new JSONObject().put("name", "thumbwire").put("title", "Thumbwire").put("version", version))
@@ -367,7 +376,7 @@ public final class McpServer extends Thread {
                 case "tools/list": {
                     Runnable r = Boolean.TRUE.equals(viaPrivate.get()) && onPrivateToolsListed != null ? onPrivateToolsListed : onToolsListed;
                     if (r != null) r.run();
-                    // Thumbwire Lite lists only its own tools (Tiers): Claude isn't offered what would be refused.
+                    // Thumbwire Lite lists only its own tools (Tiers): the assistant isn't offered what would be refused.
                     return ok(id, new JSONObject().put("tools", tools.listing()));
                 }
                 case "tools/call": {

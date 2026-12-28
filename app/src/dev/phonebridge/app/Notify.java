@@ -52,7 +52,7 @@ public final class Notify {
         Notification n = new Notification.Builder(c, CH_OPEN)
                 .setSmallIcon(R.drawable.ic_stat_thumbwire)
                 .setContentTitle(quiet ? "Didn't open? Tap here" : "Tap to open " + what)
-                .setContentText(quiet ? "Opens " + what + "." : "Claude asked to open it, and Android needs your tap.")
+                .setContentText(quiet ? "Opens " + what + "." : dev.phonebridge.app.bridge.Assistant.now().title + " asked to open it, and Android needs your tap.")
                 .setGroup("phonebridge.open")
                 .setGroupAlertBehavior(quiet ? Notification.GROUP_ALERT_SUMMARY : Notification.GROUP_ALERT_ALL)
                 .setAutoCancel(true)

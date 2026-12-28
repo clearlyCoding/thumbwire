@@ -39,6 +39,22 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   The server itself is hardened, with automatic security updates, a firewall and a locked-down
   service. Abuse reports go to the contact on the relay's home page.
 
+## 2.2.0, December 27, 2026
+
+- **ChatGPT.** Pick Claude or ChatGPT on the first screen, on the connect step or under *Settings and
+  help*: the steps, buttons and words follow. The link is the same for both, and both can use the
+  phone at once. No account or sign-in is added.
+- **The private link works for ChatGPT too**, encrypted from ChatGPT to the phone. The older link stops
+  as soon as one of them uses the private one. If the other one was still on the older link, Thumbwire
+  says so and gives the new link for it.
+- **Fewer questions from ChatGPT.** ChatGPT asks before every tool that can change something, so the
+  looking part of notifications, files, the clipboard and media is offered to it under names of its
+  own, which refuse to do anything but look. Claude's tools are unchanged.
+- **Back to the right app.** After an approval in the ChatGPT app, Thumbwire returns to the app it was
+  working in, as it does with Claude.
+- **"Hey Thumbwire"** (official app only) goes straight into voice, with no chat in between: Claude's, or
+  ChatGPT's if that's the one you use. It also uses far less battery while the room is quiet.
+
 ## 2.1.0, December 27, 2026
 
 - **A dropped connection never causes a second tap.** The phone now remembers what became of an action

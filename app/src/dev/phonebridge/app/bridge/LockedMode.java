@@ -46,7 +46,7 @@ public final class LockedMode {
      */
     public static String refusal(String tool, JSONObject a) {
         if (allowed(tool, a)) return null;
-        return "The phone is locked, so Thumbwire is in locked-phone mode: while it's locked Claude can only do " + ALLOWED
+        return "The phone is locked, so Thumbwire is in locked-phone mode: while it's locked " + Assistant.now().title + " can only do " + ALLOWED
                 + ". Ask the user to unlock the phone for this, then try again.";
     }
 

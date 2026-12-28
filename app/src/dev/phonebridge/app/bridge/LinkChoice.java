@@ -17,6 +17,24 @@ public final class LinkChoice {
     static String url(String base, String secret) { return base.replaceAll("/+$", "") + "/" + secret + "/mcp"; }
 
     /**
+     * Who is cut off when `asking` is the first to use the private link: the other assistant, if it was
+     * using the older link, or "". Both can use one phone, and the older link stops for both at once.
+     * @param oldUsers  the ids of the assistants seen on the older link, spaces between; "" on a phone
+     *                  updated from a version that didn't note them, where only Claude could be meant
+     */
+    public static String leftBehind(boolean connected, String oldUsers, Assistant asking) {
+        if (!connected || asking == null) return "";
+        String users = " " + (oldUsers.trim().isEmpty() ? Assistant.CLAUDE.id : oldUsers) + " ";
+        for (Assistant a : Assistant.values()) if (a != asking && users.contains(" " + a.id + " ")) return a.id;
+        return "";
+    }
+
+    /** The assistants seen on the older link, with this one added. */
+    public static String withUser(String oldUsers, Assistant a) {
+        return a == null || (" " + oldUsers + " ").contains(" " + a.id + " ") ? oldUsers : (oldUsers + " " + a.id).trim();
+    }
+
+    /**
      * The link to show, or null while there is none yet.
      * @param privateBase  the private link's address, once the phone can answer for it, or null
      * @param coming       the relay has private links and this phone's isn't ready or refused yet

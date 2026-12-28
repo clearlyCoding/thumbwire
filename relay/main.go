@@ -261,15 +261,15 @@ var homePage = template.Must(template.New("home").Parse(`<!doctype html>
 h1{font-size:26px}h2{font-size:18px;margin-top:28px}code{background:#f3f5f8;padding:1px 4px;border-radius:4px}</style></head>
 <body>
 <h1>Thumbwire relay</h1>
-<p>This server gives <a href="https://github.com/clearlyCoding/thumbwire">Thumbwire</a> phones an address that Claude can
-reach. Each phone keeps a connection open to the relay; Claude's requests to that phone's address are passed to it, and its
+<p>This server gives <a href="https://github.com/clearlyCoding/thumbwire">Thumbwire</a> phones an address that Claude or ChatGPT
+can reach. Each phone keeps a connection open to the relay; the assistant's requests to that phone's address are passed to it, and its
 answers back. Nothing else is served here.</p>
 <h2>Privacy</h2>
 <p>Requests and answers pass through this server encrypted on the way in and out, but the server itself handles them in
 readable form, as any web service does. It does not record their contents. Its log keeps, for about two weeks, only which
 address was used, when, the HTTP status and the sizes. The relay's code is open source.</p>
 <h2>Rules</h2>
-<p>Use it only to connect your own phone to Claude. Addresses used for anything else, or reported for abuse, are blocked.
+<p>Use it only to connect your own phone to Claude or ChatGPT. Addresses used for anything else, or reported for abuse, are blocked.
 The service is provided as is, without any guarantee of availability.</p>
 <h2>Report abuse</h2>
 <p>{{if .Abuse}}Email <a href="mailto:{{.Abuse}}">{{.Abuse}}</a> with the address (the part after <code>/p/</code>) and what happened.{{else}}This relay hasn't published an abuse contact.{{end}}</p>

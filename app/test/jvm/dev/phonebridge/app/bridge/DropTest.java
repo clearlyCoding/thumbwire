@@ -352,6 +352,31 @@ public final class DropTest {
         check("private: a stranger is refused and doesn't keep the phone awake (" + (q.relay.pings - pings) + " signs of life)", no != null && no.getInt("s") == 404 && q.relay.pings - pings <= 2);
     }
 
+    /** ChatGPT through the private link: known by its session, its own tool list, its taps done once. */
+    static void chatgptPrivately() throws Exception {
+        if (!priv) return;
+        Rig r = new Rig();
+        String path = "/" + TOKEN + "/mcp", chat = "chatgpt-" + "ab".repeat(16);
+        JSONObject hello = new JSONObject(FakeRelay.body(r.relay.request(path, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":"
+                + "{\"protocolVersion\":\"2025-06-18\",\"clientInfo\":{\"name\":\"openai-mcp\"}}}").get(10, java.util.concurrent.TimeUnit.SECONDS))).getJSONObject("result");
+        check("private: ChatGPT connects and gets its own instructions", hello.getString("instructions").endsWith(Tools.CHATGPT_NOTE));
+        String list = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}";
+        Assistant[] who = new Assistant[1];
+        McpServer.onToolsListed = () -> who[0] = Assistant.asking();
+        String gpt = FakeRelay.body(r.relay.request(path, list, chat).get(10, java.util.concurrent.TimeUnit.SECONDS));
+        check("private: the app hears it was ChatGPT, which gets the look-only tools", who[0] == Assistant.CHATGPT && gpt.contains("\"read_notifications\""));
+        String cl = FakeRelay.body(r.relay.request(path, list, "claude-" + "cd".repeat(16)).get(10, java.util.concurrent.TimeUnit.SECONDS));
+        check("private: Claude beside it keeps its own list", who[0] == Assistant.CLAUDE && !cl.contains("\"read_notifications\""));
+        McpServer.onToolsListed = null;
+        String t = FakeRelay.said(r.relay.tool("tap", TAP, chat), 30000);
+        check("private: ChatGPT's tap is done, once", r.send.taps == 1 && t != null && t.startsWith("Tapped ["));
+        r.relay.now.dropBeforeAnswer = true;
+        r.relay.tool("tap", TAP, chat);
+        check("private: back after a drop", r.backAfter(1));
+        t = FakeRelay.said(r.relay.tool("tap", TAP, chat), 30000);
+        check("private: ChatGPT's repeat after a drop isn't a second tap", r.send.taps == 2 && t != null && t.startsWith("NOT DONE AGAIN"));
+    }
+
     static void waits() {
         long sum = 0;
         for (int i = 0; i < 4; i++) sum += RelayClient.waitMs(i, 0);
@@ -381,7 +406,7 @@ public final class DropTest {
         waits();
         List<Thread> ts = new ArrayList<>();
         for (Part p : new Part[]{DropTest::cutMidTap, DropTest::silentMidTap, DropTest::answerLost, DropTest::stillRunning, DropTest::twoChats, DropTest::notConfirmed, DropTest::deadInScreenshot,
-                () -> atRandom(1), () -> atRandom(2), () -> atRandom(3), DropTest::slowAndIdle, DropTest::privateOnly}) {
+                () -> atRandom(1), () -> atRandom(2), () -> atRandom(3), DropTest::slowAndIdle, DropTest::privateOnly, DropTest::chatgptPrivately}) {
             Thread t = new Thread(() -> {
                 try { p.run(); } catch (Throwable e) { e.printStackTrace(System.out); check("no crash", false); }
             });

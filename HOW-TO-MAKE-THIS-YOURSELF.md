@@ -23,7 +23,8 @@ sits between your phone and Claude.
 
 - A computer with Linux or macOS. On Windows, use WSL and follow the Linux steps.
 - An Android phone with Android 11 or newer.
-- A Claude plan that supports custom connectors.
+- A Claude plan that supports custom connectors, or a ChatGPT plan that allows custom MCP servers
+  ([ChatGPT's steps](README.md#with-chatgpt)).
 - For your own relay: a domain name (about $10 a year) and a small Linux server (about $5 a month).
 
 No Gradle, no root, no USB debugging.
