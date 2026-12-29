@@ -36,8 +36,10 @@ final class PrivateLink {
     static final int OPEN = 1, DATA = 2, WINDOW = 3, CLOSE = 4;
     static final int WINDOW_BYTES = 512 << 10, CHUNK = 32 << 10, MAX_CONNECTIONS = 16, MAX_BODY = 2 << 20;
     static final int HANDSHAKE_MS = 20_000, IDLE_MS = 120_000, SEND_MS = 60_000;
-    /** The only paths there are; the relay checks the same for the older kind of link. */
+    /** The only paths there are, beside SignIn's; the relay checks the same for the older kind of link. */
     static final Pattern PATH = Pattern.compile("^(/[A-Za-z0-9_-]{16,128}/mcp|/healthz)$");
+    /** Passed on to the sign-in pages (SignIn) only. */
+    static final String[] SIGN_IN_HEADERS = {"Authorization", "Cookie"};
     static final String[] REQUEST_HEADERS = {"Content-Type", "Accept", "Mcp-Session-Id", "Mcp-Protocol-Version", "Last-Event-Id",
             "User-Agent", "Origin", "Access-Control-Request-Method", "Access-Control-Request-Headers"};
 
@@ -56,7 +58,7 @@ final class PrivateLink {
 
     interface Handler {
         /** Answers one request through out, which throws when the answer can't be sent. */
-        void handle(String method, String path, Map<String, String> headers, byte[] body, Sender out) throws IOException;
+        void handle(String method, String path, String query, Map<String, String> headers, byte[] body, Sender out) throws IOException;
     }
 
     interface Sender {
@@ -398,9 +400,11 @@ final class PrivateLink {
                 if (++count > 100) return;
             }
             boolean keep = rl[2].equals("HTTP/1.1") && !"close".equalsIgnoreCase(h.get("connection"));
-            String path = rl[1].split("\\?")[0];
+            int qm = rl[1].indexOf('?');
+            String path = qm < 0 ? rl[1] : rl[1].substring(0, qm), query = qm < 0 ? null : rl[1].substring(qm + 1);
+            boolean signIn = SignIn.mine(path);
             // Host names are public, so strangers will knock: say as little as possible, before reading a body.
-            if (!PATH.matcher(path).matches() || !rl[0].matches("POST|GET|DELETE|OPTIONS")) {
+            if (!signIn && !PATH.matcher(path).matches() || !rl[0].matches("POST|GET|DELETE|OPTIONS")) {
                 write(out, error(404, "not found"), false);
                 return;
             }
@@ -415,8 +419,12 @@ final class PrivateLink {
                 String v = h.get(k.toLowerCase(Locale.ROOT));
                 if (v != null && v.length() <= 1024) pass.put(k, v);
             }
+            if (signIn) for (String k : SIGN_IN_HEADERS) {
+                String v = h.get(k.toLowerCase(Locale.ROOT));
+                if (v != null && v.length() <= 4096) pass.put(k, v);
+            }
             boolean[] ok = {false};
-            handler.handle(rl[0], path, pass, body, r -> {
+            handler.handle(rl[0], path, query, pass, body, r -> {
                 write(out, r, keep && r.status != 404);
                 ok[0] = r.status != 404;
             });
@@ -428,7 +436,8 @@ final class PrivateLink {
         StringBuilder sb = new StringBuilder("HTTP/1.1 ").append(r.status).append(r.status < 400 ? " OK\r\n" : " Error\r\n");
         for (Map.Entry<String, String> e : r.headers.entrySet()) sb.append(e.getKey()).append(": ").append(e.getValue()).append("\r\n");
         sb.append("Content-Length: ").append(r.body.length).append("\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n")
-                .append("Content-Security-Policy: sandbox; default-src 'none'\r\nReferrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\n")
+                .append(r.headers.containsKey("Content-Security-Policy") ? "" : "Content-Security-Policy: sandbox; default-src 'none'\r\n")
+                .append("Referrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\n")
                 .append(keep ? "" : "Connection: close\r\n").append("\r\n");
         byte[] head = sb.toString().getBytes(StandardCharsets.UTF_8), all = Arrays.copyOf(head, head.length + r.body.length);
         System.arraycopy(r.body, 0, all, head.length, r.body.length);

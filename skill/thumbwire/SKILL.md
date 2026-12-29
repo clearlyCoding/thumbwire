@@ -23,18 +23,15 @@ options, USB debugging or Wireless debugging.
 **A. Install and set up the Thumbwire app (on the phone)**
 1. Install `Thumbwire.apk`. Allow "install unknown apps" for the browser or Files app. If Play
    Protect warns, tap *More details › Install anyway*.
-2. Open Thumbwire and tap *Let Claude help*. Four steps, each with one button:
-   - *Turn on Thumbwire*: "Open settings", tap *Thumbwire* (Samsung: under *Installed apps*),
-     switch it on and accept Android's warning.
+2. Open Thumbwire and tap *Open the switch*. Three steps; Thumbwire comes back by itself after each:
+   - *Turn on Thumbwire*: tap *Thumbwire* (Samsung: under *Installed apps*), switch it on and tap *Allow*.
    - If the switch is grey or Android says *App was denied access* or *Restricted setting*
-     (apps installed from a file, Android 13+): Thumbwire's card has three steps, in this order:
-     tap the grey switch once and close the warning (Android hides the next option until then);
-     *Open app info*, then *⋮* (top right) › *Allow restricted settings*, confirm; then *Turn
-     Thumbwire on* and switch it on.
-   - *Allow notifications*: tap it and switch Thumbwire on (can be skipped).
-   - *Keep Thumbwire running*: "Keep it running", then "Allow" (Samsung: also *Settings › Battery ›
+     (apps installed from a file, Android 13+): go back to Thumbwire and tap *Unlock it*, then *⋮* (top
+     right) › *Allow restricted settings*, confirm, and go back: the switch opens again. Android hides that
+     line until the grey switch has been tapped once.
+   - *Keep it running*: Android's question opens by itself; tap *Allow* (Samsung: also *Settings › Battery ›
      Background usage limits › Never sleeping apps* › add Thumbwire; can be skipped).
-   - *Connect Claude* comes last: part C.
+   - *Connect Claude* comes last: part C. Notifications are offered at the end, once something works.
 
 **B. Its address**
 
@@ -43,12 +40,13 @@ Nothing to do: Thumbwire connects through the relay, and the *Connect Claude* st
 *Settings and help › New link* replaces it.
 
 **C. Add it to Claude**
-1. On Thumbwire's *Connect Claude* screen: *Copy my link*, then *Open Claude* (claude.ai's
-   connectors page, any browser). Tap *Add*, then *Custom*, then *Web* (older layouts: *Add
-   custom connector*). Name it *Thumbwire*, paste the link as the URL, tap *Continue*, choose
-   *No sign in* under *Authentication*, and finish with *Continue* or *Add*. As soon as Claude
-   connects, Thumbwire asks for step 2 and waits for *I've set Always allow*, then shows
-   *Thumbwire is on*.
+1. On Thumbwire's *Connect Claude* screen: *Add to Claude* opens Claude's form in the phone's browser,
+   filled in. *Continue*, *Sign in now* if it asks, *Add*, *Connect* if shown, then *Open Thumbwire* and
+   *Allow* (the user's own tap). If that fails, *Didn't work? Try another way* twice shows the way by
+   hand: *Copy my link*, then *Open Claude* (claude.ai's connectors page, any browser). Tap *Add*, then
+   *Custom*, then *Web* (older layouts: *Add custom connector*). Name it *Thumbwire*, paste the link as
+   the URL, tap *Continue*, choose *No sign in* under *Authentication*, and finish with *Continue* or
+   *Add*. As soon as Claude connects, Thumbwire asks for step 2 and waits for *I've set Always allow*.
 2. In *your connectors* (claude.ai/customize/connectors/yours), tap *Thumbwire* and choose
    *Always allow* (not *Always ask*) for its tools, for each group if they're grouped.
    Otherwise Claude asks before every action and voice mode stops each time. Only the user can

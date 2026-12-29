@@ -370,7 +370,9 @@ public final class DropTest {
         McpServer.onToolsListed = null;
         String t = FakeRelay.said(r.relay.tool("tap", TAP, chat), 30000);
         check("private: ChatGPT's tap is done, once", r.send.taps == 1 && t != null && t.startsWith("Tapped ["));
-        r.relay.now.dropBeforeAnswer = true;
+        // Only once Send is tapped: cut any sooner, the tap may never have reached the phone, and the repeat is rightly done.
+        FakeRelay.Conn line = r.relay.now;
+        r.phone.onGesture = () -> line.dropBeforeAnswer = true;
         r.relay.tool("tap", TAP, chat);
         check("private: back after a drop", r.backAfter(1));
         t = FakeRelay.said(r.relay.tool("tap", TAP, chat), 30000);

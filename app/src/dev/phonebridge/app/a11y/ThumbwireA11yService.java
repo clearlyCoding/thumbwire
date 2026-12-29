@@ -58,6 +58,8 @@ public class ThumbwireA11yService extends AccessibilityService {
     private CameraManager.TorchCallback torchCallback;
     /** The line at the top of the screen that says what Claude is doing. */
     final NowStrip strip = new NowStrip(this);
+    /** Setup's bubble that says what to tap next. */
+    final Guide guide = new Guide(this);
     private BroadcastReceiver screenOff;
 
     @Override
@@ -70,6 +72,7 @@ public class ThumbwireA11yService extends AccessibilityService {
             @Override
             public void onReceive(Context c, Intent i) {
                 strip.hideNow();
+                guide.stopNow();
             }
         };
         registerReceiver(screenOff, new IntentFilter(Intent.ACTION_SCREEN_OFF));
@@ -96,6 +99,35 @@ public class ThumbwireA11yService extends AccessibilityService {
         } catch (Exception e) {
             Log.w(TAG, "start bridge: " + e);
         }
+        comeBack();
+    }
+
+    /**
+     * The person has just turned the switch on from Thumbwire's setup: back to Thumbwire, so they don't
+     * have to find the way. Android lets an accessibility service open its app from the background; where
+     * a phone doesn't, a line at the top says to go back. Only after setup's own button (SetupFlow.comeBack),
+     * never when Android starts the service by itself.
+     */
+    private void comeBack() {
+        SharedPreferences p = getSharedPreferences("bridge", MODE_PRIVATE);
+        long sent = p.getLong("await_switch", 0);
+        if (sent == 0) return;
+        p.edit().remove("await_switch").apply();
+        if (!dev.phonebridge.app.bridge.SetupFlow.comeBack(sent, System.currentTimeMillis())) return;
+        long from = android.os.SystemClock.elapsedRealtime();
+        main.postDelayed(() -> { // a moment, so the switch is seen turning on
+            try {
+                startActivity(new Intent(this, dev.phonebridge.app.MainActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+            } catch (RuntimeException e) {
+                Log.w(TAG, "back to setup: " + e);
+            }
+        }, 500);
+        main.postDelayed(() -> {
+            // Not whether it's in front now: by then it has opened Android's battery question over itself, with its own line.
+            if (instance == this && dev.phonebridge.app.MainActivity.shownAt < from)
+                guide.top("Thumbwire is on", "Go back to the Thumbwire app", 15_000);
+        }, 2500);
     }
 
     // We subscribe to every event type (typeAllMask) on purpose: Android keeps the service's
@@ -106,6 +138,7 @@ public class ThumbwireA11yService extends AccessibilityService {
         if (e == null) return;
         if (e.getPackageName() != null) owners.seen(e.getWindowId(), e.getPackageName().toString());
         int type = e.getEventType();
+        if (type == AccessibilityEvent.TYPE_VIEW_SCROLLED && guide.active()) guide.moved();
         if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                 && type != AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) return;
         try {
@@ -152,18 +185,19 @@ public class ThumbwireA11yService extends AccessibilityService {
         super.onDestroy();
     }
 
-    /** The windows on the screen, without Thumbwire's own status line: it's no app and covers nothing. */
+    /** The windows on the screen, without Thumbwire's own status line and setup guide: they're no app and cover nothing. */
     @Override
     public List<AccessibilityWindowInfo> getWindows() {
         List<AccessibilityWindowInfo> all = super.getWindows();
         if (all == null) return new ArrayList<>();
         List<AccessibilityWindowInfo> out = new ArrayList<>(all.size());
-        for (AccessibilityWindowInfo w : all) if (!NowStrip.isMine(w.getType(), w.getTitle())) out.add(w);
+        for (AccessibilityWindowInfo w : all) if (!NowStrip.isMine(w.getType(), w.getTitle()) && !Guide.isMine(w.getType(), w.getTitle())) out.add(w);
         return out;
     }
 
     private void shutdown() {
         strip.hideNow();
+        guide.stopNow();
         try {
             if (screenOff != null) unregisterReceiver(screenOff);
         } catch (RuntimeException ignored) {

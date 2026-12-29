@@ -88,23 +88,23 @@ calls the app unrecognised, tap *More details › Install anyway*.
 
 ### 2. Follow the steps in the app
 
-Open Thumbwire and tap *Let Claude help*. Step 1 has its own screen; then a list of the four steps
-shows where you are, with the current step's button under it. Each button opens the right setting,
-and the app moves on by itself when a step is done:
+Open Thumbwire. The first screen shows the one switch to turn on; tap *Open the switch*. Each button
+opens the right place, and Thumbwire comes back by itself when a step is done. There are three
+steps, and every approval is your own tap:
 
-1. **Turn on Thumbwire:** tap *Open settings*, tap *Thumbwire* (on Samsung, under *Installed
-   apps*), switch it on and tap *Allow*. Android warns that the app can see and control the
-   screen: that's what lets Claude use the phone. If the switch is grey, or Android says "App was
-   denied access" or "Restricted setting" (Android 13 and newer, for apps installed from a file),
-   come back to Thumbwire and follow its three steps, in this order: tap the grey switch once and
-   close the warning (Android shows the next option only after that); *Open app info*, then *⋮*
-   (top right) › *Allow restricted settings*, and confirm; then *Turn Thumbwire on* and switch it
-   on.
-2. **Allow notifications:** tap *Allow notifications* and switch Thumbwire on, so Claude can read
-   and answer them. Can be skipped.
-3. **Keep Thumbwire running:** tap *Keep it running*, then *Allow*. On Samsung, also add Thumbwire
-   under *Settings › Battery › Background usage limits › Never sleeping apps*. Can be skipped.
-4. **Connect Claude:** see step 4 below.
+1. **Turn on Thumbwire:** tap *Thumbwire* (on Samsung, *Installed apps* first), switch it on and tap
+   *Allow*. Android warns that the app can see and control the screen: that's what lets Claude use the
+   phone. If your phone says no (the switch is grey, or "App was denied access" or "Restricted
+   setting"; Android 13 and newer, for apps installed from a file), come back to Thumbwire and tap
+   *Unlock it*. On the App info page, tap *⋮* (top right) › *Allow restricted settings*, confirm, and
+   come back: the switch opens again. That line only shows after your phone has said no once.
+2. **Keep it running:** Android's question opens by itself; tap *Allow*. Can be skipped. On Samsung,
+   also add Thumbwire under *Settings › Battery › Background usage limits › Never sleeping apps*.
+3. **Connect Claude or ChatGPT:** pick the one you use, then see step 4 below. While you're on
+   Claude's page, a small floating label points at the next thing to tap. It only points: it can't be
+   tapped, and it presses nothing.
+
+Reading and answering notifications is offered at the end, once Claude has done something on your phone.
 
 ### 3. Its address
 
@@ -116,12 +116,18 @@ passes through it (see [Security](#security)); to run your own relay, see [`rela
 
 ### 4. Connect Claude
 
-1. On Thumbwire's *Connect Claude* screen, tap *Copy my link*, then *Open Claude*. The link looks
-   like `https://relay.thumbwire.com/p/<id>/<secret>/mcp`.
-2. On claude.ai's [connectors page](https://claude.ai/customize/connectors), tap *Add*, then
-   *Custom*, then *Web* (older layouts: *Add custom connector*). Type `Thumbwire` as the name,
-   paste the link as the URL and tap *Continue*. Under *Authentication*, choose *No sign in*,
-   then tap *Continue* or *Add* until Thumbwire is added.
+1. On Thumbwire's *Connect Claude* screen, tap *Add to Claude*. Your browser opens Claude's form
+   with the name and your phone's address already filled in. The address holds nothing secret.
+2. Tap *Continue*. If it asks about *Authentication*, choose *Sign in now*. Tap *Add*, and *Connect*
+   if you see it. Then tap *Open Thumbwire* and *Allow*. Claude gets a key of its own, straight from
+   your phone; *New link* in Thumbwire ends it. Do this in the browser on your phone: the answer
+   only works in the browser that asked, within 15 minutes of tapping *Add to Claude*.
+   Didn't work? Tap *Didn't work? Try another way*. That form has your secret link filled in; choose
+   *No sign in* there. The link is then also in your browser's history, which your browser may save
+   to your account. Keep it private: anyone with it can use your phone.
+   If that form is empty, tap *Form empty? Add it by hand*: copy the link, and on
+   claude.ai's [connectors page](https://claude.ai/customize/connectors) tap *Add*, *Custom*, *Web*
+   (older layouts: *Add custom connector*), type `Thumbwire` as the name and paste the link.
 3. Open [your connectors](https://claude.ai/customize/connectors/yours), tap *Thumbwire*, and
    choose *Always allow* (not *Always ask*) for its tools, for each group if they're grouped.
    Otherwise Claude asks you to approve every action, and voice mode stops each time. Claude
@@ -130,18 +136,19 @@ passes through it (see [Security](#security)); to run your own relay, see [`rela
 4. In a chat, turn on *Thumbwire* in the tools menu and ask *"What's on my screen?"*
 
 As soon as Claude connects, Thumbwire asks you to set *Always allow* (step 3 above) and waits
-until you tap *I've set Always allow*; then its screen changes to *Thumbwire is on*. Later, the
+until you tap *I've set Always allow*. Then it gives you one thing to say, *"Open Maps"*, and shows
+*It works* when Claude has done it. Later, the
 link is under *Settings and help › Your link for Claude*.
 
 ### With ChatGPT
 
-The same link works for Claude and ChatGPT, even at the same time. Pick *ChatGPT* on Thumbwire's
-first screen, on its connect step, or later under *Settings and help*, and its steps change to these:
+The same link works for Claude and ChatGPT, even at the same time. Pick *ChatGPT* on
+Thumbwire's connect step, or later under *Settings and help*, and its steps change to these:
 
-1. Tap *Copy my link*, then *Open ChatGPT's website*. It has to be the website: ChatGPT's app
+1. Tap *Copy link and open ChatGPT*. It has to be the website: ChatGPT's app
    can't add a custom server. If *Plugins* doesn't show, turn on *Desktop site* in the browser's
    menu or use a computer.
-2. Open *Plugins*, tap the plus, then *Add custom MCP server*. Type `Thumbwire` as the name, paste
+2. On *Plugins*, tap the plus, then *Add custom MCP server*. Type `Thumbwire` as the name, paste
    the link and choose *No authentication*.
 3. ChatGPT warns about servers it hasn't checked. Read it, tick the box if you agree, create it and
    install it.

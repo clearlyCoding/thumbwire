@@ -42,6 +42,30 @@ public final class InAppA11y implements A11yApi {
         }
     };
 
+    // ------------------------------------------------------------------ setup's floating guide (see Guide)
+
+    /** Two lines at the top of the screen, over whatever comes up next. Nothing without the accessibility service. */
+    public static void guideTop(String title, String sub, long forMs) {
+        ThumbwireA11yService s = ThumbwireA11yService.instance;
+        if (s != null) s.guide.top(title, sub, forMs);
+    }
+
+    /** Points at the next button on the assistant's page, in one of these apps only. */
+    public static void guideAt(GuidePage page, java.util.Set<String> apps, long forMs) {
+        ThumbwireA11yService s = ThumbwireA11yService.instance;
+        if (s != null) s.guide.pointAt(page, apps, forMs);
+    }
+
+    public static boolean guiding() {
+        ThumbwireA11yService s = ThumbwireA11yService.instance;
+        return s != null && s.guide.active();
+    }
+
+    public static void guideStop() {
+        ThumbwireA11yService s = ThumbwireA11yService.instance;
+        if (s != null) s.guide.stop();
+    }
+
     public static boolean listenerConnected() {
         return NotifListener.instance != null;
     }
@@ -82,6 +106,8 @@ public final class InAppA11y implements A11yApi {
         ThumbwireA11yService svc = ThumbwireA11yService.instance;
         boolean notif = path.startsWith("/notification") && NotifListener.instance != null;
         if (svc == null && !notif) throw new IOException(dev.phonebridge.app.bridge.A11yRouter.OFF);
+        // The assistant is using the phone: setup's guide is out of its way and out of its pictures first.
+        if (svc != null && !path.startsWith("/notification")) svc.guide.stop();
         Call.Response resp;
         try {
             resp = new Api(svc).dispatch(new Call.Request(method, path,

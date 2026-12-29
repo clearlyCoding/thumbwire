@@ -65,6 +65,7 @@ public final class Tools {
     /** Claude's floating call card, swiped away before Thumbwire touches the screen. */
     final CallCard callCard;
     final Floating floating;
+    final Press press;
     /** The line at the top of the phone that says what Claude is doing. */
     final NowLine now;
     private final JSONObject doingSpec;
@@ -107,6 +108,7 @@ public final class Tools {
         this.callCard = new CallCard(dev, p -> policy.level(p) != AppPolicy.Level.BLOCKED);
         dev.callCard = callCard;
         this.floating = new Floating(dev, p -> policy.level(p) != AppPolicy.Level.BLOCKED);
+        this.press = new Press(dev);
         redactor.opts = policy.options();
         dev.hideCodeBoxes = () -> redactor.opts.codes;
         this.now = new NowLine(InAppA11y.STRIP, redactor::hasSecret);
@@ -931,16 +933,25 @@ public final class Tools {
             toFloating = on.inFloating;
         }
         String verb;
-        if (bool(a, "long_press", false)) { dev.longPress(px, py, a.optInt("duration_ms", 800)); verb = "Long-pressed"; }
-        else if (bool(a, "double", false)) { dev.doubleTap(px, py); verb = "Double-tapped"; }
-        else { dev.tap(px, py); verb = "Tapped"; }
+        boolean hold = bool(a, "long_press", false), twice = !hold && bool(a, "double", false);
+        // Some lists ignore every touch that isn't a real finger's: those are pressed through the control's own action.
+        Press.Way way = twice || toFloating || !full() ? null : press.choose(on, px, py, hold, seen);
+        if (way != null && way.action && !press.did(way, hold, before)) way.action = false; // nothing was pressed: a touch, as always
+        boolean touched = way == null || !way.action;
+        if (hold) { if (touched) dev.longPress(px, py, a.optInt("duration_ms", 800)); verb = "Long-pressed"; }
+        else if (twice) { dev.doubleTap(px, py); verb = "Double-tapped"; }
+        else { if (touched) dev.tap(px, py); verb = "Tapped"; }
         what += " at (" + px + "," + py + ")";
         if (!obs) return ok(verb + " " + what + ". (Not checked: observe was off, so Thumbwire can't say whether it changed anything.)");
-        return ok(observe(600, verb + " " + what + ".", before, before != null && !toFloating, seen != null && seen.mayHideChanges()
+        String nothing = "NOTHING CHANGED on the screen after Thumbwire touched ";
+        String said = observe(600, verb + " " + what + ".", before, before != null && !toFloating, seen != null && seen.mayHideChanges()
                 ? verb + " " + what + ". (Thumbwire sees no change, but this page doesn't show it everything, so the touch may well have worked. "
                 + "Look with screen mode=screenshot before touching it again.)"
-                : "NOTHING CHANGED on the screen after Thumbwire touched " + what
-                + ", so it may have done nothing. Look with screen mode=screenshot before touching it again, above all if it sends or pays."));
+                : nothing + what
+                + ", so it may have done nothing. Look with screen mode=screenshot before touching it again, above all if it sends or pays."
+                + (way == null ? "" : way.advice()));
+        press.result(way, before, said.startsWith(nothing));
+        return ok(said);
     }
 
     /** What the screen shows at this moment, to compare with after an action; null when it can't be read. */

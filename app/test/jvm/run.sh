@@ -40,6 +40,8 @@ TESTS=(
   dev.phonebridge.app.bridge.QuietLinkTest
   # Taps on a pretend phone: a button under a floating window is still tapped, once, and a tap that changes nothing says so.
   dev.phonebridge.app.bridge.TouchTest
+  # Lists that ignore touches which aren't a finger's (Android's file picker): pressed through the row's own action, once.
+  dev.phonebridge.app.bridge.IgnoredTapTest
   # The connection drops in the middle of a tap: noticed and back in under 5 seconds, and never a second tap.
   dev.phonebridge.app.bridge.DropTest
   # The same over the private link, where the relay only carries encrypted bytes.
@@ -50,6 +52,14 @@ TESTS=(
   dev.phonebridge.app.bridge.FinishTest
   # The private link: both links work until Claude uses it, then only it; and which one the app shows.
   dev.phonebridge.app.bridge.PrivateLinkTest
+  # The link that opens Claude's "add connector" form with the name and the person's link filled in.
+  dev.phonebridge.app.bridge.AddPageTest
+  # Connecting Claude with a tap on Allow: the whole way over the private link, and what strangers and old keys get.
+  dev.phonebridge.app.bridge.SignInTest
+  # The first setup: which screen comes next, what opens by itself, and what "It works" says.
+  dev.phonebridge.app.bridge.SetupFlowTest
+  # Setup's floating guide: what it points at, and that it never covers a word or a button.
+  dev.phonebridge.app.a11y.GuideTest
   # ChatGPT beside Claude: who is asking, Claude's tool list unchanged, and ChatGPT's look-only tools that only look.
   dev.phonebridge.app.bridge.AssistantTest
 )

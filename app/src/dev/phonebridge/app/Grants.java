@@ -92,6 +92,20 @@ final class Grants {
         return new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
     }
 
+    /** The accessibility list. The extras scroll to Thumbwire's row and flash it on phones that know them, and are ignored elsewhere. */
+    static Intent accessibilityList(Context c) {
+        String row = service(c).flattenToString();
+        android.os.Bundle at = new android.os.Bundle();
+        at.putString(":settings:fragment_args_key", row);
+        return new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).putExtra(":settings:fragment_args_key", row)
+                .putExtra(":settings:show_fragment_args", at);
+    }
+
+    /** Samsung's "Installed apps" page inside Accessibility, where Thumbwire's row is. Not documented: the caller falls back to the list. */
+    static Intent samsungInstalledApps() {
+        return new Intent("com.samsung.accessibility.installed_service");
+    }
+
     static Intent notificationScreen(Context c) {
         return new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
                 .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, listener(c).flattenToString());

@@ -39,6 +39,30 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   The server itself is hardened, with automatic security updates, a firewall and a locked-down
   service. Abuse reports go to the contact on the relay's home page.
 
+## 2.3.0, December 29, 2026
+
+- **A shorter setup.** Three steps instead of four, and by count 5 taps instead of 14 up to the connect
+  step on most phones (13 instead of 23 when Android blocks the first switch). Every approval is still
+  the person's own tap; Thumbwire opens the right place and comes back by itself afterwards.
+- **The first screen is about one thing**: a picture of the switch to turn on, and the button that opens it.
+  Claude or ChatGPT is asked at the connect step, where it first matters.
+- **Connecting Claude ends with one *Allow* on the phone.** *Add to Claude* opens Claude's form filled in,
+  with no secret in it; the phone then asks whether Claude may use it, and gives Claude a key of its own.
+  *New link* ends it. The filled-in form with your link, and adding it by hand, stay as other ways.
+- **When Android blocks the switch**, one *Unlock it* button opens the right page with a picture of the
+  line to tap, and the switch opens again afterwards.
+- **A floating guide** at the top of Android's battery question and on Claude's or ChatGPT's page, once
+  Thumbwire is on. It only points: touches go through it, it stays off Android's own buttons, and it
+  goes away when the step is done.
+- **Notifications wait** until something works, so the first day needs two of Android's approvals, not four.
+- **"It works":** at the end Thumbwire gives one thing to ask and says when Claude has done it.
+- **Phones that are already set up** don't see any of this. Thumbwire Lite's setup is unchanged.
+- **Taps that an app ignores.** Some lists, such as the files in Android's own file picker, only listen
+  to a real finger. Thumbwire now presses those rows the way a screen reader does. A single tap is
+  never done twice.
+- **Tested on Android's emulator.** The new setup hasn't been through a real phone with a real Claude or
+  ChatGPT account yet. *Didn't work? Try another way* on the connect step leads to the older way.
+
 ## 2.2.0, December 27, 2026
 
 - **ChatGPT.** Pick Claude or ChatGPT on the first screen, on the connect step or under *Settings and

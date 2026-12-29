@@ -56,6 +56,22 @@
             </intent-filter>
         </activity>
 
+        <!-- "Claude wants to use your phone": opened from the page Claude sends the person to (SignIn). It shows
+             nothing unless the address names a question that is really waiting. -->
+        <activity
+            android:name=".AllowActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="thumbwire" android:host="allow" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".PermissionActivity"
             android:exported="false"

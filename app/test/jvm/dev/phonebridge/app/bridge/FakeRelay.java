@@ -208,6 +208,21 @@ final class FakeRelay {
 
     /** One request the way Claude makes it: HTTPS to the phone's own name, of which the relay only carries the bytes. */
     private JSONObject privately(Conn c, int id, String path, String body, String chat) throws Exception {
+        return exchange(c, id, "POST " + path + " HTTP/1.1\r\nHost: " + host + "\r\nContent-Type: application/json\r\n"
+                + RelayClient.CALL_HEADER + ": made-up\r\n" + (chat == null ? "" : "mcp-session-id: " + chat + "\r\n")
+                + "Connection: close\r\nContent-Length: " + body.getBytes(StandardCharsets.UTF_8).length + "\r\n\r\n" + body);
+    }
+
+    /** Any request over the private link, from Claude, a browser or a stranger. The answer's head is in "h". */
+    JSONObject anyone(String method, String path, Map<String, String> headers, String body) throws Exception {
+        int id;
+        synchronized (this) { id = (int) ++rid; }
+        StringBuilder r = new StringBuilder(method + " " + path + " HTTP/1.1\r\nHost: " + host + "\r\nConnection: close\r\n");
+        for (Map.Entry<String, String> e : headers.entrySet()) r.append(e.getKey()).append(": ").append(e.getValue()).append("\r\n");
+        return exchange(now, id, r + "Content-Length: " + body.getBytes(StandardCharsets.UTF_8).length + "\r\n\r\n" + body);
+    }
+
+    private JSONObject exchange(Conn c, int id, String request) throws Exception {
         try (ServerSocket door = new ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())) {
             Socket out = new Socket(door.getInetAddress(), door.getLocalPort()), in = door.accept();
             c.inside.put(id, in);
@@ -236,16 +251,13 @@ final class FakeRelay {
                 s.setEnabledProtocols(new String[]{"TLSv1.2"}); // after its handshake the phone sends nothing but answers
                 s.startHandshake();
                 asked.add(id);
-                byte[] b = body.getBytes(StandardCharsets.UTF_8);
-                s.getOutputStream().write(("POST " + path + " HTTP/1.1\r\nHost: " + host + "\r\nContent-Type: application/json\r\n"
-                        + RelayClient.CALL_HEADER + ": made-up\r\n" + (chat == null ? "" : "mcp-session-id: " + chat + "\r\n")
-                        + "Connection: close\r\nContent-Length: " + b.length + "\r\n\r\n" + body).getBytes(StandardCharsets.UTF_8));
+                s.getOutputStream().write(request.getBytes(StandardCharsets.UTF_8));
                 DataInputStream r = new DataInputStream(new java.io.BufferedInputStream(s.getInputStream()));
                 StringBuilder h = new StringBuilder();
                 while (h.length() < 4 || !h.substring(h.length() - 4).equals("\r\n\r\n")) h.append((char) r.readUnsignedByte());
                 byte[] a = new byte[Integer.parseInt(h.toString().split("Content-Length: ")[1].split("\r\n")[0])];
                 r.readFully(a);
-                return new JSONObject().put("s", Integer.parseInt(h.substring(9, 12))).put("b", Base64.getEncoder().encodeToString(a));
+                return new JSONObject().put("s", Integer.parseInt(h.substring(9, 12))).put("b", Base64.getEncoder().encodeToString(a)).put("h", h.toString());
             }
         }
     }

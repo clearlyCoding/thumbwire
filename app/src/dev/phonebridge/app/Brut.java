@@ -230,6 +230,42 @@ final class Brut {
         }
     }
 
+    /** A big blue circle with a check: something worked. */
+    static final class BigCheck extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        BigCheck(Context c) {
+            super(c);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        @Override
+        protected void onMeasure(int w, int h) {
+            int s = (int) px(getContext(), 64);
+            setMeasuredDimension(s, s);
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float s = getWidth(), sw = px(getContext(), 3);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(BLUE);
+            c.drawCircle(s / 2, s / 2, s / 2 - sw, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(sw);
+            p.setColor(WHITE);
+            c.drawCircle(s / 2, s / 2, s / 2 - sw, p);
+            Path check = new Path();
+            check.moveTo(s * 0.31f, s * 0.52f);
+            check.lineTo(s * 0.45f, s * 0.66f);
+            check.lineTo(s * 0.70f, s * 0.36f);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeJoin(Paint.Join.ROUND);
+            p.setStrokeWidth(px(getContext(), 5));
+            c.drawPath(check, p);
+        }
+    }
+
     // ------------------------------------------------------------------ the switch that flips by itself
 
     /** A small switch that keeps flipping on, to show what to do in Android's settings. */

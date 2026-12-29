@@ -55,13 +55,18 @@ public final class UiTree {
         public boolean interactive = true;
         /** hiddenBy is another app's floating window (not the keyboard or a system window). */
         public boolean underFloating;
+        /** The app offers a click (or a hold) on it as an accessibility action, so it can be pressed without a touch. */
+        public boolean canPress, canHold;
+        /** Only as an action, because its list handles touches itself (see where they are set). */
+        public boolean pressOnly, holdOnly;
         /** The element is itself inside a floating window. */
         public boolean inFloating;
 
         public Element copy() {
             Element c = new Element();
             c.id = id; c.kind = kind; c.cls = cls; c.text = text; c.desc = desc; c.rid = rid; c.pkg = pkg; c.window = window;
-            c.hint = hint; c.hiddenBy = hiddenBy; c.underFloating = underFloating; c.inFloating = inFloating; c.nodeId = nodeId; c.b = b; c.interactive = interactive;
+            c.hint = hint; c.hiddenBy = hiddenBy; c.underFloating = underFloating; c.inFloating = inFloating; c.nodeId = nodeId;
+            c.canPress = canPress; c.canHold = canHold; c.pressOnly = pressOnly; c.holdOnly = holdOnly; c.b = b; c.interactive = interactive;
             c.flags = new ArrayList<>(flags);
             c.parts = new ArrayList<>(parts);
             return c;
@@ -273,6 +278,11 @@ public final class UiTree {
             if (n.is("password")) text = ""; // never read what a password field holds
             boolean click = n.is("clickable"), lng = n.is("long-clickable"), scroll = n.is("scrollable"),
                     check = n.is("checkable"), edit = isEdit(cls, n);
+            // A list that handles touches itself (Android's file picker): its rows offer the hold only as an action, and some
+            // the click too. The picker does call its rows clickable (seen on Android's own), so the hold gives them away.
+            boolean canPress = n.is("click-action"), canHold = n.is("long-action"), holdOnly = canHold && !lng, pressOnly = canPress && (!click || holdOnly);
+            click |= canPress;
+            lng |= canHold;
             boolean interactive = click || lng || scroll || check || edit;
             Element me = owner;
             if (vis != null && interactive) {
@@ -290,6 +300,10 @@ public final class UiTree {
                 e.pkg = n.get("package");
                 e.window = window;
                 e.nodeId = n.get("node-id");
+                e.canPress = canPress;
+                e.canHold = canHold;
+                e.pressOnly = pressOnly;
+                e.holdOnly = holdOnly;
                 if (click) e.flags.add("click");
                 if (lng) e.flags.add("long");
                 if (scroll) e.flags.add("scroll");

@@ -1018,6 +1018,23 @@ public final class Device {
         }
     }
 
+    /**
+     * Clicks or holds a control through its own accessibility action instead of a touch, once.
+     * True when the app took it (or may have: the reply then says so), false when nothing was pressed.
+     */
+    boolean press(UiTree.Element e, boolean hold) throws IOException {
+        synchronized (uiLock) {
+            if (!useCompanion()) throw noRoute(null);
+            JSONObject r = companion.req("POST", "/action", obj("node", e.nodeId, "action", hold ? "press_hold" : "press",
+                    "class", e.cls, "at", new JSONArray().put(e.cx()).put(e.cy())), 20000);
+            if (r.optBoolean("ok")) return true;
+            if (!r.optBoolean("late")) return false;
+            touchNote.set("(The app didn't answer in time, so the " + (hold ? "long press" : "tap") + " may or may not have landed. "
+                    + "Check the screen before trying again.)");
+            return true;
+        }
+    }
+
     public void doubleTap(int x, int y) throws IOException {
         synchronized (uiLock) {
             touch(new JSONArray().put(stroke(at(x, y), 40, 0)).put(stroke(at(x, y), 40, 140)), "double tap");

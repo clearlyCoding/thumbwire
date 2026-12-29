@@ -6,29 +6,35 @@ Tick each line; note the phone, Android version and what happened when something
 
 ## A. Fresh install (as someone who has never used it)
 - [ ] Hand the phone to someone non-technical with only "set up Thumbwire". Note where they hesitate.
-- [ ] Install the APK from a file. Open Thumbwire: the welcome screen ("You lead. Claude helps.");
-      *Let Claude help* asks to allow notifications; *Not right now* closes the app.
-- [ ] Step 1, *Turn on Thumbwire*: *Open settings* lands on Thumbwire's entry (or the list).
-      Switching it on shows Android's warning. Installed from a file on Android 13+: the switch is
-      grey and the phone says "App was denied access" or "Restricted setting". Coming back shows
-      the *Grey switch* card with three steps: *Open Accessibility* (tap the grey Thumbwire, close
-      the warning); *Open app info › ⋮ › Allow restricted settings*; *Turn Thumbwire on* opens the
-      list and the switch turns on. Note the exact wording on this phone. Back in Thumbwire, step 2
-      shows by itself.
-- [ ] The four-step list: step 1 has a check, step 2 is blue. *Allow notifications* opens Thumbwire's
-      own switch; turn it on, press Back: you're back in Thumbwire, on step 3.
-- [ ] *Keep it running* shows Android's dialog over Thumbwire; *Allow* returns to Thumbwire on step 4.
-      (Samsung: add to *Never sleeping apps*.) *Skip for now* also moves on.
-- [ ] Step 4, *Connect Claude*: with a relay built in, the link appears within seconds. *Copy my
-      link* and *Open Claude* work, and the five steps on screen (*Add › Custom › Web*, name, link,
-      *Continue*, *No sign in*) match what Claude shows. After adding the connector, step 4 changes
-      by itself to "Claude is connected! One last thing". Its *Open Claude* opens your connectors;
-      *Thumbwire › Always allow* is where the screen says; *I've set Always allow* moves on to
-      *Thumbwire is on*.
-- [ ] The grey-switch card's steps match the phone, in order: *Open Accessibility* opens
-      Accessibility, where the grey Thumbwire shows the warning; only after that does *Open app
-      info* show *Allow restricted settings* under ⋮ (Samsung hides the ⋮ itself until then);
-      *Turn Thumbwire on* opens Accessibility again.
+- [ ] Install the APK from a file. Open Thumbwire: "Turn on one switch.", with a picture of Thumbwire's switch
+      (Samsung says *Tap Installed apps* first) and one button. Nothing about Claude or ChatGPT to pick
+      yet. *Not right now* closes the app. Nothing asks for notifications yet.
+- [ ] *Open the switch* opens Thumbwire's switch or the list it is in; note which, and whether Thumbwire
+      is highlighted. A short hint shows over Settings, twice, and covers no button.
+- [ ] Switch on and tap *Allow*: Thumbwire comes to the front by itself within a second or two. If not, a
+      label says *Go back to the Thumbwire app*. Note which. Switching it on later from Settings, not
+      from Thumbwire's button, doesn't bring Thumbwire up.
+- [ ] Android's battery question opens by itself, once, with *One more: tap Allow* at the top of the
+      screen, clear of the question. *Allow* goes on to *Connect Claude*; so does *Skip for now* after *Deny*.
+      Android accepts the tap on *Allow* while the label shows.
+- [ ] Blocked switch (Android 13+, installed from a file): tap the grey switch, close the message, come
+      back: "Your phone said no." *Unlock it* opens App info; *⋮ › Allow restricted settings* is there.
+      Come back: the switch opens by itself and now turns on. Note the exact words on this phone.
+- [ ] The same, but press *Unlock it* before ever touching the grey switch: the three dots are missing,
+      and the small text on the screen gets you there.
+- [ ] *Connect Claude* asks *Which one do you use?* first; picking ChatGPT changes the steps.
+- [ ] *Connect Claude*: the link appears within seconds, and *Add to Claude* opens Claude's form filled
+      in. The floating label points at *Continue*, then *Add*, moves with the page, and touches go
+      through it. Where the form asks about *Authentication*, it says *With "Sign in now" picked*.
+      It goes away when Claude connects, when you leave the browser, and when you come back.
+- [ ] *Open Thumbwire* on the page after that brings up *Claude wants to use your phone*, with nothing
+      floating over it. *Allow* goes back to the browser and Claude is connected; *Don't allow* isn't.
+      *Didn't work? Try another way* and then adding it by hand work too.
+- [ ] After adding it, Thumbwire says Claude still asks first. Its button opens your connectors, with the
+      label pointing at Thumbwire. *I've set Always allow* moves on to *Try it out*.
+- [ ] Ask Claude to "Open Maps". Back in Thumbwire: *It works. Claude opened Maps.* *Allow notifications*
+      there opens Thumbwire's own switch. *Done* shows *Thumbwire is on*.
+- [ ] With TalkBack, and with the largest text size: every screen can be read and every button reached.
 - [ ] A phone that was connected to Claude before updating goes straight to *Thumbwire is on*
       (no *Always allow* step).
 - [ ] Developer options stay off throughout; nothing mentions Wireless debugging or pairing.
@@ -63,6 +69,11 @@ Tick each line; note the phone, Android version and what happened when something
       the element within about 2 seconds.
 - [ ] Lock the phone. A tap wakes it; a swipe lock is dismissed; with a PIN, `unlock pin=…` works
       (or returns a clear failure on this phone's lock screen).
+
+- [ ] Taps an app ignores (2.3): in any app, attach a file so that Android's file picker opens. Ask Claude to
+  open a folder, then to pick a file in it. Both work the first time.
+- [ ] The same in WhatsApp's "Send to" list, with your own "Message yourself" row only. If the first tap does
+  nothing, the answer says so and the second one ticks the row. Go back without sending.
 
 ## C. Restart
 - [ ] Restart the phone and unlock it. Within a few minutes `phone_status` answers through the

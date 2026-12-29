@@ -575,6 +575,9 @@ class Api {
         o.put("bounds", bounds(b));
         o.put("clickable", n.isClickable());
         o.put("long-clickable", n.isLongClickable());
+        // Some lists handle touches themselves: their rows aren't "clickable", but offer the click as an action.
+        if (offers(n, AccessibilityNodeInfo.ACTION_CLICK) && !webNode(n)) o.put("click-action", true);
+        if (offers(n, AccessibilityNodeInfo.ACTION_LONG_CLICK) && !webNode(n)) o.put("long-action", true);
         o.put("scrollable", n.isScrollable());
         o.put("checkable", n.isCheckable());
         o.put("checked", n.isChecked());
@@ -625,6 +628,37 @@ class Api {
         return cur;
     }
 
+    private static boolean offers(AccessibilityNodeInfo n, int action) {
+        for (AccessibilityNodeInfo.AccessibilityAction a : n.getActionList()) if (a.getId() == action) return true;
+        return false;
+    }
+
+    /** A part of a web page: browsers offer actions there far more freely than apps do. */
+    private static boolean webNode(AccessibilityNodeInfo n) {
+        android.os.Bundle x = n.getExtras();
+        return x != null && x.containsKey("AccessibilityNodeInfo.chromeRole");
+    }
+
+    /**
+     * Clicks (or holds) exactly this control through its own accessibility action, once. "at" is the
+     * middle of the control as it was read: if something else is there by now, nothing is pressed.
+     */
+    private JSONObject press(AccessibilityNodeInfo n, JSONObject b, boolean hold) throws JSONException {
+        int action = hold ? AccessibilityNodeInfo.ACTION_LONG_CLICK : AccessibilityNodeInfo.ACTION_CLICK;
+        Rect r = new Rect();
+        n.getBoundsInScreen(r);
+        JSONArray at = b.getJSONArray("at");
+        CharSequence cls = n.getClassName();
+        if (!r.contains(at.getInt(0), at.getInt(1)) || !b.optString("class", "").contentEquals(cls == null ? "" : cls)
+                || !n.isVisibleToUser() || !n.isEnabled() || !offers(n, action))
+            return new JSONObject().put("ok", false).put("error", "the control moved or changed");
+        long t0 = android.os.SystemClock.uptimeMillis();
+        boolean ok = n.performAction(action);
+        // Android waits about 5 seconds for the app's answer, then says no although the app may still do it.
+        boolean late = !ok && android.os.SystemClock.uptimeMillis() - t0 > 2500;
+        return new JSONObject().put("ok", ok).put("late", late);
+    }
+
     private JSONObject nodeAction(JSONObject b) throws JSONException {
         AccessibilityNodeInfo n = resolve(b.getString("node"));
         if (n == null) return new JSONObject().put("ok", false).put("error", "element not found (screen changed?)");
@@ -633,6 +667,8 @@ class Api {
         switch (action) {
             case "click": ok = clickable(n).performAction(AccessibilityNodeInfo.ACTION_CLICK); break;
             case "long_click": ok = clickable(n).performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK); break;
+            case "press": return press(n, b, false);
+            case "press_hold": return press(n, b, true);
             case "focus": ok = n.performAction(AccessibilityNodeInfo.ACTION_FOCUS); break;
             case "scroll_forward": ok = n.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD); break;
             case "scroll_backward": ok = n.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD); break;

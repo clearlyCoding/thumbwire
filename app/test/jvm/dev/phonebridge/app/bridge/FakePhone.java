@@ -35,6 +35,17 @@ final class FakePhone implements A11yApi {
         Runnable tapped = () -> {};
         int taps;
         boolean focused, password;
+        /** A row whose list handles touches itself, as in Android's file picker: not "clickable", but it offers the action. */
+        boolean actionOnly;
+        /** The app calls it clickable, but offers the hold only as an action: how Android's file picker really describes its rows. */
+        boolean holdActionOnly;
+        /** Ignores touches, as such a list does with touches that aren't a finger's. */
+        boolean deaf;
+        /** Offers the click and the hold as accessibility actions; takesActions false: says no to them. */
+        boolean offers, takesActions = true;
+        /** The app answers the action too late for Android. */
+        boolean late;
+        int presses, holds;
         /** Text views inside it, as an app draws a code typed into one hidden field. */
         final List<String> parts = new ArrayList<>();
         /** What typing into it does; returns the error Android gives, or null. */
@@ -104,6 +115,30 @@ final class FakePhone implements A11yApi {
         f.set(o, v);
     }
 
+    /** Controls pressed through their accessibility action, as "press Name" or "press_hold Name". */
+    final List<String> pressed = new ArrayList<>();
+    /** Runs before such a press, to change the screen under it. */
+    Runnable onPress = () -> {};
+
+    private JSONObject press(JSONObject b) throws Exception {
+        onPress.run();
+        String action = b.getString("action"), node = b.getString("node");
+        JSONArray at = b.getJSONArray("at");
+        Button hit = null;
+        synchronized (this) {
+            for (Window w : windows) for (int i = 0; i < w.buttons.size(); i++)
+                if (node.equals(w.layer + ":" + i)) hit = w.buttons.get(i);
+        }
+        if (hit == null) return new JSONObject().put("ok", false).put("error", "element not found (screen changed?)");
+        if (!hit.offers || !hit.cls.equals(b.getString("class")) || !UiTree.inside(at.getInt(0), at.getInt(1), hit.b))
+            return new JSONObject().put("ok", false).put("error", "the control moved or changed");
+        pressed.add(action + " " + hit.text);
+        if (!hit.takesActions) return new JSONObject().put("ok", false).put("late", false);
+        if (action.equals("press")) hit.presses++; else hit.holds++;
+        hit.tapped.run();
+        return new JSONObject().put("ok", !hit.late).put("late", hit.late);
+    }
+
     synchronized Window add(Window w) { windows.add(w); return w; }
 
     synchronized Window top(int x, int y) {
@@ -118,12 +153,14 @@ final class FakePhone implements A11yApi {
         JSONArray a = new JSONArray();
         for (Window w : windows) {
             JSONArray kids = new JSONArray();
-            for (Button x : w.buttons) {
+            for (int k = 0; k < w.buttons.size(); k++) {
+                Button x = w.buttons.get(k);
                 JSONArray in = new JSONArray();
                 for (int i = 0; i < x.parts.size(); i++)
                     in.put(new JSONObject().put("class", "android.widget.TextView").put("package", w.pkg).put("text", x.parts.get(i))
                             .put("bounds", bounds(new int[]{x.b[0] + i * 100, x.b[1], x.b[0] + i * 100 + 90, x.b[3]})));
-                kids.put(new JSONObject().put("class", x.cls).put("package", w.pkg).put("text", x.text).put("clickable", !x.cls.endsWith("TextView"))
+                kids.put(new JSONObject().put("class", x.cls).put("package", w.pkg).put("text", x.text).put("clickable", !x.cls.endsWith("TextView") && !x.actionOnly)
+                        .put("long-clickable", x.offers && !x.actionOnly && !x.holdActionOnly).put("click-action", x.offers).put("long-action", x.offers).put("node-id", w.layer + ":" + k)
                         .put("enabled", true).put("focused", x.focused).put("password", x.password).put("bounds", bounds(x.b)).put("children", in));
             }
             a.put(new JSONObject().put("title", w.title).put("type", w.type).put("bounds", bounds(w.b)).put("active", w.focused)
@@ -154,7 +191,7 @@ final class FakePhone implements A11yApi {
                 return;
             }
             w.taps++;
-            for (Button b : w.buttons) if (UiTree.inside(x, y, b.b)) { b.taps++; act = b.tapped; }
+            for (Button b : w.buttons) if (UiTree.inside(x, y, b.b)) { b.taps++; act = b.deaf ? null : b.tapped; }
         }
         if (act != null) act.run();
     }
@@ -169,6 +206,7 @@ final class FakePhone implements A11yApi {
             switch (path) {
                 case "/windows": case "/tree": return state();
                 case "/gesture": gesture(body.getJSONArray("strokes")); return new JSONObject().put("ok", true).put("outcome", "completed");
+                case "/action": return press(body);
                 case "/type": {
                     JSONArray at = body.getJSONArray("bounds");
                     synchronized (this) {

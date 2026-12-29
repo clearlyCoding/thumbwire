@@ -124,7 +124,7 @@ repository. Put your fork's address in the script's `REPO=` line and run your co
 
 You lead. Claude helps.
 
-1. Open Thumbwire, tap *Let Claude help* and follow its steps. If the accessibility switch is grey,
+1. Open Thumbwire, tap *Open the switch* and follow its steps. If the accessibility switch is grey,
    that's Android being careful with apps installed from a file: the app shows you the way through.
 2. On *Connect Claude*, tap *Copy my link*. With your own relay it starts with
    `https://relay.yourdomain.com/p/`. **That link is the key to your phone. Don't share it.**

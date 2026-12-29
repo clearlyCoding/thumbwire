@@ -24,6 +24,7 @@ import dev.phonebridge.app.bridge.McpServer;
 import dev.phonebridge.app.bridge.Flavor;
 import dev.phonebridge.app.bridge.Notifs;
 import dev.phonebridge.app.bridge.RelayClient;
+import dev.phonebridge.app.bridge.SignIn;
 import dev.phonebridge.app.bridge.Tools;
 
 /**
@@ -76,6 +77,13 @@ public final class Bridge {
         this.dev = new Device(ctx, a11y);
         this.notifs = new Notifs(dev);
         this.audit = new Audit(ctx.getFilesDir());
+        this.signIn = new SignIn(new SignIn.Store() {
+            @Override
+            public String load() { return prefs.getString("sign_in", ""); }
+
+            @Override
+            public void save(String s) { prefs.edit().putString("sign_in", s).apply(); }
+        }, () -> prefs.getString("ptoken", ""), ctx.getPackageName());
         this.tools = new Tools(ctx, dev, notifs, audit);
         InAppA11y.setNotificationHook(this::notificationsChanged);
         Assistant.choose(Assistant.byId(prefs.getString("assistant", "")));
@@ -262,6 +270,7 @@ public final class Bridge {
     public int companionPort() { return prefs.getInt("cport", lite ? 8776 : 8766); }
 
     public void rotateToken() {
+        signIn.forget();
         SharedPreferences.Editor e = prefs.edit().putString("token", randomHex(24)).putString("ptoken", randomHex(24)).putLong("claude_seen", 0)
                 .remove("old_link_users").remove("left_behind");
         // The way out when the private link can't work any more (another relay, no certificate): only
@@ -273,6 +282,24 @@ public final class Bridge {
             stopAll();
             startAll();
         }
+    }
+
+    /** The link with nothing secret in it, for "Add to Claude" with a tap on Allow; null while the private link isn't ready. */
+    public String signInUrl() {
+        RelayClient r = relay;
+        return r == null || !r.connected ? null : SignIn.link(r.privateBase());
+    }
+
+    /** Claude used the phone in the last few seconds, so a tap on Allow could be Claude's own. */
+    public boolean claudeIsActive() {
+        McpServer m = server;
+        return m != null && System.currentTimeMillis() - m.lastRequest < 10_000;
+    }
+
+    /** The person's answer on the Allow screen: the address to open in the browser, or null when the question is gone. */
+    public String answerSignIn(String id, boolean allow) {
+        RelayClient r = relay;
+        return r == null ? null : signIn.answer(id, allow, r.privateHost);
     }
 
     public String connectorUrl() {
@@ -526,6 +553,7 @@ public final class Bridge {
             return;
         }
         relay.calls = tools.journal; // an action whose answer is lost with the connection isn't done twice
+        relay.signIn = signIn;
         relay.start();
         // A new network (Wi-Fi to mobile data, and back) silently breaks the old connection: reconnect at once.
         netCallback = new android.net.ConnectivityManager.NetworkCallback() {
@@ -559,6 +587,9 @@ public final class Bridge {
 
     /** The connection's ups and downs, for "Copy logs". */
     private final LinkLog linkLog;
+
+    /** Connecting Claude with a tap on Allow. */
+    public final SignIn signIn;
 
     private void reconnectRelay() {
         RelayClient r = relay;

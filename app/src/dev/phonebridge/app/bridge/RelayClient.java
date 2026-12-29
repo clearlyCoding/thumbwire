@@ -85,6 +85,9 @@ public final class RelayClient {
 
     public volatile Calls calls;
 
+    /** Connecting Claude with a tap on Allow instead of a secret link, or null for only the link. Private link only. */
+    public volatile SignIn signIn;
+
     private final URI uri;
     private final Signer signer;
     private final int localPort;
@@ -490,13 +493,22 @@ public final class RelayClient {
         watch.setDaemon(true);
         watch.start();
         java.util.concurrent.atomic.AtomicLong calls = new java.util.concurrent.atomic.AtomicLong();
-        PrivateLink priv = new PrivateLink(w, () -> tls, (method, path, headers, body, out) -> {
+        PrivateLink priv = new PrivateLink(w, () -> tls, (method, path, query, headers, body, out) -> {
             // Named by this phone: the relay can't see these calls. It is noted before anything runs, and
             // nothing runs once the connection is over: Claude's next try could overtake it.
             String call = link.id + ".p" + calls.incrementAndGet();
             if (!link.begin(call, false)) throw new IOException("the connection to the relay is over");
             PrivateLink.Reply[] r = {null};
-            boolean failed = local(call, method, path, headers, body, r);
+            SignIn si = signIn;
+            SignIn.Request q = SignIn.mine(path) ? new SignIn.Request(method, path, query, headers, body) : null;
+            String to = q == null ? path : si == null ? null : si.admit(q);
+            if (to == null) {
+                r[0] = si == null ? new PrivateLink.Reply(404, java.util.Collections.emptyMap(), new byte[0]) : si.handle(q, privateHost);
+                link.send(call, () -> out.send(r[0]), r[0].body.length, false, false);
+                return;
+            }
+            for (String k : PrivateLink.SIGN_IN_HEADERS) headers.remove(k); // the key stays here
+            boolean failed = local(call, method, to, headers, body, r);
             // Host names are public, so strangers knock: only an accepted secret link counts as Claude using the phone.
             boolean claude = r[0].status != 404 && !path.equals("/healthz");
             link.send(call, () -> out.send(r[0]), r[0].body.length, failed, claude);
