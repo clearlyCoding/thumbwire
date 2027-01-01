@@ -3,9 +3,6 @@ package dev.phonebridge.app.bridge;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import com.sun.net.httpserver.HttpServer;
-
-import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -75,22 +72,16 @@ public class RelayDropTest {
 
     public static void main(String[] args) throws Exception {
         int relayPort = Integer.parseInt(args[0]);
-        HttpServer phone = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        phone.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
-        phone.createContext("/", x -> {
-            JSONObject p = new JSONObject(new String(x.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)).getJSONObject("params");
+        LocalServer phone = new LocalServer((path, headers, in) -> {
+            JSONObject p = new JSONObject(new String(in, StandardCharsets.UTF_8)).getJSONObject("params");
             String text = "read";
             if (p.getString("name").equals("tap")) text = "Tapped Send (" + taps.incrementAndGet() + ").\nScreen now:\nprivate things";
             try { Thread.sleep(answerMs); } catch (InterruptedException ignored) { }
             text += "x".repeat(p.getJSONObject("arguments").optInt("pad"));
             byte[] b = new JSONObject().put("jsonrpc", "2.0").put("id", 1).put("result", new JSONObject().put("content",
                     new JSONArray().put(new JSONObject().put("type", "text").put("text", text)))).toString().getBytes(StandardCharsets.UTF_8);
-            x.getResponseHeaders().add("Content-Type", "application/json");
-            x.sendResponseHeaders(200, b.length);
-            x.getResponseBody().write(b);
-            x.close();
+            return new LocalServer.Answer(200, b).with("Content-Type", "application/json");
         });
-        phone.start();
 
         ServerSocket proxy = new ServerSocket(0);
         Thread acc = new Thread(() -> {
@@ -98,8 +89,7 @@ public class RelayDropTest {
                 while (true) {
                     Socket a = proxy.accept(), b = new Socket("127.0.0.1", relayPort);
                     Socket[] pair = {a, b};
-                    if (!silent) { } else socks.clear(); // the silent network is left behind; new connections work
-                    if (!silent) socks.add(a);
+                    if (!silent) socks.add(a); // what was open when the network went silent stays silent; new connections work
                     pump(a, b, pair, true);
                     pump(b, a, pair, false);
                 }
@@ -122,7 +112,7 @@ public class RelayDropTest {
                 s.update(d);
                 return s.sign();
             }
-        }, phone.getAddress().getPort(), "test", (c, b, e) -> { if (c) connects.incrementAndGet(); });
+        }, phone.port(), "test", (c, b, e) -> { if (c) connects.incrementAndGet(); });
         List<String> lost = new CopyOnWriteArrayList<>(), answered = new CopyOnWriteArrayList<>();
         rc.calls = new RelayClient.Calls() {
             @Override public void answered(String call) { answered.add(call); }
@@ -159,8 +149,12 @@ public class RelayDropTest {
         int n2 = connects.get();
         silent = true;
         long gone = until(() -> connects.get() > n2, 60000);
+        long asked = System.currentTimeMillis();
+        r = post(h, url, "screen", 0);
+        asked = System.currentTimeMillis() - asked;
         silent = false;
         check(gone < 13000, "a silent connection noticed and replaced in " + gone + " ms (was up to 80 s)");
+        check(r.startsWith("200") && asked < 2000, "the new one answers at once, though the relay still holds the silent one: " + asked + " ms");
 
         // A big answer on a slow network isn't a dead connection.
         until(() -> rc.connected, 5000);

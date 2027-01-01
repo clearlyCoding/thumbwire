@@ -93,6 +93,8 @@ final class Floating {
     boolean notUnderUnlessMeant(int x, int y) throws Tools.Bad {
         Over o = look(x, y);
         if (o == null) return false;
+        // The voice call's own window has a button that ends the call: a second tap doesn't get through to that one.
+        if (CallCard.CALL_APPS.contains(o.pkg)) throw new Tools.Bad(message(o, x, y, false));
         synchronized (this) {
             long now = System.currentTimeMillis();
             boolean again = refusedAt != null && now - refusedTime < AGAIN_MS && refusedPkg.equals(o.pkg)
@@ -232,10 +234,7 @@ final class Floating {
     /** Drags it and waits until it stands still. Holding it still before letting go keeps Android from throwing it further. */
     private void move(Over o, int[] g, int x, int y) {
         try {
-            JSONArray pts = new JSONArray().put(new JSONArray().put(g[0]).put(g[1])).put(new JSONArray().put(g[2]).put(g[3]));
-            int way = Math.abs(g[2] - g[0]) + Math.abs(g[3] - g[1]), hold = Math.max(20, way / 10);
-            for (int i = 0; i < hold; i++) pts.put(new JSONArray().put(g[2] + (i % 2 == 0 ? 3 : 0)).put(g[3]));
-            dev.stroke(pts, 1000);
+            dragAndHold(g);
             Over last = null;
             long end = System.currentTimeMillis() + settleMs;
             while (System.currentTimeMillis() < end) {
@@ -255,6 +254,100 @@ final class Floating {
         dev.takeTouchNote(); // about this drag, not the touch asked for; the check above settles it
     }
 
+    private void dragAndHold(int[] g) throws java.io.IOException {
+        JSONArray pts = new JSONArray().put(new JSONArray().put(g[0]).put(g[1])).put(new JSONArray().put(g[2]).put(g[3]));
+        int way = Math.abs(g[2] - g[0]) + Math.abs(g[3] - g[1]), hold = Math.max(20, way / 10);
+        for (int i = 0; i < hold; i++) pts.put(new JSONArray().put(g[2] + (i % 2 == 0 ? 3 : 0)).put(g[3]));
+        dev.stroke(pts, 1000);
+    }
+
+    // ------------------------------------------------------------------ closing one
+
+    /** What press_key takes for closing the floating window. */
+    static final java.util.Set<String> CLOSE = new java.util.HashSet<>(java.util.Arrays.asList("close_floating", "close_floating_window",
+            "close_pip", "close_picture_in_picture", "dismiss_floating", "dismiss_floating_window", "dismiss_pip"));
+
+    /** The picture-in-picture window in a /windows or /tree answer (Android shows one at a time), or null. calls: count an assistant's own call too. */
+    static Over pip(List<UiTree.Win> wins, boolean calls) {
+        UiTree.Win top = null;
+        for (UiTree.Win w : wins)
+            if (w.pip && w.bounds != null && (calls || !CallCard.CALL_APPS.contains(w.pkg)) && (top == null || w.layer > top.layer)) top = w;
+        return top == null ? null : new Over(top.title, top.pkg, top.bounds, true);
+    }
+
+    /** The app of the floating video or map on the screen, or null. */
+    String app() {
+        JSONObject d = windows();
+        Over o = d == null ? null : pip(UiTree.windows(d), false);
+        return o == null ? null : o.pkg;
+    }
+
+    /** Whether x,y is on a picture-in-picture window now. */
+    boolean isPip(int x, int y) {
+        JSONObject d = windows();
+        Over o = d == null ? null : at(d, x, y);
+        return o != null && o.pip;
+    }
+
+    /** Where the floating window is, to tell afterwards whether it moved or closed; null when there is none. */
+    int[] where() {
+        JSONObject d = windows();
+        Over o = d == null ? null : pip(UiTree.windows(d), true);
+        return o == null ? null : o.b;
+    }
+
+    /**
+     * Where Android's own X for a dragged picture-in-picture window is: in the middle at the
+     * bottom, about 100 to 150 dp up, and it pulls the window in from some way off. x1, y1, x2, y2;
+     * lower: a second try nearer the edge, for phones that draw it further down.
+     */
+    static int[] closing(int[] w, int[] size, boolean lower) {
+        int[] on = UiTree.intersect(w, new int[]{0, 0, size[0], size[1]}); // tucked away at the side, only a strip shows
+        if (on == null) return null;
+        int dp100 = Math.min(size[0], size[1]) / 4; // about 100 dp on a phone, whatever its resolution
+        return new int[]{(on[0] + on[2]) / 2, (on[1] + on[3]) / 2, size[0] / 2, size[1] - dp100 * (lower ? 7 : 12) / 10};
+    }
+
+    /** Drags the floating window onto Android's X and checks that it went. media: to quieten an app that plays on. */
+    String close(Media media) throws Tools.Bad {
+        JSONObject d = windows();
+        if (d == null) throw new Tools.Bad("Thumbwire can't see the windows on the screen right now, so it closed nothing. Try again in a moment.");
+        Over o = pip(UiTree.windows(d), false);
+        if (o == null) {
+            Over call = pip(UiTree.windows(d), true);
+            return call == null ? "There is no floating window on the screen, so there is nothing to close."
+                    : "The only floating window is the voice call with " + name(call) + " itself. Closing it could end the call, so Thumbwire left it.";
+        }
+        if (!mayMove.test(o.pkg)) throw new Tools.Bad("The floating window belongs to an app that is blocked in Thumbwire's privacy settings, so Thumbwire left it. "
+                + "The user can change that in Thumbwire › Privacy, or drag it to the X at the bottom themselves.");
+        String name = name(o), app = o.pkg.isEmpty() ? null : o.pkg;
+        boolean played = app != null && media.playing(app);
+        for (int tries = 0; tries < 2; tries++) {
+            int[] g = closing(o.b, UiTree.size(d), tries > 0);
+            if (g == null) break;
+            try {
+                dragAndHold(g);
+            } catch (java.io.IOException ignored) {
+                // it may have reached the screen all the same: the check below settles it
+            }
+            dev.takeTouchNote();
+            long end = System.currentTimeMillis() + settleMs;
+            boolean gone;
+            do {
+                Device.sleep(150);
+                JSONObject now = windows();
+                if (now != null) d = now;
+                Over left = pip(UiTree.windows(d), false);
+                gone = now != null && (left == null || !left.pkg.equals(o.pkg));
+                if (left != null && !gone) o = left;
+            } while (!gone && System.currentTimeMillis() < end);
+            if (gone) return "Closed the floating window " + name + "." + (!played ? "" : app != null && media.quiet(app)
+                    ? " It was still playing, so Thumbwire paused it too." : media.playing(app) ? " Its sound is still playing: use media stop." : "");
+        }
+        return "NOT CLOSED: the floating window " + name + " is still on the screen, at [" + o.b[0] + "," + o.b[1] + "][" + o.b[2] + "," + o.b[3]
+                + "], after Thumbwire dragged it to the X at the bottom twice. Tap it once, look with screen mode=screenshot and tap the X on it.";
+    }
+
     private JSONObject windows() {
         if (!dev.useCompanion()) return null;
         try {
@@ -264,5 +357,5 @@ final class Floating {
         }
     }
 
-    static final String HOW = "Move the floating window first (swipe it to another part of the screen) or scroll until the target is clear of it, then try again.";
+    static final String HOW = "Move the floating window first (swipe it to another part of the screen), or scroll until the target is clear of it, then try again. If the user is done with it, press_key key=close_floating closes it.";
 }

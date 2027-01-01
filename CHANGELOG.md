@@ -39,6 +39,48 @@ changelog in [relay/CHANGELOG.md](relay/CHANGELOG.md). The public relay is
   The server itself is hardened, with automatic security updates, a firewall and a locked-down
   service. Abuse reports go to the contact on the relay's home page.
 
+## 2.4.0, December 31, 2026
+
+- **Floating windows can be closed.** `press_key close_floating` drags a floating video or map to Android's X and checks
+  that it went. The screen reading names the floating window and says how to close it.
+- **Media controls check what happened.** Pause, play and stop go to the app you mean (the one named, the floating one or the
+  one playing), and the answer says whether it really stopped or started.
+- **Home and recent apps are checked**, and pressed once more when nothing happened. After an approval in the assistant's app,
+  Thumbwire also goes back to the home screen or recent apps, not only to an app.
+- **More steps say when nothing changed:** back, enter, swipes, opening links and pages, and pasted text that isn't in the field.
+- **A few seconds without signal no longer end the connection.** A silent connection is dropped only when a new one can come up.
+- **No more long waits after changing networks.** Going back and forth between Wi-Fi and mobile data about six times could make
+  the next answer take over a minute. Unused connections inside the phone no longer hold anything up, and none is left behind.
+- **File actions are stricter** about the file names they accept.
+- **After a drop, the assistant is told what was already done** and to carry on by itself. The same step tried three times
+  without effect gets a clear stop.
+- **The line at the top stays up** while Claude is on a screen it opened. Between steps it says it's thinking, it says when the
+  voice chat has ended, and *Opened by Claude* when Claude has gone quiet. It goes when you're back in Claude's app or go elsewhere.
+- **It says why it's muted:** *Muted for your call*, *Muted so you can watch your video*, or the app you're listening to. Android
+  doesn't tell apps this, so Thumbwire works it out from what has the sound; it needs notification access.
+- **Unmute, on that line.** It pauses the video or music that took the sound. There is no button during a call. The rest of the
+  line lets touches through to the app under it.
+- **Apps you block stay hidden in more places:** beside another app, in the notification shade, in recent apps and through links.
+- **Only your own finger can show an assistant more.** Unticking a hidden detail, opening up a blocked or labels-only app and
+  switching on *Finish what I ask* ignore taps made by Claude or ChatGPT. They can still hide more. Screen readers keep working:
+  with one on, those switches wait until the assistant has been still for five seconds.
+- **"Nothing changed" is right after unlocking too.** Going home from the lock screen could say it although home had opened.
+- **Codes are hidden however they're written** (spaced out, with dashes, in other digits), the activity log keeps no typed or
+  searched words, and pausing Thumbwire also stops a step that's under way: no more text, Enter, tap or swipe is started after it,
+  and a scroll or swipe that is still moving ends there.
+  Android's own log on the phone then gets the kind and times of the last step, never its words.
+- **Enter only follows text that arrived.** With two apps on the screen, Android can give a web page an empty paste, or the text copied
+  before. Thumbwire now checks that the app is in front, taps the text box if it isn't, and leaves Enter alone when it can't be sure. In a
+  web terminal it presses the keys itself on Android 13 and newer, without the clipboard, and only then Enter. On older phones, and for text
+  of several lines or over 200 characters, it pastes and waits until the page shows the text. A box that takes only a few characters keeps the ones that fit.
+- **The paste key works in the browser.** Android often names the browser's outer frame as the place with the cursor, and that takes
+  no paste. Thumbwire now looks inside it for the text box.
+- **Pausing a video can't hang up on you.** Pause and stop no longer reach the voice chat itself, nor does a repeated tap on its window.
+- **Shorter guidance for the assistant**, so that all of it is read: finish the whole job, don't ask again, what to do after a drop.
+- **Relay code:** a phone that comes back while its old connection still hangs is answered at once, not after 5 seconds.
+- **Tested mostly on Android's emulator.** On a real phone so far: the update from 2.3, the connection, opening apps, and
+  reading and scrolling the screen.
+
 ## 2.3.0, December 29, 2026
 
 - **A shorter setup.** Three steps instead of four, and by count 5 taps instead of 14 up to the connect

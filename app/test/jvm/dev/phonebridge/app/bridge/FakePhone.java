@@ -85,8 +85,26 @@ final class FakePhone implements A11yApi {
     /** Keys pressed; keysWork false: Android refuses them. */
     final List<String> keys = new ArrayList<>();
     boolean keysWork = true;
+    /** What a key does to the screen. */
+    java.util.function.Consumer<String> onKey = k -> {};
+    /** Players the media controls see, and the media keys sent. */
+    final List<Media.Player> players = new ArrayList<>();
+    final List<Integer> mediaKeys = new ArrayList<>();
+    boolean seesPlayers = true;
+    java.util.function.IntConsumer onMediaKey = c -> {};
     volatile boolean locked;
+    /** The lock screen has no PIN, pattern or password. */
+    boolean swipeLock;
     final Tools tools;
+    /** Apps and pages Android was asked to open. */
+    final List<JSONObject> started = new ArrayList<>();
+    java.util.function.Consumer<JSONObject> onStart = b -> {};
+    /** What was done with notifications directly, when Thumbwire has notification access. */
+    final List<JSONObject> notifActs = new ArrayList<>();
+    boolean seesNotifs;
+    /** The notifications there are and what acting on one does, for a phone that has some. */
+    static java.util.function.Supplier<JSONObject> notifList;
+    static java.util.function.Consumer<JSONObject> notifAct;
     /** Runs at the start of every gesture. */
     Runnable onGesture = () -> {};
 
@@ -97,7 +115,7 @@ final class FakePhone implements A11yApi {
         dev.lock = new Device.Lock() {
             @Override public boolean awake() { return true; }
             @Override public boolean keyguard() { return locked; }
-            @Override public boolean secure() { return locked; }
+            @Override public boolean secure() { return locked && !swipeLock; }
         };
         set(dev, "readyUntil", Long.MAX_VALUE);
         set(dev, "labelsAt", System.currentTimeMillis() + 3_600_000);
@@ -105,8 +123,15 @@ final class FakePhone implements A11yApi {
         f.setAccessible(true);
         @SuppressWarnings("unchecked") Map<String, String> labels = (Map<String, String>) f.get(dev);
         labels.put("org.test", "Test");
+        for (String l : new String[]{"Video", "Music", "Launcher"}) labels.put("org." + l.toLowerCase(java.util.Locale.ROOT), l);
         JSONObject spec = new JSONObject(new String(Files.readAllBytes(Paths.get("assets/tools.json")), StandardCharsets.UTF_8));
         tools = new Tools(ctx, dev, null, null, new Flavor(false), spec);
+        dev.homeApp = () -> "org.launcher";
+        tools.playersNow = () -> {
+            if (!seesPlayers) throw new Tools.Bad("no notification access");
+            return new ArrayList<>(players);
+        };
+        tools.mediaKey = c -> { mediaKeys.add(c); onMediaKey.accept(c); };
     }
 
     static void set(Object o, String field, Object v) throws Exception {
@@ -196,8 +221,23 @@ final class FakePhone implements A11yApi {
         if (act != null) act.run();
     }
 
+    /** What typing answers besides that it went in, such as that the text can't be seen in the field. */
+    JSONObject typeSays;
+    /** The app each key was meant for; empty for whichever has the focus. */
+    final List<String> keyApps = new ArrayList<>();
+
     @Override public boolean available() { return true; }
-    @Override public boolean notificationsAvailable() { return false; }
+    @Override public boolean notificationsAvailable() { return seesNotifs; }
+    @Override public JSONObject notif(String m, String path, JSONObject body, int t) throws IOException {
+        if (m.equals("GET") && notifList != null) return notifList.get();
+        notifActs.add(body);
+        if (notifAct != null) notifAct.accept(body);
+        try {
+            return new JSONObject().put("ok", true).put("pressed", "x").put("via", "x");
+        } catch (org.json.JSONException e) {
+            throw new IOException(e);
+        }
+    }
     @Override public void forget() {}
     @Override public Raw raw(String m, String p, JSONObject b, int t) throws IOException { throw new IOException("no such endpoint"); }
 
@@ -218,7 +258,9 @@ final class FakePhone implements A11yApi {
                                 x.text = body.getString("text");
                                 boolean there = false; // some pages go on by themselves once a field is full
                                 for (Window v : windows) there |= v.buttons.contains(x);
-                                return new JSONObject().put("ok", true).put("method", "accessibility set-text").put("went_on", !there);
+                                JSONObject r = new JSONObject().put("ok", true).put("method", "accessibility set-text").put("went_on", !there).put("app", "com.chat");
+                                if (typeSays != null) for (String k : typeSays.keySet()) r.put(k, typeSays.get(k));
+                                return r;
                             }
                     }
                     return new JSONObject().put("ok", false).put("error", "no focused text field");
@@ -226,6 +268,12 @@ final class FakePhone implements A11yApi {
                 case "/key":
                     if (!keysWork) return new JSONObject().put("ok", false).put("unsupported", true);
                     keys.add(body.getString("key"));
+                    keyApps.add(body.optString("app"));
+                    onKey.accept(body.getString("key"));
+                    return new JSONObject().put("ok", true);
+                case "/start":
+                    started.add(body);
+                    onStart.accept(body);
                     return new JSONObject().put("ok", true);
                 case "/state": {
                     String pkg = "";

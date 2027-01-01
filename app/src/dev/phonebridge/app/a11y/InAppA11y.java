@@ -30,6 +30,12 @@ public final class InAppA11y implements A11yApi {
         }
 
         @Override
+        public void show(String text, String button, Runnable tapped) {
+            ThumbwireA11yService s = ThumbwireA11yService.instance;
+            if (s != null) s.strip.show(text, button, tapped);
+        }
+
+        @Override
         public boolean showing() {
             ThumbwireA11yService s = ThumbwireA11yService.instance;
             return s != null && s.strip.showing();
@@ -39,6 +45,12 @@ public final class InAppA11y implements A11yApi {
         public void hideAfter(long ms) {
             ThumbwireA11yService s = ThumbwireA11yService.instance;
             if (s != null) s.strip.hideAfter(ms);
+        }
+
+        @Override
+        public void working(boolean on) {
+            ThumbwireA11yService s = ThumbwireA11yService.instance;
+            if (s != null) s.strip.working(on);
         }
     };
 

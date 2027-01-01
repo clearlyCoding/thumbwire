@@ -7,7 +7,9 @@ public final class Log {
     public static int v(String t, String m, Throwable e) { return 0; }
     public static int d(String t, String m) { return 0; }
     public static int d(String t, String m, Throwable e) { return 0; }
-    public static int i(String t, String m) { return 0; }
+    /** What was logged with i, for tests that check a line. */
+    public static final java.util.List<String> LINES = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+    public static int i(String t, String m) { LINES.add(m); return 0; }
     public static int i(String t, String m, Throwable e) { return 0; }
     public static int w(String t, String m) { return 0; }
     public static int w(String t, String m, Throwable e) { return 0; }

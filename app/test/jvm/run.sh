@@ -40,12 +40,16 @@ TESTS=(
   dev.phonebridge.app.bridge.QuietLinkTest
   # Taps on a pretend phone: a button under a floating window is still tapped, once, and a tap that changes nothing says so.
   dev.phonebridge.app.bridge.TouchTest
+  # Closing a floating video, pausing the right player and saying whether it stopped; home, recent apps and other keys checked.
+  dev.phonebridge.app.bridge.NavMediaTest
   # Lists that ignore touches which aren't a finger's (Android's file picker): pressed through the row's own action, once.
   dev.phonebridge.app.bridge.IgnoredTapTest
   # The connection drops in the middle of a tap: noticed and back in under 5 seconds, and never a second tap.
   dev.phonebridge.app.bridge.DropTest
   # The same over the private link, where the relay only carries encrypted bytes.
   "dev.phonebridge.app.bridge.DropTest private"
+  # Connections left open and unused never hold up the next request, however often the network changes.
+  dev.phonebridge.app.bridge.OpenLinksTest
   # What Claude is told after an answer got lost with the connection.
   dev.phonebridge.app.bridge.JournalTest
   # "Finish what I ask", and a verification code entered to the end, one box or one per digit, without Claude seeing it.
@@ -62,6 +66,8 @@ TESTS=(
   dev.phonebridge.app.a11y.GuideTest
   # ChatGPT beside Claude: who is asking, Claude's tool list unchanged, and ChatGPT's look-only tools that only look.
   dev.phonebridge.app.bridge.AssistantTest
+  # Showing an assistant more takes the person's own finger; hiding more doesn't.
+  dev.phonebridge.app.bridge.OwnHandTest
 )
 PIDS=()
 for t in "${TESTS[@]}"; do

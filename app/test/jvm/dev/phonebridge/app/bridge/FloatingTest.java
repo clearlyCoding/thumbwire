@@ -110,6 +110,10 @@ public final class FloatingTest {
         check("the same tap again reaches the floating window", refusal(f, 805, 1830, true).isEmpty());
         check("only once", !refusal(f, 800, 1825, true).isEmpty());
         check("a different spot on it is asked about again", !refusal(f, 620, 1720, true).isEmpty());
+        now[0] = data(dialer(), win("Voice", "com.anthropic.claude", "TYPE_APPLICATION", CORNER, 9, false));
+        why = refusal(f, 800, 1825, true);
+        check("the voice call's own window: refused, with no way through to its end button",
+                why.contains("touched nothing") && !why.contains("same tap again") && !refusal(f, 800, 1825, true).isEmpty());
         now[0] = data(dialer(), maps(), win("Notification shade", "com.android.systemui", "TYPE_SYSTEM", FULL, 20, true));
         check("the open notification shade is on top of it: goes ahead", refusal(f, 800, 1825, false).isEmpty());
         now[0] = data(dialer(), maps(), win("Status bar", "com.android.systemui", "TYPE_SYSTEM", "[0,0][1080,90]", 20, false));

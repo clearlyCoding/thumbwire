@@ -65,6 +65,11 @@ public final class Redactor {
     static final String NOT_AFTER = "(?![\\p{L}\\p{N}/:%_=-]|[.,][\\p{N}]|\\s?(?:%|px|ms|mb|gb|kb|km|kg|mg|min|mins|hrs?|years?|days?|am|pm|usd|eur|gbp|inr|rs)\\b)";
     /** 4-8 digits standing alone, or 3+3 / 4+4 digits split by a space or dash. */
     static final Pattern CODE_NUM = Pattern.compile(NOT_BEFORE + "(\\d{4,8}|\\d{3}[ -]\\d{3}|\\d{4}[ -]\\d{4})" + NOT_AFTER, Pattern.CASE_INSENSITIVE);
+    /** The same, written out: one digit at a time (4 8 2 9 1 3) or in pairs (48 29 13). */
+    static final Pattern CODE_SPACED = Pattern.compile("(?<![\\p{L}\\p{N}$€£¥₹#@+/=_.:,-])(?<!\\d[ -])(\\d(?:[ -]\\d){3,7}|\\d\\d(?:[ -]\\d\\d){2,3})(?![\\p{L}\\p{N}/:%_=-]|[.,]\\d|[ -]\\d)");
+    /** A line that is nothing but the number, as it is or as one element of a screen listing. */
+    static final Pattern ALONE = Pattern.compile("[\\s\\p{Pi}\\p{Pf}\\p{Ps}\\p{Pe}\"'*>.:-]*");
+    static final Pattern LISTED = Pattern.compile("^\\s*\\[\\d+\\] \\S+ \"([^\"]*)\"");
     /** Letters and digits mixed, 6-8 long (X7K9P2), or a short prefix and digits (G-482913). */
     static final Pattern CODE_ALNUM = Pattern.compile("(?<![\\p{L}\\p{N}_#-])((?=[A-Z0-9]*\\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{6,8}|[A-Z]{1,3}-\\d{4,8})(?![\\p{L}\\p{N}_-])");
 
@@ -154,13 +159,93 @@ public final class Redactor {
 
     // ------------------------------------------------------------------ find
 
-    /** Secrets in text, by line: non-overlapping, in order. */
+    /**
+     * The text as a reader sees it: every script's digits as 0-9, every kind of space and hyphen as the plain one,
+     * and nothing invisible in between. from and to say where each character came from.
+     */
+    private static final class Plain {
+        final String text;
+        final int[] from, to;
+
+        Plain(String s) {
+            StringBuilder b = new StringBuilder(s.length());
+            from = new int[s.length()];
+            to = new int[s.length()];
+            for (int i = 0, n; i < s.length(); i += n) {
+                int c = s.codePointAt(i);
+                n = Character.charCount(c);
+                if (c > 0x7f) {
+                    int t = Character.getType(c);
+                    if (t == Character.FORMAT) continue;
+                    if (t == Character.DECIMAL_DIGIT_NUMBER) c = '0' + Character.digit(c, 10);
+                    else if (t == Character.SPACE_SEPARATOR) c = ' ';
+                    else if (c == 0x2010 || c == 0x2011 || c == 0x2212) c = '-';
+                }
+                if (c <= 0x7f) {
+                    from[b.length()] = i;
+                    to[b.length()] = i + n;
+                    b.append((char) c);
+                } else for (int k = 0; k < n; k++) {
+                    from[b.length()] = i + k;
+                    to[b.length()] = i + k + 1;
+                    b.append(s.charAt(i + k));
+                }
+            }
+            text = b.toString();
+        }
+    }
+
+    private static boolean ascii(String s) {
+        for (int i = 0; i < s.length(); i++) if (s.charAt(i) > 0x7f) return false;
+        return true;
+    }
+
+    /** Secrets in text, by line: non-overlapping, in order. A value is as a reader sees it, in plain digits. */
     public List<Hit> find(String text) {
+        if (text == null || text.isEmpty()) return new ArrayList<>();
+        if (ascii(text)) return findPlain(text);
+        Plain p = new Plain(text);
         List<Hit> hits = new ArrayList<>();
-        if (text == null || text.isEmpty()) return hits;
+        for (Hit h : findPlain(p.text)) hits.add(new Hit(p.from[h.start], p.to[h.end - 1], h.kind, h.value));
+        return hits;
+    }
+
+    /** A line's own words: an element's label in a screen listing, the whole line otherwise. */
+    private static String words(String line) {
+        Matcher m = LISTED.matcher(line);
+        return m.find() ? m.group(1) : line;
+    }
+
+    /** The number stands alone on its line, and the line before or after it says that it's a code. */
+    private static boolean named(String[] lines, int at, int start, int end) {
+        String line = lines[at];
+        Matcher l = LISTED.matcher(line);
+        int from = 0, to = line.length();
+        boolean listed = l.find();
+        if (listed) {
+            if (start < l.start(1) || end > l.end(1)) return false;
+            from = l.start(1);
+            to = l.end(1);
+        }
+        if (!ALONE.matcher(line.substring(from, start)).matches() || !ALONE.matcher(line.substring(end, to)).matches()) return false;
+        for (int way = -1; way <= 1; way += 2) {
+            int i = at + way;
+            for (int blank = 0; blank < 2 && i >= 0 && i < lines.length && lines[i].trim().isEmpty(); blank++) i += way;
+            if (i < 0 || i >= lines.length) continue;
+            String w = words(lines[i]);
+            if (listed != LISTED.matcher(lines[i]).find()) continue;
+            if (way < 0 ? near(CODE_WORDS, w, w.length(), w.length(), 60) : near(CODE_WORDS, w, 0, 0, 60)) return true;
+        }
+        return false;
+    }
+
+    private List<Hit> findPlain(String text) {
+        List<Hit> hits = new ArrayList<>();
         Options o = opts;
         int base = 0;
-        for (String line : text.split("\n", -1)) {
+        String[] lines = text.split("\n", -1);
+        for (int at = 0; at < lines.length; at++) {
+            String line = lines[at];
             List<Hit> lh = new ArrayList<>();
             if (o.cards) {
                 Matcher m = CARD.matcher(line);
@@ -196,8 +281,13 @@ public final class Redactor {
                     String v = m.group(1), d = digits(v);
                     if (SENDER.matcher(line.substring(Math.max(0, m.start(1) - 12), m.start(1))).find()) continue;
                     int dist = isYear(d) ? 8 : 60;
-                    if (near(CODE_WORDS, line, m.start(1), m.end(1), dist))
+                    if (near(CODE_WORDS, line, m.start(1), m.end(1), dist) || !isYear(d) && named(lines, at, m.start(1), m.end(1)))
                         add(lh, new Hit(base + m.start(1), base + m.end(1), "code", v));
+                }
+                m = CODE_SPACED.matcher(line);
+                while (m.find()) {
+                    if (near(CODE_WORDS, line, m.start(1), m.end(1), 60) || named(lines, at, m.start(1), m.end(1)))
+                        add(lh, new Hit(base + m.start(1), base + m.end(1), "code", m.group(1)));
                 }
                 m = CODE_ALNUM.matcher(line);
                 while (m.find()) {
@@ -253,6 +343,11 @@ public final class Redactor {
                     out = maskRepeats(out, d, ph);
                     out = out.replaceAll("(?<!\\d)" + Pattern.quote(d) + "(?!\\d)", Matcher.quoteReplacement(ph));
                     n++;
+                }
+                if (d.length() >= 6) { // the same code written out: 4 8 2 9 1 3
+                    String r = out.replaceAll("(?<![\\p{L}\\p{N}])" + String.join("[ -]?", d.split("")) + "(?![\\p{L}\\p{N}])", Matcher.quoteReplacement(ph));
+                    if (!r.equals(out)) n++;
+                    out = r;
                 }
             }
         }

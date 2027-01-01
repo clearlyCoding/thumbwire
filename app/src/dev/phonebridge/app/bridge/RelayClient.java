@@ -62,6 +62,43 @@ public final class RelayClient {
      * awake and drain the battery.
      */
     static final int PING_MS = 1000, DEAD_MS = 3000, DEAD_MAX_MS = 10000, IN_USE_MS = 120000;
+    /**
+     * A silent link is only dropped while the relay can be reached anew: when the phone has no signal for
+     * a few seconds, a new connection can't come up either, and the old one often just goes on, with
+     * the action's answer still on its way. Without that sign it is dropped after this long.
+     */
+    static final int GIVE_UP_MS = 20000, PROBE_MS = 2500;
+    int giveUpMs = GIVE_UP_MS;
+
+    /** Whether the relay can be reached at all right now. */
+    interface Reach { boolean now(); }
+
+    Reach reach = this::reachable;
+
+    private boolean reachable() {
+        URI u = uri;
+        try (java.net.Socket s = new java.net.Socket()) {
+            s.connect(new java.net.InetSocketAddress(u.getHost(), u.getPort() > 0 ? u.getPort() : "ws".equals(u.getScheme()) ? 80 : 443), PROBE_MS);
+            return true;
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** One look at whether the relay can be reached, on its own thread: finding its address can take long. */
+    private final class Probe {
+        final long began = System.nanoTime();
+        volatile boolean done, ok;
+
+        Probe() {
+            Thread t = new Thread(() -> {
+                ok = reach.now();
+                done = true;
+            }, "relay-probe");
+            t.setDaemon(true);
+            t.start();
+        }
+    }
     /** A big answer (a screenshot) on a slow link delays the sign of life behind it: allow for 25 bytes a millisecond (200 kbit/s). */
     static final int SLOW_BYTES_PER_MS = 25, SLOW_MAX_MS = 60000;
     /** So many connections in a row that lasted under 15 seconds still get quick tries. */
@@ -363,7 +400,11 @@ public final class RelayClient {
                 long now = System.nanoTime();
                 answers = true;
                 for (long[] a; (a = asked.peekFirst()) != null && a[0] <= n; asked.removeFirst())
-                    if (a[0] == n) roundTrip = roundTrip == 0 ? now - a[1] : (roundTrip * 3 + now - a[1]) / 4;
+                    if (a[0] == n) {
+                        // The answers after a few seconds without signal say nothing about how slow the link is.
+                        long took = Math.min(now - a[1], 1500 * 1000000L);
+                        roundTrip = roundTrip == 0 ? took : (roundTrip * 3 + took) / 4;
+                    }
                 for (Iterator<java.util.Map.Entry<String, Long>> it = open.entrySet().iterator(); it.hasNext(); ) {
                     java.util.Map.Entry<String, Long> e = it.next();
                     if (e.getValue() == 0 || e.getValue() > n) continue;
@@ -411,8 +452,9 @@ public final class RelayClient {
                     if (began != 0 && answers) {
                         long limit = Math.min(Math.max(deadMs, 4 * ms(roundTrip)), Math.max(deadMs, DEAD_MAX_MS));
                         long since = Math.max(Math.max(began, w.heardAt), Math.min(slackUntil, now));
-                        if (ms(now - since) >= limit) {
-                            dead = "the relay didn't answer for " + Math.max(1, limit / 1000) + " seconds while Claude was using the phone, so the connection was dead";
+                        long silent = ms(now - since);
+                        if (silent >= limit && (silent >= giveUpMs || elsewhere(now, since))) {
+                            dead = "the relay didn't answer for " + Math.max(1, silent / 1000) + " seconds while Claude was using the phone, so the connection was dead";
                             break;
                         }
                     }
@@ -430,6 +472,20 @@ public final class RelayClient {
                 }
             }
             if (dead != null) w.abort();
+        }
+
+        private Probe probe;
+
+        /** Whether the relay answers a new connection while this one stays silent. Asks at most once a second. */
+        private boolean elsewhere(long now, long since) {
+            Probe p = probe;
+            if (p != null && p.began - since > 0) {
+                if (!p.done) return false;
+                if (p.ok) return true;
+                if (ms(now - p.began) < 1000) return false;
+            }
+            probe = new Probe();
+            return false;
         }
 
         /** Claude used the phone lately, or an action is still running. */
@@ -668,9 +724,10 @@ public final class RelayClient {
      * the phone gave up on its own server, so that nobody knows what the action did.
      */
     private boolean local(String call, String method, String path, java.util.Map<String, String> headers, byte[] body, PrivateLink.Reply[] out) {
+        HttpURLConnection c = null;
         try {
             if (body == null || !path.startsWith("/") || path.contains("..")) throw new IOException("bad request");
-            HttpURLConnection c = (HttpURLConnection) new URL("http://127.0.0.1:" + localPort + path).openConnection();
+            c = (HttpURLConnection) new URL("http://127.0.0.1:" + localPort + path).openConnection();
             c.setRequestMethod(method);
             c.setConnectTimeout(5000);
             c.setReadTimeout(140000);
@@ -678,6 +735,9 @@ public final class RelayClient {
             c.setUseCaches(false);
             for (java.util.Map.Entry<String, String> h : headers.entrySet()) c.setRequestProperty(h.getKey(), h.getValue());
             c.setRequestProperty(CALL_HEADER, call); // after the others, so nobody else can set it
+            // One connection per request. Android keeps them for later, but starts afresh at every change of
+            // network, and each time one stayed behind, open and unused, until the server gave up on it.
+            c.setRequestProperty("Connection", "close");
             if (body.length > 0) {
                 c.setDoOutput(true);
                 c.setFixedLengthStreamingMode(body.length);
@@ -693,13 +753,14 @@ public final class RelayClient {
                 String v = c.getHeaderField(k);
                 if (v != null) rh.put(k, v);
             }
-            c.disconnect();
             out[0] = new PrivateLink.Reply(status, rh, got);
             return false;
         } catch (Exception e) {
             String msg = "{\"error\":" + JSONObject.quote("Thumbwire on the phone couldn't answer: " + e.getMessage()) + "}";
             out[0] = new PrivateLink.Reply(502, java.util.Collections.singletonMap("Content-Type", "application/json"), msg.getBytes(StandardCharsets.UTF_8));
             return true;
+        } finally {
+            if (c != null) c.disconnect();
         }
     }
 

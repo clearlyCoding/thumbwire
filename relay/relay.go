@@ -228,6 +228,9 @@ func (rl *Relay) isBlocked(id string) (string, bool) {
 
 // ------------------------------------------------------------------ phones
 
+// replacedFor: how long a phone's older connection keeps its requests once a newer one is up.
+const replacedFor = 300 * time.Millisecond
+
 func (rl *Relay) connect(w http.ResponseWriter, r *http.Request) {
 	if !rl.connectIP.allow(rl.clientIP(r)) {
 		http.Error(w, "too many connection attempts; try again in a minute", http.StatusTooManyRequests)
@@ -247,7 +250,13 @@ func (rl *Relay) connect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if old := rl.register(p); old != nil {
-		old.close("replaced by a newer connection from the same phone")
+		// Mostly the old one has gone silent, and a goodbye into silence takes the library up to
+		// ten seconds. The phone is asking for signs of life on this one meanwhile, so don't wait.
+		go func() {
+			t := time.AfterFunc(replacedFor, old.cancel)
+			defer t.Stop()
+			old.close("replaced by a newer connection from the same phone")
+		}()
 	}
 	rl.log.Printf("phone connected id=%s app=%s phones=%d", p.id, p.app, rl.count())
 	defer func() {

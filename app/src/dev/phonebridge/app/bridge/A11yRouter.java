@@ -41,7 +41,20 @@ public final class A11yRouter implements A11yApi {
 
     @Override
     public JSONObject req(String method, String path, JSONObject body, int timeoutMs) throws IOException {
-        return pick().req(method, path, body, timeoutMs);
+        A11yApi to = pick();
+        if (!method.equals("GET")) Device.mayGoOn(); // paused since the last step: this one isn't started
+        if (!presses(method, path)) return to.req(method, path, body, timeoutMs);
+        OwnHand.pressing();
+        try {
+            return to.req(method, path, body, timeoutMs);
+        } finally {
+            OwnHand.pressed(OwnHand.clock());
+        }
+    }
+
+    /** Whether it can touch, type or press something on the screen: everything but reading and the torch. */
+    static boolean presses(String method, String path) {
+        return !method.equals("GET") && !path.startsWith("/torch");
     }
 
     @Override
@@ -61,6 +74,7 @@ public final class A11yRouter implements A11yApi {
 
     @Override
     public JSONObject notif(String method, String path, JSONObject body, int timeoutMs) throws IOException {
+        if (!method.equals("GET")) Device.mayGoOn();
         if (inApp.notificationsAvailable()) return inApp.notif(method, path, body, timeoutMs);
         return pick().req(method, path, body, timeoutMs);
     }

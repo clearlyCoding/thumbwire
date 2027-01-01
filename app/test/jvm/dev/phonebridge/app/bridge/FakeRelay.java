@@ -188,7 +188,9 @@ final class FakeRelay {
         int kind = b.get(), id = b.getInt();
         Socket to = c.inside.get(id);
         if (to == null) return;
-        if (kind == PrivateLink.CLOSE) to.shutdownOutput();
+        if (kind == PrivateLink.CLOSE) {
+            try { to.shutdownOutput(); } catch (IOException e) { /* Claude hung up first: that is no reason to drop the phone */ }
+        }
         if (kind != PrivateLink.DATA) return;
         if (c.dropBeforeAnswer && asked.contains(id)) { c.cut(); throw new EOFException(); }
         try {

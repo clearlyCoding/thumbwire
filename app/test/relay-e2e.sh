@@ -19,7 +19,8 @@ PORT=${PORT:-18080}
 sleep 1
 mkdir -p "$W/classes"
 javac -nowarn -d "$W/classes" -cp "$JSON_JAR" app/src/dev/phonebridge/app/bridge/WebSocket.java \
-  app/src/dev/phonebridge/app/bridge/{RelayClient,PhoneCert,PrivateLink}.java app/test/RelayClientTest.java app/test/RelayDropTest.java
+  app/src/dev/phonebridge/app/bridge/{RelayClient,PhoneCert,PrivateLink,SignIn}.java app/test/RelayClientTest.java app/test/RelayDropTest.java \
+  app/test/jvm/dev/phonebridge/app/bridge/LocalServer.java
 java -cp "$W/classes:$JSON_JAR" RelayClientTest ws://127.0.0.1:$PORT restart > "$W/test.log" 2>&1 & T=$!
 for _ in $(seq 1 120); do grep -q -e PINGS-OK -e FAIL "$W/test.log" && break; sleep 1; done
 kill $RELAY; wait $RELAY 2>/dev/null || true

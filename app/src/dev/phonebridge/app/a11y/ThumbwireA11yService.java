@@ -1,5 +1,6 @@
 package dev.phonebridge.app.a11y;
 
+import dev.phonebridge.app.bridge.Step;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.content.BroadcastReceiver;
@@ -139,6 +140,9 @@ public class ThumbwireA11yService extends AccessibilityService {
         if (e.getPackageName() != null) owners.seen(e.getWindowId(), e.getPackageName().toString());
         int type = e.getEventType();
         if (type == AccessibilityEvent.TYPE_VIEW_SCROLLED && guide.active()) guide.moved();
+        // The event can come a moment after the move, so go by the time it carries.
+        if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED && (e.getWindowChanges() & AccessibilityEvent.WINDOWS_CHANGE_FOCUSED) != 0)
+            focusMovedAt = System.currentTimeMillis() - Math.max(0, android.os.SystemClock.uptimeMillis() - e.getEventTime());
         if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                 && type != AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) return;
         try {
@@ -234,16 +238,23 @@ public class ThumbwireA11yService extends AccessibilityService {
     String runGesture(GestureDescription g, long timeoutMs) throws InterruptedException {
         final CountDownLatch latch = new CountDownLatch(1);
         final java.util.concurrent.atomic.AtomicReference<String> outcome = new java.util.concurrent.atomic.AtomicReference<>("timeout");
+        strip.clearForTouch(); // Unmute is the person's button: no touch of Claude's lands on it
+        java.util.function.BooleanSupplier paused = dev.phonebridge.app.bridge.Device.pauseCheck();
+        final java.util.concurrent.atomic.AtomicBoolean handed = new java.util.concurrent.atomic.AtomicBoolean();
         main.post(() -> {
-            boolean dispatched = dispatchGesture(g, new GestureResultCallback() {
+            // Paused while this was waiting its turn: the touch isn't made.
+            Step step = Step.begin("touch", paused);
+            boolean dispatched = step != null && dispatchGesture(g, new GestureResultCallback() {
                 @Override
                 public void onCompleted(GestureDescription gestureDescription) {
+                    step.done();
                     outcome.set("completed");
                     latch.countDown();
                 }
 
                 @Override
                 public void onCancelled(GestureDescription gestureDescription) {
+                    step.done();
                     outcome.set("cancelled");
                     latch.countDown();
                 }
@@ -252,9 +263,46 @@ public class ThumbwireA11yService extends AccessibilityService {
                 outcome.set("not_dispatched");
                 latch.countDown();
             }
+            handed.set(dispatched);
         });
-        latch.await(timeoutMs, TimeUnit.MILLISECONDS);
+        // A scroll takes about half a second: a pause in the middle of it ends it there.
+        awaitTouch(latch, timeoutMs, () -> handed.get() && paused.getAsBoolean(), () -> Step.logCut(cutTouch()));
+        dev.phonebridge.app.bridge.Device.mayGoOn();
         return outcome.get();
+    }
+
+    /**
+     * Waits for the touch to end; when it's to be cut short, does that once and waits for Android's word on it.
+     * A pause also shuts the connection down, which interrupts this thread. The touch goes on without it, so
+     * an interrupt only makes this look at once: leaving here would let the touch run to its own end.
+     */
+    static void awaitTouch(CountDownLatch over, long timeoutMs, java.util.function.BooleanSupplier stop, Runnable cut) {
+        long end = System.nanoTime() + timeoutMs * 1_000_000;
+        boolean cutShort = false, interrupted = false;
+        do {
+            try {
+                if (over.await(20, TimeUnit.MILLISECONDS)) break;
+            } catch (InterruptedException e) {
+                interrupted = true; // passed on below, once the touch is over
+                if (over.getCount() == 0) break;
+            }
+            if (!cutShort && stop.getAsBoolean()) {
+                cutShort = true;
+                cut.run();
+            }
+        } while (System.nanoTime() < end);
+        if (interrupted) Thread.currentThread().interrupt();
+    }
+
+    /**
+     * Ends the touch that is being made, without making another. Android drops the touch under way when a
+     * new one comes, and this new one goes on from a touch that never was, so Android refuses it as well.
+     */
+    boolean cutTouch() {
+        Path here = new Path();
+        here.moveTo(0, 0);
+        GestureDescription.StrokeDescription never = new GestureDescription.StrokeDescription(here, 0, 1, true);
+        return dispatchGesture(new GestureDescription.Builder().addStroke(never.continueStroke(here, 0, 1, false)).build(), null, null);
     }
 
     static Path pathOf(JSONArray points) throws JSONException {
@@ -355,17 +403,77 @@ public class ThumbwireA11yService extends AccessibilityService {
         if (Build.VERSION.SDK_INT >= 33) clearCache();
     }
 
-    void setClipboard(String text) throws InterruptedException {
+    /**
+     * Puts text on the clipboard; false when it isn't there (the app was too busy, Android refused, or
+     * the user paused Thumbwire first). A paste after a false would put in whatever was copied before.
+     */
+    boolean setClipboard(String text) throws InterruptedException {
         final CountDownLatch l = new CountDownLatch(1);
+        final java.util.concurrent.atomic.AtomicInteger state = new java.util.concurrent.atomic.AtomicInteger(); // 0 waiting, 1 taken up, 2 given up
+        final boolean[] set = {false};
+        final java.util.function.BooleanSupplier paused = dev.phonebridge.app.bridge.Device.pauseCheck();
         main.post(() -> {
             try {
+                if (!state.compareAndSet(0, 1)) return;
                 ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                Step step = Step.begin("clipboard", paused);
+                if (step == null) return;
                 cm.setPrimaryClip(ClipData.newPlainText("Thumbwire", text));
+                step.done();
+                set[0] = true;
+            } catch (RuntimeException e) {
+                Log.w(TAG, "clipboard: " + e.getClass().getSimpleName());
             } finally {
                 l.countDown();
             }
         });
-        l.await(3, TimeUnit.SECONDS);
+        if (l.await(3, TimeUnit.SECONDS)) return set[0];
+        // Too late now: it must not land on the clipboard after this call has moved on.
+        return !state.compareAndSet(0, 2) && l.await(1, TimeUnit.SECONDS) && set[0];
+    }
+
+    @Override
+    public android.accessibilityservice.InputMethod onCreateInputMethod() {
+        return new KeyLine.Real(this);
+    }
+
+    /** The line to the box with the cursor, or null where Android has none (before Android 13). */
+    KeyLine keyLine() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return null;
+        android.accessibilityservice.InputMethod m = getInputMethod();
+        return m instanceof KeyLine.Real ? ((KeyLine.Real) m).line() : null;
+    }
+
+    /** When Android last said that the focus went from one window to another. */
+    volatile long focusMovedAt;
+
+    boolean focusMovedSince(long t) {
+        return focusMovedAt >= t;
+    }
+
+    /**
+     * Whether the app that holds this window is the one in front, which is the only one Android lets
+     * read the clipboard. In split screen, or with another app's window on top, it can hold the text
+     * box that has the cursor and still not be. Null when Android doesn't say.
+     */
+    Boolean inFront(android.view.accessibility.AccessibilityNodeInfo n) {
+        List<android.view.accessibility.AccessibilityWindowInfo> wins = getWindows();
+        if (wins == null || n.getWindowId() < 0) return null;
+        boolean known = false;
+        for (android.view.accessibility.AccessibilityWindowInfo w : wins) {
+            boolean own = w.getId() == n.getWindowId();
+            known |= own;
+            if (!w.isFocused()) continue;
+            if (own) return true;
+            // Another window of the same app, such as its menu or pop-up.
+            if (n.getPackageName() != null && android.text.TextUtils.equals(appOf(w), n.getPackageName())) return true;
+        }
+        return known ? false : null;
+    }
+
+    CharSequence appOf(android.view.accessibility.AccessibilityWindowInfo w) {
+        android.view.accessibility.AccessibilityNodeInfo r = w.getRoot();
+        return r == null ? null : r.getPackageName();
     }
 
     String getClipboard() throws InterruptedException {

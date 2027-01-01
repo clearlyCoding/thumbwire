@@ -119,6 +119,18 @@ public final class Device {
 
     private boolean awake() { return lock != null ? lock.awake() : ((PowerManager) ctx.getSystemService(Context.POWER_SERVICE)).isInteractive(); }
 
+    /** The home screen's app, or null when it can't be told; a test puts its own in. */
+    java.util.function.Supplier<String> homeApp = () -> {
+        try {
+            android.content.pm.ResolveInfo r = Device.this.ctx.getPackageManager().resolveActivity(
+                    new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+            String p = r == null || r.activityInfo == null ? null : r.activityInfo.packageName;
+            return "android".equals(p) ? null : p; // "android": no default chosen, Android would ask
+        } catch (RuntimeException e) {
+            return null;
+        }
+    };
+
     /** Whether the screen is on (not off or dozing). */
     public boolean isAwake() { return awake(); }
 
@@ -238,6 +250,28 @@ public final class Device {
         for (int i = 0; i < 20 && keyguard(); i++) sleep(100);
     }
 
+    static final String SYSTEM_UI = "com.android.systemui";
+    /** How long the lock screen may take to slide away after Android calls the phone unlocked: up to 4.7 s seen on Android 15. */
+    static long unlockMs = 5000;
+    /** Counts the times Thumbwire took a lock screen away: what was in front before that no longer holds. */
+    volatile int unlocks;
+
+    /** Waits until the lock screen has really left the screen; a key pressed before that does nothing. */
+    private void settleUnlocked() {
+        unlocks++;
+        long end = System.currentTimeMillis() + unlockMs;
+        for (int clear = 0; clear < 3 && System.currentTimeMillis() < end; sleep(150)) clear = lockShows() ? 0 : clear + 1;
+    }
+
+    /** Whether the lock screen, or its way out, still covers the apps. */
+    boolean lockShows() {
+        try {
+            return keyguard() || SYSTEM_UI.equals(foreground().get("package"));
+        } catch (IOException e) {
+            return false; // can't tell: no reason to wait
+        }
+    }
+
     public void ensureReady(boolean allowLocked) throws IOException {
         if (System.currentTimeMillis() < readyUntil) return;
         if (!awake()) {
@@ -245,7 +279,10 @@ public final class Device {
             sleep(500);
         }
         if (keyguard() && !allowLocked) {
-            if (!deviceLocked()) dismissInsecureKeyguard();
+            if (!deviceLocked()) {
+                dismissInsecureKeyguard();
+                if (!keyguard()) settleUnlocked();
+            }
             if (keyguard())
                 throw new Locked("The phone is locked (PIN/pattern/password). Ask the user to unlock it, or, only if they "
                         + "explicitly give you their PIN for this, call unlock with it.");
@@ -298,7 +335,10 @@ public final class Device {
         if (!deviceLocked()) {
             // Android can report "no PIN needed" for a moment right after locking; fall through to the PIN if one was given.
             dismissInsecureKeyguard();
-            if (!keyguard()) return "unlocked";
+            if (!keyguard()) {
+                settleUnlocked();
+                return "unlocked";
+            }
             if (pin == null || pin.isEmpty()) return "the lock screen didn't go away; ask the user to unlock";
         }
         if (pin == null || pin.isEmpty()) return "the phone needs the user's PIN, pattern or fingerprint";
@@ -321,7 +361,10 @@ public final class Device {
             r = companion.req("POST", "/unlock_pin", obj("pin", pin), 30000);
         }
         for (int i = 0; i < 25 && keyguard() && r.optBoolean("ok"); i++) sleep(200);
-        if (!keyguard()) return "unlocked";
+        if (!keyguard()) {
+            settleUnlocked();
+            return "unlocked";
+        }
         if (!r.optBoolean("ok"))
             return "couldn't enter the PIN: " + r.optString("error") + ". Thumbwire unlocks by pressing the keypad's keys, "
                     + "which doesn't work on every phone; ask the user to unlock it.";
@@ -712,6 +755,7 @@ public final class Device {
 
     /** As startActivity; without accessibility it returns how it went (else null). what names it for a tap-to-open notice. */
     public dev.phonebridge.app.Notify.Opened startActivity(JSONObject spec, String what) throws IOException {
+        mayGoOn();
         if (!useCompanion()) {
             if (!directRoute.getAsBoolean())
                 throw new IOException("Opening apps and screens needs Thumbwire's accessibility service. " + A11yRouter.OFF);
@@ -754,11 +798,14 @@ public final class Device {
             return "Started.";
         }
         Intent i = Intents.build(spec);
+        Step s = Step.begin("intent");
         if (kind.equals("broadcast")) {
             ctx.sendBroadcast(i);
+            s.done();
             return "Broadcast sent.";
         }
         ComponentName cn = ctx.startForegroundService(i);
+        s.done();
         if (cn == null) throw new IOException("no such service");
         return "Started service " + cn.flattenToShortString() + ".";
     }
@@ -767,8 +814,10 @@ public final class Device {
     public void mediaKey(int code) {
         AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
         long t = SystemClock.uptimeMillis();
+        Step s = Step.begin("media key");
         am.dispatchMediaKeyEvent(new KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0));
         am.dispatchMediaKeyEvent(new KeyEvent(t, t, KeyEvent.ACTION_UP, code, 0));
+        s.done();
     }
 
     // ------------------------------------------------------------------ perception
@@ -825,8 +874,41 @@ public final class Device {
                 if (fg != null) scr.focusPkg = fg;
             }
             if (hideCodeBoxes.getAsBoolean()) CodeBoxes.hide(scr);
+            if (guard != null) scr = guard.filter(scr);
             last = scr;
             return scr;
+        }
+    }
+
+    /** What keeps the apps the user blocked out of reach; Tools sets it. */
+    interface Guard {
+        UiTree.Screen filter(UiTree.Screen scr);
+        /** Before strokes, and before a control is pressed through its own action: throws {@link Refused} to stop them. */
+        void touch(JSONArray strokes) throws IOException;
+        void press(UiTree.Element e) throws IOException;
+    }
+
+    /** Not done, because of the user's own settings. */
+    static final class Refused extends IOException { Refused(String m) { super(m); } }
+
+    volatile Guard guard;
+
+    /** The screen at this moment, read once, without making it the last one read. */
+    UiTree.Screen look() throws IOException {
+        synchronized (uiLock) {
+            for (int attempt = 0; ; attempt++) {
+                try {
+                    UiTree.Screen scr = UiTree.fromCompanion(companion.req("GET", "/tree", null, 10000), true);
+                    if (scr.focusPkg.isEmpty()) {
+                        String fg = foreground().get("package");
+                        if (fg != null) scr.focusPkg = fg;
+                    }
+                    return guard == null ? scr : guard.filter(scr);
+                } catch (Exception e) {
+                    if (attempt == 1) throw io(e);
+                    sleep(300);
+                }
+            }
         }
     }
 
@@ -1025,6 +1107,7 @@ public final class Device {
     boolean press(UiTree.Element e, boolean hold) throws IOException {
         synchronized (uiLock) {
             if (!useCompanion()) throw noRoute(null);
+            if (guard != null) guard.press(e);
             JSONObject r = companion.req("POST", "/action", obj("node", e.nodeId, "action", hold ? "press_hold" : "press",
                     "class", e.cls, "at", new JSONArray().put(e.cx()).put(e.cy())), 20000);
             if (r.optBoolean("ok")) return true;
@@ -1058,6 +1141,7 @@ public final class Device {
     /** "completed", "not_dispatched", or "cancelled" / "timeout" / "unknown" (it may have landed). */
     public String gesture(JSONArray strokes) throws Exception {
         if (!useCompanion()) throw new IOException("Gestures need Thumbwire's accessibility service. " + A11yRouter.OFF);
+        if (guard != null) guard.touch(strokes);
         JSONObject r = companion.req("POST", "/gesture", obj("strokes", strokes), 20000);
         return r.optString("outcome", r.optBoolean("ok") ? "completed" : "unknown"); // 1.0's helper only says ok
     }
@@ -1098,6 +1182,7 @@ public final class Device {
 
     /** A key through accessibility or a platform API; null when Android offers apps no way to press this one. */
     private String keyStandard(String n, int times, boolean longPress) throws IOException {
+        mayGoOn();
         switch (n) {
             case "wake":
                 wake();
@@ -1112,8 +1197,11 @@ public final class Device {
                 int dir = n.equals("volume_up") ? AudioManager.ADJUST_RAISE : n.equals("volume_down") ? AudioManager.ADJUST_LOWER
                         : AudioManager.ADJUST_TOGGLE_MUTE;
                 try {
-                    for (int i = 0; i < (n.equals("mute") ? 1 : times); i++)
+                    for (int i = 0; i < (n.equals("mute") ? 1 : times); i++) {
+                        Step s = Step.begin("volume");
                         am.adjustSuggestedStreamVolume(dir, AudioManager.USE_DEFAULT_STREAM_TYPE, AudioManager.FLAG_SHOW_UI);
+                        s.done();
+                    }
                 } catch (SecurityException e) {
                     throw new IOException("Android blocked the volume change (Do Not Disturb may be on): " + e.getMessage());
                 }
@@ -1144,9 +1232,16 @@ public final class Device {
 
     /** A global action or an editing key through accessibility; null if the service doesn't do that key. */
     private String a11yKey(String n, int times) throws IOException {
+        return a11yKey(n, times, "");
+    }
+
+    /** app: press it only in this app; empty for the one with the focus. */
+    private String a11yKey(String n, int times, String app) throws IOException {
+        if (!useCompanion()) throw noRoute(null);
+        mayGoOn();
         JSONObject r;
         try {
-            r = companion.req("POST", "/key", obj("key", n, "times", times), 15000);
+            r = companion.req("POST", "/key", obj("key", n, "times", times, "app", app), 15000);
         } catch (IOException e) {
             if (!String.valueOf(e.getMessage()).contains("no such endpoint")) throw e;
             return helperGlobal(n, times); // 1.0's helper: global actions only
@@ -1203,7 +1298,8 @@ public final class Device {
     String typeText(String text, boolean enter, boolean replace, int[] bounds, boolean retry) throws IOException {
         synchronized (uiLock) {
             String method = null;
-            boolean wentOn = false;
+            boolean right = true; // the whole text is in the field, as far as can be told
+            String app = "";
             if (replace || !text.isEmpty()) {
                 if (!useCompanion()) throw noRoute(null);
                 IOException err = null;
@@ -1215,10 +1311,13 @@ public final class Device {
                     try {
                         JSONObject body = obj("text", text, "mode", replace ? "replace" : "append");
                         if (bounds != null) body.put("bounds", new org.json.JSONArray().put(bounds[0]).put(bounds[1]).put(bounds[2]).put(bounds[3]));
+                        mayGoOn();
                         JSONObject r = companion.req("POST", "/type", body, 15000);
                         if (r.optBoolean("ok")) {
-                            wentOn = r.optBoolean("went_on");
-                            method = r.optString("method", "accessibility") + (wentOn ? WENT_ON : "");
+                            app = r.optString("app", "");
+                            method = r.optString("method", "accessibility") + (r.optBoolean("went_on") ? WENT_ON : r.optBoolean("unseen") ? UNSEEN
+                                    : r.has("fits") ? " (ONLY THE FIRST " + r.optInt("fits") + " of " + r.optInt("of") + CUT : "");
+                            right = right(method);
                         }
                         else {
                             String why = r.optString("error", "the field refused the text");
@@ -1233,18 +1332,46 @@ public final class Device {
                 }
                 if (method == null) throw err;
             }
-            // Not when the app went on by itself: Enter would press something on the next page.
-            if (enter && !wentOn) {
-                String why = null;
-                try {
-                    if (keyStandard("enter", 1, false) == null) why = "this field has no Enter action";
-                } catch (IOException e) {
-                    why = e.getMessage();
-                }
-                if (why != null) throw new IOException(enterFailed(method != null && !text.isEmpty(), why));
-            }
+            // Not when the app went on by itself: Enter would press something on the next page. Nor when
+            // the text may be missing or cut: Enter would send an empty line, or the wrong one.
+            typedIn = app;
+            if (enter && right) enterIn(app, method != null && !text.isEmpty());
             return method == null ? "nothing" : method;
         }
+    }
+
+    /** The app that last got text from typeText; empty when it didn't say. */
+    private String typedIn = "";
+
+    private void enterIn(String app, boolean typed) throws IOException {
+        String why = null;
+        try {
+            if (a11yKey("enter", 1, app) == null) why = "this field has no Enter action";
+        } catch (IOException e) {
+            why = e.getMessage();
+        }
+        if (why != null) throw new IOException(enterFailed(typed, why));
+    }
+
+    /** Enter after typeText calls without it: goes only to the app that got the text. */
+    void enterAfterTyping() throws IOException {
+        synchronized (uiLock) {
+            enterIn(typedIn, false);
+        }
+    }
+
+    /** Ends what typeText returns when the field took a paste but doesn't show the text. */
+    static final String UNSEEN = " (NOT SEEN in the field afterwards: check on the screen whether it is there before typing again or sending)";
+
+    /** Ends what typeText returns when the field keeps only the start of the text. */
+    static final String CUT = " characters fit: the field takes no more)";
+
+    /** Why nothing was pasted: Android gives the clipboard only to the app in front. */
+    public static final String AWAY = "the app with this text box isn't in front, so nothing was typed. Tap the text box, then type again";
+
+    /** Whether typeText's answer says that the whole text is in the field, so that Enter may follow. */
+    static boolean right(String method) {
+        return !method.endsWith(WENT_ON) && !method.endsWith(UNSEEN) && !method.endsWith(CUT);
     }
 
     /** Ends what typeText returns when the field was gone after it took the text; then Enter isn't pressed. */
@@ -1269,11 +1396,46 @@ public final class Device {
         return Parse.listenerNotifications(r.optJSONArray("notifications"));
     }
 
-    static void sleep(long ms) {
-        try {
-            Thread.sleep(ms);
-        } catch (InterruptedException ignored) {
-        }
+    /** Set while a call runs on this thread: throws once the user has paused Thumbwire. */
+    static final ThreadLocal<Runnable> halt = new ThreadLocal<>();
+
+    /** What stops a call the user has paused. An Error, so that no "that step failed, try another way" on its path can catch it and go on. */
+    public static final class Stopped extends Error {
+        Stopped() { super("paused on the phone"); }
+    }
+
+    /** Asked before every step that does something: throws {@link Stopped} when the user has paused Thumbwire since this call began. */
+    public static void mayGoOn() {
+        Runnable h = halt.get();
+        if (h != null) h.run();
+    }
+
+    /** For a step that is done on another thread: whether this thread's call has been paused by then. */
+    public static java.util.function.BooleanSupplier pauseCheck() {
+        Runnable h = halt.get();
+        return () -> {
+            try {
+                if (h != null) h.run();
+                return false;
+            } catch (Stopped e) {
+                return true;
+            }
+        };
+    }
+
+    public static void sleep(long ms) {
+        long end = System.nanoTime() + ms * 1_000_000;
+        boolean inCall = halt.get() != null;
+        do {
+            mayGoOn();
+            long left = (end - System.nanoTime()) / 1_000_000;
+            try {
+                Thread.sleep(Math.max(0, inCall ? Math.min(left, 100) : left));
+            } catch (InterruptedException ignored) {
+                if (!inCall) return;
+            }
+        } while (inCall && System.nanoTime() < end);
+        mayGoOn();
     }
 
     public static String b64(byte[] d) { return Base64.encodeToString(d, Base64.NO_WRAP); }

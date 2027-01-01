@@ -38,9 +38,23 @@ public final class McpServer extends Thread {
     private final Tools tools;
     private volatile ServerSocket ss;
     private volatile boolean running = true;
-    private final ExecutorService pool = Executors.newFixedThreadPool(6);
+    /**
+     * So many actions at once. Only an action takes a place, and only while it runs: a connection that is
+     * just open takes none. Until 2.4 it did, and Android leaves one open at every change between Wi-Fi and
+     * mobile data, so after six changes the next request waited until one of them timed out.
+     */
+    static final int ACTIONS = 6;
+    /** How long an action waits for a place before it is refused, undone: later, Claude may have given up on it. */
+    static final int BUSY_MS = 20000;
+    /** So many connections at once; past that, the one that has waited longest for a request is closed. */
+    static final int MAX_OPEN = 40;
+    int busyMs = BUSY_MS;
+    private final java.util.concurrent.Semaphore places = new java.util.concurrent.Semaphore(ACTIONS, true);
+    private final ExecutorService pool = Executors.newCachedThreadPool();
     /** Open client connections, closed on shutdown so a kept-alive one can't go on answering with the old link. */
     private final java.util.Set<Socket> open = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
+    /** Those with no whole request to answer right now, and since when (System.nanoTime()). */
+    private final Map<Socket, Long> waiting = new java.util.concurrent.ConcurrentHashMap<>();
     /** Recent HTTP requests (no bodies, no tool arguments), for diagnosing a client that can't connect. */
     private final java.util.ArrayDeque<JSONObject> requestLog = new java.util.ArrayDeque<>();
     private static final ThreadLocal<Integer> lastStatus = new ThreadLocal<>();
@@ -66,6 +80,9 @@ public final class McpServer extends Thread {
         this.tools = tools;
     }
 
+    /** It has the port and answers. */
+    boolean up() { return ss != null; }
+
     /** From now on only the private link's secret is accepted. */
     public void refuseOldLink() { oldLinkOk = false; }
 
@@ -90,9 +107,12 @@ public final class McpServer extends Thread {
 
     @Override
     public void run() {
+        int again = 50;
         while (running) {
             try (ServerSocket s = new ServerSocket(port, 32, InetAddress.getByName("127.0.0.1"))) {
                 ss = s;
+                if (!running) return; // shut down while it was opening
+                again = 50;
                 while (running) {
                     Socket c = s.accept();
                     if (!running) {
@@ -100,19 +120,42 @@ public final class McpServer extends Thread {
                         break;
                     }
                     open.add(c);
+                    waiting.put(c, System.nanoTime());
+                    if (open.size() > MAX_OPEN) closeOldest();
                     pool.execute(() -> handle(c));
                 }
             } catch (IOException e) {
                 if (!running) return;
                 Log.w("Thumbwire", "mcp server: " + e);
                 try {
-                    Thread.sleep(2000);
+                    Thread.sleep(again); // after New link, the old server may need a moment to let go of the port
+                    again = Math.min(again * 2, 2000);
                 } catch (InterruptedException ie) {
                     return;
                 }
             }
         }
     }
+
+    /** Closes the connection that has waited longest for a request; never one that is being answered. */
+    private void closeOldest() {
+        long now = System.nanoTime(), longest = -1;
+        Socket s = null;
+        for (Map.Entry<Socket, Long> e : waiting.entrySet())
+            if (now - e.getValue() > longest) {
+                longest = now - e.getValue();
+                s = e.getKey();
+            }
+        if (s == null || waiting.remove(s) == null) return;
+        open.remove(s);
+        try {
+            s.close();
+        } catch (IOException ignored) {
+        }
+    }
+
+    /** How many connections are open. */
+    int openNow() { return open.size(); }
 
     private boolean tokenOk(String path, Map<String, String> h) {
         String p = path.split("\\?")[0];
@@ -168,6 +211,7 @@ public final class McpServer extends Thread {
                     }
                 }
                 if (!running) return; // shut down while this request was arriving: never answer for an old link
+                if (waiting.remove(sock) == null) return; // closed to make room
                 String p = path.split("\\?")[0];
                 lastStatus.set(0);
                 try {
@@ -176,10 +220,12 @@ public final class McpServer extends Thread {
                     log(method, p, h, body);
                 }
                 if ("close".equalsIgnoreCase(h.get("connection"))) return;
+                waiting.put(sock, System.nanoTime());
             }
         } catch (Exception e) {
             // client went away
         } finally {
+            waiting.remove(sock);
             open.remove(sock);
         }
     }
@@ -383,7 +429,15 @@ public final class McpServer extends Thread {
                     String name = params.optString("name");
                     if (!tools.has(name)) return err(id, -32602, "Unknown tool: " + name);
                     JSONObject args = params.optJSONObject("arguments");
-                    return ok(id, tools.call(name, args == null ? new JSONObject() : args, call, chat));
+                    if (args == null) args = new JSONObject();
+                    if (Journal.urgent(name)) return ok(id, tools.call(name, args, call, chat)); // an emergency call waits for nothing
+                    if (!places.tryAcquire(busyMs, java.util.concurrent.TimeUnit.MILLISECONDS))
+                        return ok(id, Tools.fail("NOT DONE: Thumbwire is still busy with " + ACTIONS + " earlier actions, so this one wasn't started. Wait a few seconds, then try again."));
+                    try {
+                        return ok(id, tools.call(name, args, call, chat));
+                    } finally {
+                        places.release();
+                    }
                 }
                 case "resources/list": return ok(id, new JSONObject().put("resources", new JSONArray()));
                 case "resources/templates/list": return ok(id, new JSONObject().put("resourceTemplates", new JSONArray()));

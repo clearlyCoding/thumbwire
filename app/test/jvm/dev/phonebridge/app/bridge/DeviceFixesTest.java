@@ -139,7 +139,7 @@ public final class DeviceFixesTest {
         check("home screen route failed, Android asked again: says both", again.contains("went to the home screen") && again.contains("asked Android again")
                 && again.contains("didn't open it"));
         String notOpened = Tools.openMessage("Clock", "com.google.android.deskclock", false, "launch", true, null, "com.android.settings");
-        check("not opened: names what's in front, never claims it opened", notOpened.startsWith("Asked Android to open") && notOpened.contains("com.android.settings"));
+        check("not opened: names what's in front, never claims it opened", notOpened.startsWith("NOT OPENED YET: Thumbwire asked Android to open") && notOpened.contains("com.android.settings"));
 
         // Settings pages: open_intent's own NEW_TASK isn't a flag of the caller's.
         try {

@@ -1,5 +1,6 @@
 package dev.phonebridge.app.a11y;
 
+import dev.phonebridge.app.bridge.Step;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.app.ActivityOptions;
@@ -59,8 +60,7 @@ class Api {
             case "POST /global": return ok(global(body));
             case "GET /screenshot": return screenshot(r);
             case "POST /clipboard":
-                svc.setClipboard(body.optString("text", ""));
-                return ok(new JSONObject().put("ok", true));
+                return ok(new JSONObject().put("ok", svc.setClipboard(body.optString("text", ""))));
             case "GET /clipboard": {
                 String t = svc.getClipboard();
                 return ok(new JSONObject().put("ok", t != null).put("text", t == null ? JSONObject.NULL : t));
@@ -181,7 +181,7 @@ class Api {
                     if (k.equals("collapse")) return new JSONObject().put("ok", true).put("note", "the shade wasn't open");
                     return new JSONObject().put("ok", false).put("error", "Android refused the " + k + " action");
                 }
-                if (i < times - 1) Thread.sleep(300);
+                if (i < times - 1) nap(300);
             }
             return new JSONObject().put("ok", true);
         }
@@ -192,12 +192,15 @@ class Api {
             default:
                 return new JSONObject().put("ok", false).put("unsupported", true);
         }
-        AccessibilityNodeInfo n = focusedInput();
-        if (n == null) return new JSONObject().put("ok", false).put("error", "no text field is focused (tap one first)");
+        // Enter right after typing: only in the app that got the text, never in one that has come in front since.
+        String app = b.optString("app", "");
+        AccessibilityNodeInfo n = app.isEmpty() ? focusedInput() : focusedIn(app);
+        if (n == null) return new JSONObject().put("ok", false).put("error", app.isEmpty() ? "no text field is focused (tap one first)"
+                : "the app that got the text has no text field with the cursor any more");
         if (n.isPassword() && !k.equals("enter") && !k.equals("paste"))
             return new JSONObject().put("ok", false).put("error", "a password field can't be edited key by key here; type the whole value with type_text");
         for (int i = 0; i < times; i++) {
-            String why = k.equals("enter") ? pressEnter(n) : editKey(n, k) ? null : "the field refused " + k;
+            String why = k.equals("enter") ? pressEnter(n) : k.equals("paste") ? pasteKey(n) : editKey(n, k) ? null : "the field refused " + k;
             if (why == null) continue;
             if (i > 0) why += " (after " + i + " of " + times + " presses)";
             return new JSONObject().put("ok", false).put("error", why);
@@ -232,13 +235,13 @@ class Api {
             boolean last = System.currentTimeMillis() + pause > end;
             if (takesEnter(n) || last) {
                 long asked = System.currentTimeMillis();
-                if (n.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId())) return null;
+                if (act(n, AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId())) return null;
                 if (System.currentTimeMillis() - asked >= ENTER_NO_MS)
                     return "the app took too long to answer Enter, so it may have been pressed: check the screen before pressing it again";
                 if (last || !inWebPage(n)) return "the field refused enter";
                 refused = true;
             }
-            Thread.sleep(pause);
+            nap(pause);
             pause = Math.min(pause * 2, 500);
             svc.forgetScreen();
             AccessibilityNodeInfo f = focusedInput();
@@ -279,9 +282,8 @@ class Api {
         java.text.BreakIterator bi = java.text.BreakIterator.getCharacterInstance();
         bi.setText(t);
         switch (k) {
-            case "copy": return n.performAction(AccessibilityNodeInfo.ACTION_COPY);
-            case "paste": return n.performAction(AccessibilityNodeInfo.ACTION_PASTE);
-            case "cut": return n.performAction(AccessibilityNodeInfo.ACTION_CUT);
+            case "copy": return act(n, AccessibilityNodeInfo.ACTION_COPY);
+            case "cut": return act(n, AccessibilityNodeInfo.ACTION_CUT);
             case "select_all": return select(n, 0, t.length());
             case "move_home": return select(n, 0, 0);
             case "move_end": return select(n, t.length(), t.length());
@@ -306,7 +308,7 @@ class Api {
 
     private static boolean replaceRange(AccessibilityNodeInfo n, String t, int s, int e, String with) {
         String next = t.substring(0, s) + with + t.substring(e);
-        if (!n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, ThumbwireA11yService.textArgs(next))) return false;
+        if (!act(n, AccessibilityNodeInfo.ACTION_SET_TEXT, ThumbwireA11yService.textArgs(next))) return false;
         int c = s + with.length();
         select(n, c, c);
         return true;
@@ -379,9 +381,9 @@ class Api {
                 }
             }
             if (icon == null) break;
-            clickable(icon).performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            act(clickable(icon), AccessibilityNodeInfo.ACTION_CLICK);
             for (int i = 0; i < 8; i++) {
-                Thread.sleep(250);
+                nap(250);
                 nodes = lockScreenNodes();
                 if (pinScreen(nodes)) return nodes;
             }
@@ -392,7 +394,7 @@ class Api {
         path.lineTo(p.x / 2f, p.y * 0.3f);
         svc.runGesture(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path, 0, 300)).build(), 4000);
         for (int i = 0; i < 8; i++) {
-            Thread.sleep(250);
+            nap(250);
             nodes = lockScreenNodes();
             if (pinScreen(nodes)) return nodes;
         }
@@ -427,25 +429,25 @@ class Api {
         if (pin.matches("\\d+") && digitKey(nodes, pin.charAt(0)) != null) {
             for (char c : pin.toCharArray()) {
                 AccessibilityNodeInfo key = digitKey(nodes, c);
-                if (key == null || !key.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                if (key == null || !act(key, AccessibilityNodeInfo.ACTION_CLICK))
                     return new JSONObject().put("ok", false).put("pressed", pressed)
                             .put("error", "couldn't press keypad key " + (pressed + 1) + " of " + pin.length());
                 pressed++;
-                Thread.sleep(150);
+                nap(150);
             }
             via = "keypad";
         } else if (field != null) {
-            if (!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, ThumbwireA11yService.textArgs(pin)))
+            if (!act(field, AccessibilityNodeInfo.ACTION_SET_TEXT, ThumbwireA11yService.textArgs(pin)))
                 return new JSONObject().put("ok", false).put("pressed", 0).put("error", "the password field refused the text");
             via = "password field";
         } else {
             return new JSONObject().put("ok", false).put("pressed", 0).put("error", "no PIN keypad or password field on screen");
         }
-        Thread.sleep(250);
+        nap(250);
         AccessibilityNodeInfo enter = enterKey(nodes);
         boolean entered = false;
-        if (enter != null) entered = enter.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-        else if (field != null) entered = field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
+        if (enter != null) entered = act(enter, AccessibilityNodeInfo.ACTION_CLICK);
+        else if (field != null) entered = act(field, AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
         return new JSONObject().put("ok", true).put("via", via).put("enter", entered);
     }
 
@@ -653,7 +655,7 @@ class Api {
                 || !n.isVisibleToUser() || !n.isEnabled() || !offers(n, action))
             return new JSONObject().put("ok", false).put("error", "the control moved or changed");
         long t0 = android.os.SystemClock.uptimeMillis();
-        boolean ok = n.performAction(action);
+        boolean ok = act(n, action);
         // Android waits about 5 seconds for the app's answer, then says no although the app may still do it.
         boolean late = !ok && android.os.SystemClock.uptimeMillis() - t0 > 2500;
         return new JSONObject().put("ok", ok).put("late", late);
@@ -665,17 +667,17 @@ class Api {
         String action = b.optString("action", "click");
         boolean ok;
         switch (action) {
-            case "click": ok = clickable(n).performAction(AccessibilityNodeInfo.ACTION_CLICK); break;
-            case "long_click": ok = clickable(n).performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK); break;
+            case "click": ok = act(clickable(n), AccessibilityNodeInfo.ACTION_CLICK); break;
+            case "long_click": ok = act(clickable(n), AccessibilityNodeInfo.ACTION_LONG_CLICK); break;
             case "press": return press(n, b, false);
             case "press_hold": return press(n, b, true);
-            case "focus": ok = n.performAction(AccessibilityNodeInfo.ACTION_FOCUS); break;
-            case "scroll_forward": ok = n.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD); break;
-            case "scroll_backward": ok = n.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD); break;
-            case "show_on_screen": ok = n.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId()); break;
-            case "set_text": ok = n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,
+            case "focus": ok = act(n, AccessibilityNodeInfo.ACTION_FOCUS); break;
+            case "scroll_forward": ok = act(n, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD); break;
+            case "scroll_backward": ok = act(n, AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD); break;
+            case "show_on_screen": ok = act(n, AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId()); break;
+            case "set_text": ok = act(n, AccessibilityNodeInfo.ACTION_SET_TEXT,
                     ThumbwireA11yService.textArgs(b.optString("text", ""))); break;
-            case "clear": ok = n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, ThumbwireA11yService.textArgs("")); break;
+            case "clear": ok = act(n, AccessibilityNodeInfo.ACTION_SET_TEXT, ThumbwireA11yService.textArgs("")); break;
             default: return new JSONObject().put("ok", false).put("error", "unknown action " + action);
         }
         return new JSONObject().put("ok", ok);
@@ -691,6 +693,138 @@ class Api {
     }
 
     // ------------------------------------------------------------------ typing
+
+    /**
+     * Every press, every text and every selection goes through here: nothing once the user has paused
+     * Thumbwire, however far this call has got. What Android is already doing by then can't be called back.
+     */
+    private static boolean act(AccessibilityNodeInfo n, int action) {
+        return act(n, action, null);
+    }
+
+    private static boolean act(AccessibilityNodeInfo n, int action, Bundle args) {
+        Step step = Step.begin(action == AccessibilityNodeInfo.ACTION_PASTE ? "paste" : action == AccessibilityNodeInfo.ACTION_SET_TEXT ? "text"
+                : action == AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId() ? "enter" : "press");
+        boolean done = args == null ? n.performAction(action) : n.performAction(action, args);
+        step.done();
+        return done;
+    }
+
+    /** What a paste came to. */
+    private static final int PASTED = 0, REFUSED = 1, AWAY = 2, UNSURE = 3, NO_CLIP = 4;
+
+    /** How long a paste waits for the field's app to be in front. */
+    static final long FRONT_MS = 1500;
+
+    /**
+     * Waits until the field's app is in front; false when it isn't. Android lets only that app read the
+     * clipboard: any other gets an empty paste, or the one it remembers, and still answers that it pasted.
+     */
+    private boolean comesInFront(AccessibilityNodeInfo n) throws InterruptedException {
+        long end = System.currentTimeMillis() + FRONT_MS;
+        for (boolean waited = false; ; waited = true) {
+            svc.forgetScreen();
+            Boolean in = svc.inFront(n);
+            if (in == null) return true; // Android doesn't say
+            if (in) {
+                // A browser that has just come in front needs a moment to forget the clipboard it remembers.
+                if (waited || svc.focusMovedSince(System.currentTimeMillis() - 300)) nap(300);
+                return true;
+            }
+            if (System.currentTimeMillis() >= end) return false;
+            nap(100);
+        }
+    }
+
+    /**
+     * One paste into a field whose app is in front (see comesInFront). text: what to put on the clipboard
+     * first, or null to paste what is there. PASTED only when the app stayed in front all along, since
+     * the app's own answer doesn't tell whether Android let it have the text.
+     */
+    private int paste(AccessibilityNodeInfo n, String text) throws InterruptedException {
+        dev.phonebridge.app.bridge.Device.mayGoOn();
+        long from = System.currentTimeMillis();
+        if (text != null) {
+            boolean set = svc.setClipboard(text);
+            nap(150); // first, so that a pause ends the call here
+            if (!set) return NO_CLIP;
+        }
+        svc.forgetScreen();
+        if (Boolean.FALSE.equals(svc.inFront(n))) return AWAY;
+        if (!act(n, AccessibilityNodeInfo.ACTION_PASTE)) return REFUSED;
+        // The app reads the clipboard a moment after it answers.
+        nap(250);
+        svc.forgetScreen();
+        return Boolean.FALSE.equals(svc.inFront(n)) || svc.focusMovedSince(from) ? UNSURE : PASTED;
+    }
+
+    private static JSONObject nothingPasted(int how) throws JSONException {
+        return new JSONObject().put("ok", false).put("away", how == AWAY).put("error", how == AWAY ? dev.phonebridge.app.bridge.Device.AWAY
+                : "Android didn't take the text onto the clipboard in time, so nothing was typed; try again");
+    }
+
+    /**
+     * The paste key: null when the clipboard went in, else why not. As with Enter, Android can name the
+     * browser's outer frame as the item with the cursor. That frame takes no paste, so look inside it for
+     * the box itself, and after a plain no from a web page look again for a moment. Never after a paste
+     * that may have gone in, nor after a slow answer: either would put the text in twice.
+     */
+    private String pasteKey(AccessibilityNodeInfo n) throws InterruptedException {
+        long end = System.currentTimeMillis() + ENTER_TRIES_MS;
+        long pause = 100;
+        boolean refused = false;
+        CharSequence app = n.getPackageName();
+        while (true) {
+            n.refresh();
+            if (!takesPaste(n)) {
+                AccessibilityNodeInfo in = focusedInside(n);
+                if (in != null && (!refused || inWebPage(in))) n = in;
+            }
+            boolean last = System.currentTimeMillis() + pause > end;
+            if (takesPaste(n) || last) {
+                if (!comesInFront(n)) return dev.phonebridge.app.bridge.Device.AWAY;
+                long asked = System.currentTimeMillis();
+                switch (paste(n, null)) {
+                    case PASTED: return null;
+                    case AWAY: return dev.phonebridge.app.bridge.Device.AWAY;
+                    case UNSURE: return "another app came in front during the paste, so it may be missing: check on the screen before pasting again";
+                    default: break;
+                }
+                if (System.currentTimeMillis() - asked >= ENTER_NO_MS)
+                    return "the app took too long to answer the paste, so it may be there: check on the screen before pasting again";
+                if (last || !inWebPage(n)) return "the field refused paste";
+                refused = true;
+            }
+            nap(pause);
+            pause = Math.min(pause * 2, 500);
+            svc.forgetScreen();
+            AccessibilityNodeInfo f = focusedInput();
+            if (f != null && (!refused || inWebPage(f)) && android.text.TextUtils.equals(app, f.getPackageName())) n = f;
+        }
+    }
+
+    /** A text field, or anything else that says it takes a paste; a browser's outer frame is neither. */
+    private static boolean takesPaste(AccessibilityNodeInfo n) {
+        return n.isEditable() || offers(n, AccessibilityNodeInfo.ACTION_PASTE);
+    }
+
+    /** A wait that ends at once when the user pauses Thumbwire. */
+    private static void nap(long ms) throws InterruptedException {
+        dev.phonebridge.app.bridge.Device.sleep(ms);
+    }
+
+    /** The field with the cursor in this app, also when another app is in front. */
+    private AccessibilityNodeInfo focusedIn(String app) {
+        AccessibilityNodeInfo f = focusedInput();
+        if (f == null || app.contentEquals(f.getPackageName() == null ? "" : f.getPackageName())) return f;
+        for (AccessibilityWindowInfo w : svc.getWindows()) {
+            AccessibilityNodeInfo r = w.getRoot();
+            if (r == null || r.getPackageName() == null || !app.contentEquals(r.getPackageName())) continue;
+            f = r.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+            if (f != null) return f;
+        }
+        return null;
+    }
 
     private AccessibilityNodeInfo focusedInput() {
         AccessibilityNodeInfo root = svc.getRootInActiveWindow();
@@ -711,6 +845,14 @@ class Api {
      * as "Message" or "Search" is never kept, even when the app reports it as the field's text.
      */
     private JSONObject type(JSONObject b) throws Exception {
+        AccessibilityNodeInfo[] into = new AccessibilityNodeInfo[1];
+        JSONObject r = type(b, into);
+        // Enter afterwards goes to this app only.
+        if (into[0] != null && into[0].getPackageName() != null) r.put("app", into[0].getPackageName().toString());
+        return r;
+    }
+
+    private JSONObject type(JSONObject b, AccessibilityNodeInfo[] into) throws Exception {
         String text = b.optString("text", "");
         boolean replace = "replace".equals(b.optString("mode", "append"));
         // With the target field's bounds, type into that field itself: focus it, and use it even if
@@ -722,13 +864,14 @@ class Api {
             n = focusTarget(new Rect(tb.getInt(0), tb.getInt(1), tb.getInt(2), tb.getInt(3)));
         if (n == null) n = waitFocusedInput(1000);
         if (n == null) return new JSONObject().put("ok", false).put("error", "no focused text field");
+        into[0] = n;
         CharSequence cur = n.getText();
         String existing = cur == null ? "" : cur.toString();
         boolean placeholder = !replace && isPlaceholder(n, existing, true);
         if (placeholder) existing = "";
         String next = replace ? text : existing + text;
-        if (!text.isEmpty() && n.isEditable() && !n.isPassword() && isKeyCatcher(n)) return pasteOnce(n, text, replace);
-        boolean accepted = n.isEditable() && n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, ThumbwireA11yService.textArgs(next));
+        if (!text.isEmpty() && n.isEditable() && !n.isPassword() && isKeyCatcher(n)) return typeOnce(n, text, replace);
+        boolean accepted = n.isEditable() && act(n, AccessibilityNodeInfo.ACTION_SET_TEXT, ThumbwireA11yService.textArgs(next));
         if (accepted) {
             if (text.isEmpty() || n.isPassword()) {
                 select(n, next.length(), next.length());
@@ -763,40 +906,132 @@ class Api {
             return new JSONObject().put("ok", true).put("method", "accessibility set-text")
                     .put("placeholder_ignored", placeholder);
         }
+        // A box with a limit (a six-digit code, a short name) keeps what fits. Pasting the whole text over
+        // that can't put in more, and in a box for digits it wiped what was there.
+        int max = n.getMaxTextLength();
+        if (accepted && !now.isEmpty() && next.length() > now.length() && next.startsWith(now)
+                && (!now.equals(existing) || max > 0 && now.length() >= max))
+            return new JSONObject().put("ok", true).put("method", "accessibility set-text").put("fits", now.length()).put("of", next.length())
+                    .put("placeholder_ignored", placeholder);
+        if (!text.isEmpty() && !comesInFront(n)) return nothingPasted(AWAY);
         if (replace) {
             if (!now.isEmpty()) select(n, 0, now.length());
             if (text.isEmpty()) {
-                n.performAction(AccessibilityNodeInfo.ACTION_CUT);
+                act(n, AccessibilityNodeInfo.ACTION_CUT);
                 return new JSONObject().put("ok", true).put("method", "select-all + cut");
             }
         } else if (!now.isEmpty()) {
             select(n, now.length(), now.length());
         }
-        svc.setClipboard(text);
-        Thread.sleep(150);
-        boolean pasted = n.performAction(AccessibilityNodeInfo.ACTION_PASTE);
+        int how = paste(n, text);
+        if (how == AWAY || how == NO_CLIP) return nothingPasted(how);
+        boolean pasted = how != REFUSED;
         // Some apps paste but report failure; counting that as a failure made the bridge type again.
-        AccessibilityNodeInfo after = settle(n, next, pasted ? 600 : 400, true);
+        AccessibilityNodeInfo after = settle(n, next, 400, true);
         boolean shows = after != null && TextMatch.shows(shown(after), next, true);
         boolean ok = pasted || shows;
-        return new JSONObject().put("ok", ok).put("method", "clipboard paste")
+        // Gone with the field: the app went on by itself, and Enter would press something on the next page.
+        return new JSONObject().put("ok", ok).put("method", "clipboard paste").put("went_on", ok && after == null)
+                .put("unseen", ok && !shows && after != null && (how == UNSURE || !n.isPassword()))
                 .put("error", ok ? JSONObject.NULL : "the field refused both set-text and paste");
     }
 
     /**
-     * For a web page's key catcher (see KeyCatcher): one paste and nothing else. The page takes the
-     * text and usually empties the box, so what the box shows afterwards proves nothing either way;
-     * typing again on that basis would put the text in twice.
+     * For a web page's key catcher (see KeyCatcher): pressed as keys where Android lets Thumbwire, else
+     * one paste, and nothing else. The page takes the text and usually empties the box, so what the box
+     * shows afterwards proves nothing either way; typing again on that basis would put the text in twice.
      */
-    private JSONObject pasteOnce(AccessibilityNodeInfo n, String text, boolean replace) throws Exception {
+    private JSONObject typeOnce(AccessibilityNodeInfo n, String text, boolean replace) throws Exception {
+        if (!comesInFront(n)) return nothingPasted(AWAY);
+        JSONObject r = pressKeys(n, text, replace);
+        return r != null ? r : pasteOnce(n, text, replace);
+    }
+
+    /** How long Android gets to open its line to the box after the cursor went there. */
+    static final long LINE_MS = 600;
+
+    /** The text as key presses; null when nothing was pressed and it has to be pasted. */
+    private JSONObject pressKeys(AccessibilityNodeInfo n, String text, boolean replace) throws Exception {
+        KeyLine line = svc.keyLine();
+        List<android.view.KeyEvent[]> keys = line == null || n.getPackageName() == null ? null : line.keysFor(text);
+        if (keys == null) return null;
+        String app = n.getPackageName().toString();
+        for (long end = System.currentTimeMillis() + LINE_MS; !app.equals(line.app()); nap(50))
+            if (System.currentTimeMillis() >= end) return null;
+        // The line goes to the box with the cursor, so that has to be this one.
+        svc.forgetScreen();
+        if (!n.refresh() || !n.isFocused() || Boolean.FALSE.equals(svc.inFront(n))) return null;
         int len = fieldText(n).length();
         if (len > 0) select(n, replace ? 0 : len, len);
-        svc.setClipboard(text);
-        Thread.sleep(150);
-        boolean ok = n.performAction(AccessibilityNodeInfo.ACTION_PASTE);
-        return new JSONObject().put("ok", ok)
+        int turns = line.turns();
+        if (!line.caughtUp() || line.turns() != turns || !app.equals(line.app())) return null;
+        boolean all = true;
+        for (int i = 0; i < keys.size() && all; i++) {
+            Step step = Step.begin("key");
+            for (android.view.KeyEvent k : keys.get(i)) line.send(k);
+            step.done();
+            // One character at a time: what Android already has can't be called back, so a pause leaves one at most.
+            // And when the cursor went elsewhere, or the page stopped answering, the rest isn't sent after it.
+            all = taken(line, turns);
+        }
+        if (!all) android.util.Log.i(ThumbwireA11yService.TAG, "keys: the page didn't take them all, so no Enter; the cursor " + (line.turns() == turns ? "stayed" : "moved"));
+        return new JSONObject().put("ok", true).put("unseen", !all)
+                .put("method", "keys (this web page handles typing itself, as a terminal does: check on the screen that the text arrived)");
+    }
+
+    /** Whether the page has the last key, with the cursor still in the same box. One missed answer is asked for again: that sends nothing. */
+    private static boolean taken(KeyLine line, int turns) throws InterruptedException {
+        if (line.turns() != turns) return false;
+        boolean yes = line.caughtUp();
+        if (!yes && line.turns() == turns) {
+            nap(50);
+            yes = line.caughtUp();
+        }
+        return yes && line.turns() == turns;
+    }
+
+    private JSONObject pasteOnce(AccessibilityNodeInfo n, String text, boolean replace) throws Exception {
+        // The page's own yes is no proof: now and then it pastes nothing, or late, also alone on the
+        // screen. So only a sign that the text is there counts, every time. Text that is only gaps leaves none.
+        Arrival arrival = Arrival.plain(text).isEmpty() ? null : new Arrival(n, text, pageOf(n));
+        if (!comesInFront(n)) return nothingPasted(AWAY); // reading the page took a moment
+        int len = fieldText(n).length();
+        if (len > 0) select(n, replace ? 0 : len, len);
+        int how = paste(n, text);
+        if (how == AWAY || how == NO_CLIP) return nothingPasted(how);
+        boolean ok = how != REFUSED;
+        return new JSONObject().put("ok", ok).put("unseen", ok && !(how == PASTED && arrival != null && arrives(arrival)))
                 .put("method", "paste (this web page handles typing itself, as a terminal does: check on the screen that the text arrived)")
                 .put("error", ok ? JSONObject.NULL : "the web page didn't confirm the paste; check the screen before typing again");
+    }
+
+    /** How long a paste may take to show. */
+    static final long ARRIVES_MS = 2000;
+
+    /** Waits for the text to show up in the page; false when it doesn't. */
+    private boolean arrives(Arrival a) throws InterruptedException {
+        long end = System.currentTimeMillis() + ARRIVES_MS;
+        while (true) {
+            svc.forgetScreen();
+            if (a.seen()) return true;
+            if (System.currentTimeMillis() >= end) {
+                android.util.Log.i(ThumbwireA11yService.TAG, "paste: no sign of the text in the page after " + ARRIVES_MS + " ms, so no Enter; the focus last moved at " + svc.focusMovedAt);
+                return false;
+            }
+            nap(150);
+        }
+    }
+
+    /** The web page this box is in: the highest item above it that still belongs to the page. */
+    private static AccessibilityNodeInfo pageOf(AccessibilityNodeInfo n) {
+        AccessibilityNodeInfo top = n;
+        for (int i = 0; i < 60; i++) {
+            AccessibilityNodeInfo p = top.getParent();
+            if (p == null) break;
+            top = p;
+            if (p.getClassName() != null && "android.webkit.WebView".contentEquals(p.getClassName())) break;
+        }
+        return top;
     }
 
     private boolean isKeyCatcher(AccessibilityNodeInfo n) {
@@ -823,7 +1058,7 @@ class Api {
         while (true) {
             AccessibilityNodeInfo f = focusedInput();
             if (f != null || System.currentTimeMillis() >= end) return f;
-            Thread.sleep(pause);
+            nap(pause);
             pause = Math.min(pause * 2, 200);
         }
     }
@@ -839,11 +1074,11 @@ class Api {
         if (t.isFocused()) return t;
         int[] tries = {AccessibilityNodeInfo.ACTION_FOCUS, AccessibilityNodeInfo.ACTION_CLICK};
         for (int action : tries) {
-            t.performAction(action);
+            act(t, action);
             long end = System.currentTimeMillis() + 800;
             long pause = 50;
             while (System.currentTimeMillis() < end) {
-                Thread.sleep(pause);
+                nap(pause);
                 pause = Math.min(pause * 2, 200);
                 if (t.refresh() && t.isFocused()) return t;
                 AccessibilityNodeInfo f = focusedInput();
@@ -944,7 +1179,7 @@ class Api {
             AccessibilityNodeInfo now = fresh(n, want);
             if (now != null) n = now;
             if (now != null && TextMatch.shows(shown(now), want, loose) || System.currentTimeMillis() >= end) return now;
-            Thread.sleep(pause);
+            nap(pause);
             pause = Math.min(pause * 2, 200);
         }
     }
@@ -981,7 +1216,7 @@ class Api {
         Bundle sel = new Bundle();
         sel.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, start);
         sel.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, end);
-        return n.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, sel);
+        return act(n, AccessibilityNodeInfo.ACTION_SET_SELECTION, sel);
     }
 
     // ------------------------------------------------------------------ gestures / global
@@ -1022,15 +1257,18 @@ class Api {
 
     /** A global action; Android's own screenshot is taken without Thumbwire's status line too, since Claude can open the file. */
     private boolean perform(int code) {
-        if (code != AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT) return svc.performGlobalAction(code);
+        boolean picture = code == AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT;
         try {
-            svc.strip.blank();
-            return svc.performGlobalAction(code);
+            if (picture) svc.strip.blank();
+            Step step = Step.begin("system key");
+            boolean done = svc.performGlobalAction(code);
+            step.done();
+            return done;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return false;
         } finally {
-            svc.strip.unblank(1500);
+            if (picture) svc.strip.unblank(1500);
         }
     }
 
@@ -1059,7 +1297,9 @@ class Api {
         List<Integer> open = new java.util.ArrayList<>();
         for (AccessibilityWindowInfo w : svc.getWindows()) open.add(w.getId());
         svc.owners.launched(targetPackage(i), settingsPackage(), open, System.currentTimeMillis());
+        Step step = Step.begin("open");
         svc.startActivity(i);
+        step.done();
         return new JSONObject().put("ok", true);
     }
 
@@ -1205,6 +1445,16 @@ class Api {
         if (list != null) for (StatusBarNotification s : list) if (key.equals(s.getKey())) target = s;
         if (target == null) return new JSONObject().put("ok", false).put("error", "notification not found (already gone?)");
         Notification n = target.getNotification();
+        Step step = Step.begin("notification");
+        try {
+            return onNotification(l, key, action, target, n, b);
+        } finally {
+            step.done();
+        }
+    }
+
+    private JSONObject onNotification(NotifListener l, String key, String action, StatusBarNotification target, Notification n, JSONObject b)
+            throws Exception {
         switch (action) {
             case "dismiss":
                 l.cancelNotification(key);

@@ -58,7 +58,8 @@ public class NewLinkTest {
     static McpServer start(int port, String token) throws Exception {
         McpServer m = new McpServer(port, token, null);
         m.start();
-        for (int i = 0; i < 100; i++) {
+        for (int i = 0; i < 200; i++) {
+            if (!m.up()) { Thread.sleep(20); continue; } // the server before it may still be letting go of the port
             try (Socket s = new Socket("127.0.0.1", port)) {
                 return m;
             } catch (Exception e) {

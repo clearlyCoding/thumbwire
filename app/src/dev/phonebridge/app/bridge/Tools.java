@@ -68,6 +68,7 @@ public final class Tools {
     final Press press;
     /** The line at the top of the phone that says what Claude is doing. */
     final NowLine now;
+    private final NowWatch watch;
     private final JSONObject doingSpec;
     public final JSONArray specs;
     private final String instructions, asking, askingFinish;
@@ -109,9 +110,13 @@ public final class Tools {
         dev.callCard = callCard;
         this.floating = new Floating(dev, p -> policy.level(p) != AppPolicy.Level.BLOCKED);
         this.press = new Press(dev);
+        this.media = new Media(new Players());
         redactor.opts = policy.options();
         dev.hideCodeBoxes = () -> redactor.opts.codes;
+        this.shield = new Shield(this);
+        dev.guard = shield;
         this.now = new NowLine(InAppA11y.STRIP, redactor::hasSecret);
+        this.watch = new NowWatch(this);
         specs = d.getJSONArray("tools");
         instructions = d.getString("instructions");
         asking = d.getString("asking");
@@ -155,7 +160,7 @@ public final class Tools {
     static final String CHATGPT_NOTE = "\nApprovals: ChatGPT may ask the user to approve a step before it runs. They approve by tapping on the "
             + "screen, also in voice, where saying yes isn't enough. Tell them so before the first such step, and get things done in few "
             + "steps: look with the tools that only look (screen, read_notifications, phone_data), and prefer one direct step (open_intent, "
-            + "a notification reply, media) over many taps.";
+            + "a notification reply, media) over many taps. Once they approve, go straight on with the next step until the job is done.";
     static final String CHATGPT_NOTE_LITE = "\nApprovals: ChatGPT may ask the user to approve a step before it runs. They approve by hand on "
             + "the phone, also in voice, where saying yes isn't enough. Tell them so before the first such step. Looking (read_notifications, "
             + "now_playing, phone_data) needs no approval.";
@@ -196,6 +201,8 @@ public final class Tools {
         return new JSONObject().put("type", "image").put("data", Device.b64(s.data)).put("mimeType", s.mime);
     }
 
+    private final Shield shield;
+
     static class Bad extends Exception { Bad(String m) { super(m); } }
 
     // ------------------------------------------------------------------ dispatch
@@ -211,17 +218,31 @@ public final class Tools {
     /** A call that came over the relay; from is the relay client's name for it, null for a direct call; chat is Claude's session, if it said. */
     public JSONObject call(String name, JSONObject args, String from, String chat) {
         if (from == null) return call(name, args);
-        return journal.run(from, chat, name, args, new Journal.Phone() {
+        JSONObject r = journal.run(from, chat, name, args, new Journal.Phone() {
             public JSONObject call(String tool, JSONObject a) { return Tools.this.call(tool, a); }
 
             public JSONObject look() { return full() && !dev.secureLocked() ? Tools.this.call("screen", new JSONObject()) : null; }
 
             public boolean locked() { return dev.secureLocked(); }
         });
+        // After a drop in the middle of a job: where it was. Not twice when the journal has just said it.
+        String back = dev.secureLocked() ? null : steps.back();
+        if (back != null && !Journal.firstLines(r).contains("connection dropped")) prepend(r, back);
+        return r;
     }
+
+    /** What was just done, for picking a job back up (see Steps). */
+    private final Steps steps = new Steps();
+
+    /** For phone_status; not while the phone is locked. */
+    String doneLately() { return dev.secureLocked() ? null : steps.recap(); }
+
+    /** The relay connection went down or came back. */
+    public void linkState(boolean connected) { steps.link(connected); }
 
     public JSONObject call(String name, JSONObject args) {
         long started = System.currentTimeMillis();
+        long startedOwn = OwnHand.clock();
         String[] status = {"ok"};
         String doing = NowLine.take(args);
         broughtBack.remove();
@@ -251,11 +272,26 @@ public final class Tools {
         String back = broughtBack.get();
         broughtBack.remove();
         if (back != null && !name.equals("screen"))
-            prepend(r, "(Brought " + dev.label(back) + " back to the front first: the " + Assistant.now().title + " app had come up, likely for an approval.)");
+            prepend(r, "(Brought " + backName(back) + " back to the front first: the " + Assistant.now().title + " app had come up, likely for an approval.)");
         int masked = name.equals("reveal_masked") ? 0 : redact(r, source(name));
+        if (LEAVES_RECENTS.contains(name) && !(name.equals("press_key") && args.optString("key").matches("(?i)\\s*(recents|app_switch)\\s*"))) inRecents = false;
+        String stuck = steps.did(name, args, r);
+        if (stuck != null) prepend(r, stuck);
+        String refused = OwnHand.refusedSince(startedOwn); // whatever pressed it: a tap, or a screen reader answering a swipe
+        if (!refused.isEmpty()) prepend(r, refused);
         if (audit != null) audit.log(name, args, status[0] + (masked > 0 ? " · " + masked + " masked" : ""), System.currentTimeMillis() - started);
         return r;
     }
+
+    /** Recent apps was the last thing opened, and nothing since has left it. */
+    private volatile boolean inRecents;
+    /** How many lock screens had gone away when that was last looked at. */
+    private int unlocksSeen;
+    private static final Set<String> LEAVES_RECENTS = new HashSet<>(java.util.Arrays.asList("tap", "open_app", "open_intent", "press_key", "notifications", "unlock"));
+    /** What returnToWork gives for the home screen and recent apps, which aren't apps to open. */
+    static final String HOME = "the home screen", RECENTS = "recent apps";
+
+    private String backName(String back) { return back.equals(HOME) || back.equals(RECENTS) ? back : dev.label(back); }
 
     /** Where a value in this tool's result came from, for the reveal prompt ("a code from Messages"). */
     String source(String tool) {
@@ -288,7 +324,13 @@ public final class Tools {
 
     private JSONObject run(String name, JSONObject args, String doing, String[] statusOut) {
         String status = "ok";
+        int began = stops.get(); // a pause ends this call for good, also when Thumbwire is turned on again before it gets to look
+        Device.halt.set(() -> { if (stopped || stops.get() != began) throw new Device.Stopped(); });
         try {
+            if (stopped) {
+                status = "paused";
+                return fail(PAUSED);
+            }
             JSONObject spec = byName.get(name);
             if (spec == null) return fail("Unknown tool " + name + ".");
             if (!Tiers.allowed(name, args, full())) {
@@ -318,21 +360,33 @@ public final class Tools {
                 return fail("Invalid arguments for " + name + ":" + (unknown.isEmpty() ? "" : " unknown " + unknown + ";")
                         + (missing.isEmpty() ? "" : " missing required " + missing + ";") + " allowed: " + allowed + ".");
             }
+            String wrong = Args.problem(props, args);
+            if (wrong != null) {
+                status = "bad-args";
+                return fail("Invalid arguments for " + name + ": " + wrong);
+            }
             UiTree.Screen seen = dev.last;
             now.start(name, args, doing, locked, seen == null || seen.focusPkg.isEmpty() ? null : dev.label(seen.focusPkg), dev::label);
+            watch.go();
             JSONObject r;
             try {
                 r = dispatch(name, args);
             } finally {
-                now.end(name.equals("open_app") && Assistant.now().isApp(args.optString("app")));
+                now.end(name.equals("open_app") && Assistant.now().isApp(args.optString("app")), locked, System.currentTimeMillis());
             }
             if (r.optBoolean("isError")) status = "error";
             return r;
+        } catch (Device.Stopped e) {
+            status = "paused";
+            return safeFail("Thumbwire was paused on the phone while this was running, so it stopped partway. Don't try to go on: " + ASK_THEM);
+        } catch (JSONException e) {
+            status = "bad-args";
+            return safeFail("Invalid arguments for " + name + ": " + e.getMessage());
         } catch (Device.Locked e) {
             status = "locked";
             // Lite has no unlock tool, so there the only way past the lock is the user.
             return safeFail(full() ? e.getMessage() : "The phone is locked. Ask the user to unlock it, then try again.");
-        } catch (Bad | IllegalArgumentException e) {
+        } catch (Bad | IllegalArgumentException | Device.Refused e) {
             status = "error";
             return safeFail(e.getMessage());
         } catch (IOException e) {
@@ -344,6 +398,7 @@ public final class Tools {
             android.util.Log.e("Thumbwire", "tool " + name, e);
             return safeFail(name + " hit an internal error: " + e);
         } finally {
+            Device.halt.remove();
             statusOut[0] = status;
         }
     }
@@ -437,13 +492,23 @@ public final class Tools {
     // ------------------------------------------------------------------ privacy
 
     /** Formats a screen for Claude, following the app's privacy level (masking happens later, in redact). */
-    public String fmt(UiTree.Screen scr, int max, String query) {
+    public String fmt(UiTree.Screen scr, int max, String query) { return format(scr, max, query) + floatingLine(scr); }
+
+    /** Names a floating video or map on the screen and how to close it, or "". */
+    private String floatingLine(UiTree.Screen scr) {
+        Floating.Over o = Floating.pip(scr.windows, false);
+        if (o == null || policy.level(o.pkg) == AppPolicy.Level.BLOCKED) return "";
+        return "\n(Floating window on the screen: " + dev.label(o.pkg) + ", at [" + o.b[0] + "," + o.b[1] + "][" + o.b[2] + "," + o.b[3]
+                + "]. press_key key=close_floating closes it.)";
+    }
+
+    private String format(UiTree.Screen scr, int max, String query) {
         AppPolicy.Level l = policy.level(scr.focusPkg);
         if (l == AppPolicy.Level.BLOCKED)
             return scr.header() + "\n(" + dev.label(scr.focusPkg) + " is blocked in Thumbwire's privacy settings, so " + Assistant.now().title + " can't see it. "
                     + "The user can change that in Thumbwire › Privacy.)";
         if (l == AppPolicy.Level.LABELS)
-            return labelsOnly(scr).format(max, query) + "\n(" + dev.label(scr.focusPkg) + " shows labels only (privacy settings): buttons "
+            return scr.format(max, query) + "\n(" + dev.label(scr.focusPkg) + " shows labels only (privacy settings): buttons "
                     + "and field names, no text, values or screenshots. The user can change that in Thumbwire › Privacy.)";
         return scr.format(max, query);
     }
@@ -463,20 +528,27 @@ public final class Tools {
         s.source = scr.source;
         s.windows = scr.windows;
         for (UiTree.Element e : scr.elements) {
-            if (!e.interactive) continue;
-            UiTree.Element c = e.copy();
-            if (c.flags.contains("edit")) {
-                c.text = "";
-                c.parts.clear();
-            } else if (!CONTROLS.contains(c.kind) && !shortLabel(c.label())) {
-                // A list row or message: content. Short clickable text without digits is a label (a tab, a menu item).
-                c.text = "";
-                c.desc = "";
-                c.parts.clear();
-            }
-            s.elements.add(c);
+            UiTree.Element c = labelOnly(e);
+            if (c != null) s.elements.add(c);
         }
         return s;
+    }
+
+    /** One control with its label only; null when it is only text. */
+    static UiTree.Element labelOnly(UiTree.Element e) {
+        if (!e.interactive) return null;
+        UiTree.Element c = e.copy();
+        c.whole = e.whole();
+        if (c.flags.contains("edit")) {
+            c.text = "";
+            c.parts.clear();
+        } else if (!CONTROLS.contains(c.kind) && !shortLabel(c.label())) {
+            // A list row or message: content. Short clickable text without digits is a label (a tab, a menu item).
+            c.text = "";
+            c.desc = "";
+            c.parts.clear();
+        }
+        return c;
     }
 
     static boolean shortLabel(String s) {
@@ -487,6 +559,7 @@ public final class Tools {
     List<int[]> redactBoxes(UiTree.Screen scr) {
         List<int[]> boxes = new ArrayList<>();
         if (scr == null) return boxes;
+        boxes.addAll(scr.black);
         for (UiTree.Element e : scr.elements) {
             if (e.flags.contains("password")) {
                 boxes.add(e.b);
@@ -607,6 +680,8 @@ public final class Tools {
         if (full()) s.append("accessibility ").append(dev.useCompanion() ? "on" : "OFF").append("; ");
         else s.append("Lite; ");
         s.append("notification access ").append(dev.companion.notificationsAvailable() ? "on" : "OFF");
+        String done = doneLately();
+        if (done != null) s.append('\n').append(done);
         return ok(s.toString());
     }
 
@@ -655,10 +730,39 @@ public final class Tools {
             MediaMetadata md = mc.getMetadata();
             String title = md == null ? null : md.getString(MediaMetadata.METADATA_KEY_TITLE);
             String artist = md == null ? null : md.getString(MediaMetadata.METADATA_KEY_ARTIST);
-            out.add(dev.label(mc.getPackageName()) + ": " + st + " — " + (title == null ? "unknown title" : title + (artist == null ? "" : " by " + artist)));
+            String line = mediaLine(policy.level(mc.getPackageName()), dev.label(mc.getPackageName()), st, title, artist);
+            if (line != null) out.add(line);
         }
         return out;
     }
+
+    static String mediaLine(AppPolicy.Level l, String app, String state, String title, String artist) {
+        if (l == AppPolicy.Level.BLOCKED) return null;
+        if (l == AppPolicy.Level.LABELS) return app + ": " + state + " (title hidden by privacy settings)";
+        return app + ": " + state + " — " + (title == null ? "unknown title" : title + (artist == null ? "" : " by " + artist));
+    }
+
+    private static final String ASK_THEM = "the user turns it on again in the Thumbwire app when they want it.";
+    static final String PAUSED = "Thumbwire is paused on the phone, so nothing was done: " + ASK_THEM;
+    private volatile boolean stopped;
+    private final java.util.concurrent.atomic.AtomicInteger stops = new java.util.concurrent.atomic.AtomicInteger();
+
+    /** Paused on the phone: what is running stops at its next step, and nothing new starts until it's turned on again. */
+    public void stopWork(boolean on) {
+        boolean was = stopped;
+        if (on) stops.incrementAndGet();
+        stopped = on;
+        if (on && !was) Step.logPause(); // after it has taken hold, so that no step can slip in between
+    }
+
+    static boolean topFolder(String p, String root) {
+        String norm = p.replaceAll("/+$", "");
+        if (norm.isEmpty() || norm.equalsIgnoreCase(root)) return true;
+        String top = norm.substring(norm.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
+        return norm.substring(0, norm.lastIndexOf('/')).equalsIgnoreCase(root) && TOP_FOLDERS.contains(top);
+    }
+    private static final Set<String> TOP_FOLDERS = new HashSet<>(java.util.Arrays.asList("dcim", "download", "downloads", "pictures", "documents",
+            "movies", "music", "android", "alarms", "audiobooks", "notifications", "podcasts", "recordings", "ringtones"));
 
     // ------------------------------------------------------------------ screen
 
@@ -675,7 +779,7 @@ public final class Tools {
                 return ok("The screen is off (" + st.get("wakefulness") + "). Press the 'wake' key first (press_key key=wake).");
         }
         String back = returnToWork();
-        if (back != null) parts.add("(Brought " + dev.label(back) + " back to the front: the " + Assistant.now().title + " app had come up, likely for an approval.)");
+        if (back != null) parts.add("(Brought " + backName(back) + " back to the front: the " + Assistant.now().title + " app had come up, likely for an approval.)");
         if (!mode.equals("screenshot")) {
             try {
                 scr = dev.dumpUi(incSys);
@@ -711,6 +815,10 @@ public final class Tools {
                 try { scr = dev.dumpUi(incSys); } catch (Exception ignored) {}
             }
             String pkg = scr != null ? scr.focusPkg : frontApp();
+            if (scr == null && shield.anyBlocked()) {
+                parts.add("(No screenshot: Thumbwire couldn't read the screen just now, so it can't keep the apps the user blocked off the picture. Try again in a moment.)");
+                return ok(parts.toArray());
+            }
             if (scr != null && !scr.hiddenWindow.isEmpty() && (pkg == null || pkg.isEmpty())) {
                 parts.add(UNKNOWN_APP_NOTE);
                 return ok(parts.toArray());
@@ -727,7 +835,7 @@ public final class Tools {
             }
             List<int[]> boxes = redactBoxes(scr);
             Device.Shot shot = dev.screenshot(a.optInt("max_dim", 1280), 70, marks, bool(a, "grid", false), boxes);
-            parts.add(shot.note() + (boxes.isEmpty() ? "" : " " + boxes.size() + " area(s) are blacked out (passwords or masked values).")
+            parts.add(shot.note() + (boxes.isEmpty() ? "" : " " + boxes.size() + " area(s) are blacked out (passwords, masked values or apps the user keeps private).")
                     + unmaskedNote(scr));
             parts.add(image(shot));
         }
@@ -770,9 +878,23 @@ public final class Tools {
         UiTree.Screen l = dev.last;
         if (l == null || !Assistant.now().steppedInFrontOf(l.focusPkg, null)) return null;
         if (System.currentTimeMillis() - l.takenAt > WORK_APP_WINDOW_MS) return null;
+        if (policy.level(l.focusPkg) == AppPolicy.Level.BLOCKED) return null;
         try {
             String fg = dev.foreground().get("package");
             if (fg == null || !Assistant.now().steppedInFrontOf(l.focusPkg, fg)) return null;
+            boolean recents = inRecents && (l.focusPkg.equals(dev.homeApp.get()) || l.focusPkg.equals("com.android.systemui"));
+            if (recents || l.focusPkg.equals(dev.homeApp.get())) {
+                // Not an app that can be opened: the same key again.
+                dev.key(recents ? "recents" : "home", 1, false);
+                for (int i = 0; i < 8 && Assistant.now().steppedInFrontOf(l.focusPkg, fg); i++) {
+                    Device.sleep(250);
+                    fg = dev.foreground().get("package");
+                }
+                if (Assistant.now().steppedInFrontOf(l.focusPkg, fg)) return null;
+                Device.sleep(500);
+                broughtBack.set(recents ? RECENTS : HOME);
+                return broughtBack.get();
+            }
             Map<String, Object> r = dev.launch(l.focusPkg);
             if (!Boolean.TRUE.equals(r.get("opened"))) return null;
             Device.sleep(600); // let it finish drawing before the action lands on it
@@ -786,6 +908,7 @@ public final class Tools {
     UiTree.Element resolve(int id) throws Exception {
         UiTree.Screen scr = dev.last != null ? dev.last : dev.dumpUi(false);
         UiTree.Element e = scr.byId(id);
+        if (e == null && policy.level(scr.focusPkg) == AppPolicy.Level.BLOCKED) throw blocked(scr.focusPkg);
         if (e == null) throw new Bad("There is no element [" + id + "] on the last screen read. Call screen again.");
         if (System.currentTimeMillis() - scr.takenAt > 1500) {
             String fg = dev.foreground().get("package");
@@ -818,6 +941,11 @@ public final class Tools {
 
     /** The same element on another read: same kind and full label, else same own text, else same resource id. */
     static UiTree.Element match(UiTree.Screen scr, UiTree.Element el) {
+        if (scr.raw != null) { // what is hidden from the reader still tells two controls apart
+            UiTree.Element m = match(scr.raw, el);
+            return m == null ? null : scr.byId(m.id);
+        }
+        el = el.whole();
         String full = el.label();
         if (!full.isEmpty())
             for (UiTree.Element c : scr.elements) if (c.kind.equals(el.kind) && c.label().equals(full)) return c;
@@ -889,13 +1017,20 @@ public final class Tools {
     JSONObject arrived(String msg, boolean obs, int settleMs) throws Exception {
         if (obs) Device.sleep(settleMs);
         if (full()) callCard.clear();
-        return ok(obs ? observe(0, msg, null) : msg);
+        return ok(obs ? observe(0, msg, null, false) : msg);
+    }
+
+    /** Recent apps opened again after an approval: the assistant's own app is now first in it, so a position means another app. */
+    private JSONObject reordered() throws Exception {
+        return ok("NOT DONE: recent apps had to be opened again after the approval, and the apps in it are now in other places, so Thumbwire touched nothing. "
+                + "Use the list below, or open_app, which needs no list.\n" + fmt(dev.dumpUi(false), 150, null));
     }
 
     JSONObject tap(JSONObject a) throws Exception {
         boolean obs = bool(a, "observe", true);
         dev.ensureReady(false);
-        if (a.isNull("element")) returnToWork();
+        String again = a.isNull("element") ? returnToWork() : null;
+        if (RECENTS.equals(again) && str(a, "text") == null) return reordered();
         callCard.clear();
         int px, py;
         String what;
@@ -1007,12 +1142,14 @@ public final class Tools {
         }
         if (boxes == null) return null;
         int n = boxes.size();
+        boolean sure = true;
         for (int i = 0; i < n; i++) {
             UiTree.Element box = boxes.get(i);
             try {
                 // Many pages go on by themselves after the last character. Then Android may say that the
                 // box refused it, and a second try would type into whatever is there now.
-                dev.typeText(text.substring(i, i + 1), false, true, box.b, i < n - 1);
+                String how = dev.typeText(text.substring(i, i + 1), false, true, box.b, i < n - 1);
+                sure &= Device.right(how) || how.endsWith(Device.WENT_ON);
             } catch (IOException e) {
                 List<UiTree.Element> now = CodeBoxes.find(dev.dumpUi(false), n, null);
                 if (now == null && i == n - 1) break;
@@ -1026,9 +1163,10 @@ public final class Tools {
         if (submit) {
             Device.sleep(300);
             if (CodeBoxes.find(dev.dumpUi(false), n, null) == null) msg += ". The page went on by itself, so Enter wasn't pressed";
+            else if (!sure) msg += ". Not every character could be seen in its box, so Enter wasn't pressed: check the screen first";
             else {
                 try {
-                    dev.typeText("", true, false, null);
+                    dev.enterAfterTyping();
                     msg += ", then pressed Enter";
                 } catch (IOException e) {
                     msg += ", so don't fill them again. " + e.getMessage().replaceAll("\\.$", "");
@@ -1104,11 +1242,22 @@ public final class Tools {
         boolean submit = bool(a, "submit", false);
         if (maskedAs != null) append = false;
         if (maskedAs != null && code) text = CodeBoxes.oneField(text);
-        String method = dev.typeText(text, submit, !append, target != null ? target.b : null);
+        String method;
+        int[] where = target != null ? target.b : null;
+        try {
+            method = dev.typeText(text, submit, !append, where);
+        } catch (IOException e) {
+            // The box has the cursor, but another app is in front (split screen). Nothing was typed, so tap the box and type once more.
+            if (target == null || !String.valueOf(e.getMessage()).startsWith(Device.AWAY)) throw e;
+            int[] p = reach(target, target.cx(), target.cy());
+            dev.tap(p[0], p[1]);
+            Device.sleep(500);
+            method = dev.typeText(text, submit, !append, where);
+        }
         String shown = maskedAs != null ? maskedAs : text.length() <= 60 ? text : text.substring(0, 57) + "…";
         String msg = (text.isEmpty() ? "Cleared the field" : (maskedAs != null ? "Filled " : "Typed ") + (maskedAs != null ? shown : "\"" + shown + "\"")
                 + " (" + text.length() + " chars, " + (append ? "after the existing text" : "replacing the field's content") + ")") + " via " + method
-                + (!submit ? "" : method.endsWith(Device.WENT_ON) ? ", so Enter wasn't pressed" : ", then pressed Enter") + ".";
+                + (!submit ? "" : !Device.right(method) ? ", so Enter wasn't pressed" : ", then pressed Enter") + ".";
         return ok(obs ? observe(600, msg, null) : msg);
     }
 
@@ -1193,10 +1342,12 @@ public final class Tools {
     JSONObject swipe(JSONObject a) throws Exception {
         boolean obs = bool(a, "observe", true);
         dev.ensureReady(false);
-        returnToWork();
+        if (RECENTS.equals(returnToWork())) return reordered();
         callCard.clear();
         String coords = a.optString("coords", "device");
         String msg;
+        UiTree.Screen seen = obs ? seenNow() : null;
+        int[] pipWas = null;
         if (a.optJSONArray("strokes") != null) {
             JSONArray in = a.getJSONArray("strokes"), conv = new JSONArray();
             for (int i = 0; i < in.length(); i++) {
@@ -1218,10 +1369,22 @@ public final class Tools {
             int[] p1 = dev.toDevice(a.getDouble("x1"), a.getDouble("y1"), coords), p2 = dev.toDevice(a.getDouble("x2"), a.getDouble("y2"), coords);
             int ms = a.optInt("duration_ms", 300);
             callCard.notWhereItWas(p1[0], p1[1]);
+            if (full() && floating.isPip(p1[0], p1[1])) pipWas = floating.where();
             dev.swipe(p1[0], p1[1], p2[0], p2[1], ms);
             msg = "Swiped (" + p1[0] + "," + p1[1] + ") -> (" + p2[0] + "," + p2[1] + ") in " + ms + "ms.";
         }
-        return ok(obs ? observe(600, msg, null) : msg);
+        if (pipWas != null) { // the page under it stays as it is: what counts is the window itself
+            Device.sleep(900);
+            int[] now = floating.where();
+            msg = now == null ? msg + " The floating window closed."
+                    : java.util.Arrays.equals(now, pipWas) ? "NOTHING CHANGED: the floating window is still where it was after that swipe. To close it, use press_key key=close_floating."
+                    : msg + " The floating window is now at [" + now[0] + "," + now[1] + "][" + now[2] + "," + now[3] + "]. To close it, use press_key key=close_floating.";
+            return ok(obs ? observe(0, msg, null, false) : msg);
+        }
+        if (!obs) return ok(msg);
+        return ok(observe(600, msg, seen == null ? null : seen.signature(), true, seen == null ? null
+                : "NOTHING CHANGED that Thumbwire can read after this swipe: " + msg + " There may be nothing more that way, or it started on something that doesn't move. "
+                + "(A map, picture or game can move without showing it here: look with screen mode=screenshot before doing it again.)"));
     }
 
     static final Set<String> NAV = new HashSet<>(java.util.Arrays.asList("back", "home", "recents", "app_switch", "enter", "notifications",
@@ -1236,15 +1399,82 @@ public final class Tools {
 
     JSONObject pressKey(JSONObject a) throws Exception {
         String key = a.getString("key");
-        String k = key.trim().toLowerCase(Locale.ROOT);
+        String k = key.trim().toLowerCase(Locale.ROOT).replace(' ', '_').replace('-', '_');
+        if (Floating.CLOSE.contains(k)) {
+            dev.ensureReady(false);
+            String closed = floating.close(media);
+            return ok(bool(a, "observe", true) ? observe(300, closed, null, false) : closed);
+        }
         if (!NO_WAKE.contains(k)) dev.ensureReady(k.equals("notifications") || k.equals("quick_settings") || k.equals("collapse") || k.equals("power_menu"));
         if (IN_APP_KEYS.contains(k)) returnToWork();
+        if (IN_APP_KEYS.contains(k) && !k.equals("back")) {
+            String front = frontApp();
+            if (policy.level(front) == AppPolicy.Level.BLOCKED) throw blocked(front);
+        }
+        // Android would save a picture of everything on the screen.
+        if (k.equals("screenshot") && shield.showing())
+            return fail("No screenshot: an app that is private in Thumbwire's privacy settings shows on the screen. The user can take it themselves.");
         int times = a.optInt("times", 1);
+        boolean nav = k.equals("home") || k.equals("recents") || k.equals("app_switch");
+        if (nav && full() && times <= 1 && !bool(a, "long_press", false)) return goTo(!k.equals("home"), key, bool(a, "observe", true));
+        UiTree.Screen seen = CHECKED_KEYS.contains(k) && bool(a, "observe", true) ? seenNow() : null;
         String out = dev.key(key, times, bool(a, "long_press", false)).trim();
         String msg = "Pressed " + key + (times > 1 ? " x" + times : "") + "." + (out.isEmpty() ? "" : " " + out);
         boolean obs = bool(a, "observe", NAV.contains(k));
-        if (k.equals("home") || k.equals("recents") || k.equals("app_switch")) return arrived(msg, obs, 600);
+        if (nav) return arrived(msg, obs, 600);
+        if (seen != null && obs) return ok(observe(600, msg, seen.signature(), true, seen.mayHideChanges() ? null
+                : "NOTHING CHANGED on the screen after Thumbwire pressed " + key + ", so it may have done nothing. "
+                + (k.equals("enter") ? "Look before pressing it again, above all if it sends something: tap the send or search button instead."
+                : "Look with screen mode=screenshot, then use a button on the screen or press_key home.")));
         return ok(obs ? observe(600, msg, null) : msg);
+    }
+
+    /** Keys whose press should show on the screen: when it doesn't, the answer says so first. */
+    static final Set<String> CHECKED_KEYS = new HashSet<>(java.util.Arrays.asList("back", "enter"));
+
+    /** How long the home screen or recent apps may take to come up. */
+    static long navMs = 2500;
+
+    /**
+     * Home and recent apps, checked: Android says that it pressed the key also when the screen
+     * stays where it was (an app that is busy, a full-screen video). Pressed once more only when
+     * surely nothing happened, since a second press of recents goes to the last app.
+     */
+    private JSONObject goTo(boolean recents, String key, boolean obs) throws Exception {
+        String home = dev.homeApp.get(), was = dev.foreground().get("package");
+        UiTree.Screen seen = seenNow();
+        String before = seen == null ? null : seen.signature();
+        if (unlocksSeen != dev.unlocks) inRecents = false; // the lock screen came and went since
+        unlocksSeen = dev.unlocks;
+        boolean wasRecents = inRecents && home != null && home.equals(was), there = false, unsure = false;
+        String now = was;
+        int presses = 0;
+        while (presses < 2 && !there && !unsure) {
+            dev.key(recents ? "recents" : "home", 1, false);
+            presses++;
+            long started = System.currentTimeMillis(), end = started + navMs;
+            do {
+                Device.sleep(200);
+                now = dev.foreground().get("package");
+                boolean moved = !java.util.Objects.equals(now, was);
+                UiTree.Screen s = moved || before == null ? null : seenNow();
+                if (s != null) moved = !s.signature().equals(before);
+                if (recents) there = moved;
+                else there = home == null ? moved : home.equals(now) && (!wasRecents || moved);
+                // Nothing to compare with (a video, a game): don't guess, and don't press twice.
+                unsure = !there && (recents || home == null) && before == null;
+                // The lock screen is still going away: the press may yet count, and one more now would be lost too.
+                if (!there && !wasRecents && System.currentTimeMillis() >= end && dev.lockShows()) end = Math.min(end + 200, started + navMs + Device.unlockMs);
+            } while (!there && System.currentTimeMillis() < end);
+        }
+        // Home is in front, and only the note that recent apps was open speaks against it. The user may have left it by hand.
+        if (!there && !recents && wasRecents && home.equals(now)) unsure = true;
+        inRecents = recents && (there || unsure);
+        String place = recents ? RECENTS : HOME;
+        if (there) return arrived("Pressed " + key + (presses > 1 ? " (twice: the first press did nothing)" : "") + ": " + place + (recents ? " are" : " is") + " open.", obs, 400);
+        if (unsure) return arrived("Pressed " + key + ". (Not checked: Thumbwire can't tell from here whether " + place + " opened. Look with screen mode=screenshot.)", obs, 400);
+        return arrived("NOTHING CHANGED: Thumbwire pressed " + key + " twice, but " + (now == null ? "the same screen" : dev.label(now)) + " is still in front. "
+                + (recents ? "Use open_app to switch to an app instead." : "Use press_key back to leave this screen, or open_app to go straight to another app."), obs, 0);
     }
 
     // ------------------------------------------------------------------ apps & intents
@@ -1268,6 +1498,7 @@ public final class Tools {
                 return fail("\"" + name + "\" could be several apps. Call again with the package name:\n" + l);
             }
         }
+        if (policy.level(pkg) == AppPolicy.Level.BLOCKED) throw blocked(pkg);
         dev.ensureReady(false);
         // Opening it from the home screen or app drawer taps the screen: not in Lite.
         Map<String, Object> r = dev.launch(pkg, full());
@@ -1294,8 +1525,8 @@ public final class Tools {
     /** open_app's reply line (full app): whether it opened, and by which route, as it happened. */
     static String openMessage(String label, String pkg, boolean opened, String via, boolean triedVisible, String note, String foreground) {
         long secs = Device.LAUNCH_MOTION_MS / 1000;
-        if (!opened) return "Asked Android to open " + pkg + "; the foreground app is now " + foreground + " (it may still be loading"
-                + (note != null ? "; " + note : "") + ").";
+        if (!opened) return "NOT OPENED YET: Thumbwire asked Android to open " + label + " (" + pkg + "), but the app in front is " + foreground + " (it may still be loading"
+                + (note != null ? "; " + note : "") + "). Don't tap as if it were open: look with screen in a moment, and if it still isn't there, send open_app once more.";
         return "Opened " + label + " (" + pkg + ")"
                 + (!"launch".equals(via) ? ": Android didn't start it within " + secs + " seconds, so Thumbwire tapped its icon on the " + via + "."
                 : triedVisible ? " (Android was slow to start it; Thumbwire went to the home screen to open it"
@@ -1315,13 +1546,22 @@ public final class Tools {
         return ok(s.toString());
     }
 
+    /** The app Android would open a link or request with (null: none, or the person is asked); a test puts its own in. */
+    java.util.function.Function<JSONObject, String> opensWith = spec -> {
+        try {
+            android.content.pm.ResolveInfo r = Tools.this.ctx.getPackageManager().resolveActivity(Intents.build(spec), 0);
+            return r == null || r.activityInfo == null ? null : r.activityInfo.packageName;
+        } catch (Exception e) {
+            return null;
+        }
+    };
+
     JSONObject openIntent(JSONObject a) throws Exception {
         String url = str(a, "url"), action = str(a, "action"), data = str(a, "data"), kind = a.optString("kind", "start");
         if (url != null) { data = url; if (action == null) action = "android.intent.action.VIEW"; }
         if (action == null && data == null && str(a, "component") == null) return fail("Give url, action, data or component.");
         JSONArray flags = a.optJSONArray("flags") != null ? new JSONArray(a.getJSONArray("flags").toString()) : new JSONArray();
         if (kind.equals("start")) {
-            dev.ensureReady(false);
             boolean hex = false;
             for (int i = 0; i < flags.length(); i++) if (flags.getString(i).startsWith("0x")) hex = true;
             if (!hex) flags.put("0x10000000");
@@ -1330,6 +1570,16 @@ public final class Tools {
         JSONObject spec = new JSONObject().put("action", action).put("data", data).put("mime_type", str(a, "mime_type"))
                 .put("category", str(a, "category")).put("package", str(a, "package")).put("component", str(a, "component"))
                 .put("extras", extras == null ? new JSONObject() : extras).put("flags", flags);
+        String component = str(a, "component");
+        for (String to : new String[]{str(a, "package"), component == null ? null : component.split("/")[0].trim(), opensWith.apply(spec)}) {
+            if (to == null) continue;
+            if (policy.level(to) == AppPolicy.Level.BLOCKED) throw blocked(to);
+            if (to.startsWith("dev.phonebridge")) return fail("Thumbwire's own screens and settings are the user's: open_intent doesn't reach them. "
+                    + "Tell the user what to change in the Thumbwire app.");
+        }
+        if (kind.equals("start")) dev.ensureReady(false);
+        boolean obs = bool(a, "observe", kind.equals("start"));
+        UiTree.Screen seen = obs && kind.equals("start") ? seenNow() : null;
         String r;
         try {
             r = dev.sendIntent(kind, spec);
@@ -1342,7 +1592,13 @@ public final class Tools {
                 return fail("No app handles that intent (" + m + "). The action, component or extras may be wrong.");
             return fail("Android refused the intent: " + m);
         }
-        boolean obs = bool(a, "observe", kind.equals("start"));
+        if (seen != null) {
+            Device.sleep(1000);
+            callCard.clear();
+            return ok(observe(0, r, seen.signature(), true, seen.mayHideChanges() ? null : "NOTHING CHANGED on the screen after open_intent. "
+                    + "That is normal for a request that works in the background (an alarm, a timer) or when this page was already open. "
+                    + "Otherwise it opened nothing: use open_app and the app's own screen. Android's answer: " + r));
+        }
         return kind.equals("start") ? arrived(r, obs, 1000) : ok(obs ? observe(1000, r, null) : r);
     }
 
@@ -1364,6 +1620,14 @@ public final class Tools {
         return true;
     }
 
+    /** Refuses a notification of an app the user blocked, by the list or else by the app its key names ("0|package|id|tag|user"). */
+    private void notBlocked(String key) throws Bad {
+        Map<String, Object> n = notifs == null ? null : notifs.current.get(key);
+        String[] part = key.split("\\|");
+        for (String pkg : new String[]{n == null ? null : (String) n.get("pkg"), part.length > 1 ? part[1] : null})
+            if (pkg != null && policy.level(pkg) == AppPolicy.Level.BLOCKED) throw blocked(pkg);
+    }
+
     JSONObject notifications(JSONObject a) throws Exception {
         String action = a.optString("action", "list"), app = str(a, "app"), query = str(a, "query"), key = str(a, "key");
         if (action.equals("open_shade")) {
@@ -1376,8 +1640,7 @@ public final class Tools {
             if (!dev.companion.notificationsAvailable()) return fail("Acting on a notification directly needs Thumbwire's notification access. "
                     + (full() ? "Instead: notifications action=open_shade, then tap it on screen. " : "") + "(" + Device.NOTIF_OFF + ")");
             if (action.equals("reply") && str(a, "text") == null) return fail("Give the reply text.");
-            Map<String, Object> target = notifs.current.get(key);
-            if (target != null && policy.level((String) target.get("pkg")) == AppPolicy.Level.BLOCKED) throw blocked((String) target.get("pkg"));
+            notBlocked(key);
             JSONObject r = dev.companion.notif("POST", "/notification", new JSONObject().put("key", key).put("action", action)
                     .put("index", a.isNull("index") ? JSONObject.NULL : a.getInt("index")).put("text", str(a, "text")), 15000);
             if (!r.optBoolean("ok")) return fail("Could not " + action + " the notification: " + r.optString("error"));
@@ -1392,6 +1655,7 @@ public final class Tools {
         }
         if (action.equals("snooze")) {
             if (key == null) return fail("Give the notification key.");
+            notBlocked(key);
             int min = a.optInt("minutes", 60);
             if (!dev.companion.notificationsAvailable()) return fail("Snoozing needs Thumbwire's notification access. " + Device.NOTIF_OFF);
             JSONObject r = dev.companion.notif("POST", "/notification", new JSONObject().put("key", key).put("action", "snooze").put("minutes", min), 15000);
@@ -1511,6 +1775,7 @@ public final class Tools {
                 List<String[]> m = dev.matchApp(a.getString("app"));
                 if (!m.isEmpty()) pkg = m.get(0)[0];
             }
+            if (policy.level(pkg) == AppPolicy.Level.BLOCKED) throw blocked(pkg);
             dev.ensureReady(false);
             Notify.Opened how = dev.startActivity(new JSONObject().put("action", "android.media.action.MEDIA_PLAY_FROM_SEARCH").put("package", pkg)
                     .put("extras", new JSONObject().put("query", q).put("android.intent.extra.focus", "vnd.android.cursor.item/*")),
@@ -1521,19 +1786,83 @@ public final class Tools {
                     + (how == Notify.Opened.OVERLAY ? " Thumbwire can't see the screen here, so ask the user if it started." : ""),
                     observe(2500, "", null));
         }
-        int code;
-        switch (action) {
-            case "play": code = KeyEvent.KEYCODE_MEDIA_PLAY; break;
-            case "pause": code = KeyEvent.KEYCODE_MEDIA_PAUSE; break;
-            case "toggle": code = KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE; break;
-            case "next": code = KeyEvent.KEYCODE_MEDIA_NEXT; break;
-            case "previous": code = KeyEvent.KEYCODE_MEDIA_PREVIOUS; break;
-            default: code = KeyEvent.KEYCODE_MEDIA_STOP;
+        String app = null;
+        if (str(a, "app") != null) {
+            String want = a.getString("app").trim();
+            List<String[]> m = dev.matchApp(want);
+            app = !m.isEmpty() ? m.get(0)[0] : want.matches("[A-Za-z]\\w*(\\.\\w+)+") ? want : null;
+            if (app == null) return fail("No installed app matches \"" + want + "\". Leave app out to use whatever is playing.");
+            if (policy.level(app) == AppPolicy.Level.BLOCKED) throw blocked(app);
         }
-        dev.mediaKey(code);
-        Device.sleep(800);
-        return ok("Sent " + action + ".");
+        return ok(media.act(action, app));
     }
+
+    final Media media;
+
+    /** Where the players come from; a test puts its own in. */
+    interface Sessions { List<Media.Player> now() throws Bad; }
+
+    Sessions playersNow = () -> {
+        List<Media.Player> out = new ArrayList<>();
+        for (MediaController mc : sessions()) out.add(new Media.Player() {
+            @Override public String pkg() { return mc.getPackageName(); }
+
+            @Override public String state() {
+                PlaybackState ps = mc.getPlaybackState();
+                return ps == null ? "" : stateName(ps.getState());
+            }
+
+            @Override public String title() {
+                MediaMetadata md = mc.getMetadata();
+                return md == null ? null : md.getString(MediaMetadata.METADATA_KEY_TITLE);
+            }
+
+            @Override public void send(String action) {
+                MediaController.TransportControls t = mc.getTransportControls();
+                Step s = Step.begin("media");
+                switch (action) {
+                    case "play": t.play(); break;
+                    case "pause": t.pause(); break;
+                    case "next": t.skipToNext(); break;
+                    case "previous": t.skipToPrevious(); break;
+                    default: t.stop();
+                }
+                s.done();
+            }
+        });
+        return out;
+    };
+
+    private final class Players implements Media.Phone {
+        @Override public List<Media.Player> players() throws Bad { return playersNow.now(); }
+
+        @Override public void key(String action) {
+            int code;
+            switch (action) {
+                case "play": code = KeyEvent.KEYCODE_MEDIA_PLAY; break;
+                case "pause": code = KeyEvent.KEYCODE_MEDIA_PAUSE; break;
+                case "toggle": code = KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE; break;
+                case "next": code = KeyEvent.KEYCODE_MEDIA_NEXT; break;
+                case "previous": code = KeyEvent.KEYCODE_MEDIA_PREVIOUS; break;
+                default: code = KeyEvent.KEYCODE_MEDIA_STOP;
+            }
+            mediaKey.accept(code);
+        }
+
+        @Override public String label(String pkg) { return dev.label(pkg); }
+
+        @Override public boolean blocked(String pkg) { return policy.level(pkg) == AppPolicy.Level.BLOCKED; }
+
+        @Override public boolean voice() { return voiceNow.getAsBoolean(); }
+
+        @Override public String floating() { return full() && !dev.secureLocked() ? floating.app() : null; }
+    }
+
+    /** Whether a voice chat is going on; a test puts its own in. */
+    java.util.function.BooleanSupplier voiceNow = () -> Tools.this.watch.voice();
+
+    /** Sends a media key; a test puts its own in. */
+    java.util.function.IntConsumer mediaKey = c -> Tools.this.dev.mediaKey(c);
 
     // ------------------------------------------------------------------ files
 
@@ -1544,12 +1873,15 @@ public final class Tools {
         if (p.startsWith("~")) p = "/sdcard" + p.substring(1);
         if (!p.startsWith("/")) p = "/sdcard/" + p;
         if (p.contains("\0")) throw new IllegalArgumentException("bad path");
+        // What the user is asked about and what happens must be the same file, so no way round through "..".
+        if (("/" + p + "/").contains("/../")) throw new IllegalArgumentException("Give the plain path, without \"..\". Nothing was done.");
         return p;
     }
 
     JSONObject files(JSONObject a) throws Exception {
         String action = a.getString("action");
         int limit = Math.max(1, Math.min(a.optInt("limit", 40), 500));
+        if (str(a, "path") != null) safePath(a.getString("path")); // a bad path is refused before anything else
         return filesStandard(a, action, limit);
     }
 
@@ -1681,9 +2013,7 @@ public final class Tools {
             }
             case "delete": {
                 if (!bool(a, "allow_risky", false)) return fail(Safety.refusal("destructive", "deletes " + p));
-                String norm = p.replaceAll("/+$", "");
-                if (norm.equals(root) || norm.equals(root + "/DCIM") || norm.equals(root + "/Download") || norm.isEmpty())
-                    return fail("Refusing to delete a top-level folder.");
+                if (topFolder(p, root)) return fail("Refusing to delete a top-level folder.");
                 if (!file.exists()) return fail(p + " doesn't exist.");
                 return deleteTree(file) ? ok("deleted " + p) : fail("Couldn't delete everything in " + p + ".");
             }
@@ -1693,17 +2023,24 @@ public final class Tools {
 
     /** Maps /sdcard/... to shared storage; Thumbwire reaches nothing else. */
     static String shared(String p, String root) {
-        if (p.equals("/sdcard") || p.startsWith("/sdcard/")) return root + p.substring(7);
-        if (p.equals(root) || p.startsWith(root + "/")) return p;
-        if (p.startsWith("/storage/self/primary")) return root + p.substring(21);
+        String at = p.equals("/sdcard") || p.startsWith("/sdcard/") ? root + p.substring(7)
+                : p.equals("/storage/self/primary") || p.startsWith("/storage/self/primary/") ? root + p.substring(21) : p;
+        try { // where it really is, with every ".." and link followed
+            String real = new File(at).getCanonicalPath(), top = new File(root).getCanonicalPath();
+            if (real.equals(top) || real.startsWith(top + File.separator)) return root + real.substring(top.length()).replace(File.separatorChar, '/');
+        } catch (IOException ignored) {
+        }
         throw new IllegalArgumentException("Thumbwire can only reach the phone's shared storage (/sdcard/…), not " + p + ".");
     }
 
     static boolean deleteTree(File f) {
-        File[] kids = f.isDirectory() ? f.listFiles() : null;
+        File[] kids = f.isDirectory() && !java.nio.file.Files.isSymbolicLink(f.toPath()) ? f.listFiles() : null; // never through a link
         boolean ok = true;
         if (kids != null) for (File k : kids) ok &= deleteTree(k);
-        return f.delete() && ok;
+        Step s = Step.begin("delete");
+        ok &= f.delete();
+        s.done();
+        return ok;
     }
 
     // ------------------------------------------------------------------ personal data
@@ -1844,7 +2181,9 @@ public final class Tools {
             if (t == null) return fail("Give text.");
             // Any app may write the clipboard, even from the background.
             android.content.ClipboardManager cm = (android.content.ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+            Step s = Step.begin("clipboard");
             cm.setPrimaryClip(android.content.ClipData.newPlainText(Assistant.now().title, t));
+            s.done();
             return ok("Clipboard set. Paste it with a long press on a field, or press_key paste.");
         }
         // Reading: Android 10+ allows it only to the app in front, so show an invisible activity for a moment.

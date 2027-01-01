@@ -278,7 +278,7 @@ private data, get root, or get past the lock screen without a PIN you give.
 | Claude says the phone isn't connected to the relay | Open Thumbwire: the home screen says what's wrong (paused, switched off, or offline). It reconnects by itself once the phone is online. |
 | Claude says Android doesn't let apps do something (switch Wi-Fi, press Tab) | That's Android's rule for every app. Claude does it on screen through quick settings instead. |
 | Claude asks for approval on every action, or voice actions fail right after you approve | Set the Thumbwire connector's tools to *Always allow* (step 4.3). Claude asks again after an update that changes the tools. Approving brings the Claude app to the front; Thumbwire then switches back to the app Claude was working in before acting. |
-| Voice mode stops when Claude opens another app | The Claude app ends its voice session when another app fills the screen. Continue by text, or ask by voice for actions that don't need another app on screen. |
+| Voice mode stops when Claude opens another app | The Claude app can end its voice session when another app fills the screen. The line at the top of the phone then says so. Open Claude to go on, continue by text, or ask by voice for actions that don't need another app on screen. |
 | Anything else | Tap *Settings and help › Copy logs* and include the report when you ask for help. |
 
 ## Limitations

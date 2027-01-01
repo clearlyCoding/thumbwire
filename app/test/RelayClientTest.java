@@ -1,4 +1,4 @@
-import com.sun.net.httpserver.HttpServer;
+import dev.phonebridge.app.bridge.LocalServer;
 
 import dev.phonebridge.app.bridge.RelayClient;
 
@@ -6,7 +6,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
-import java.net.InetSocketAddress;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
@@ -37,29 +36,14 @@ public class RelayClientTest {
         boolean restart = args.length > 1 && args[1].equals("restart");
 
         // Stand-in for Thumbwire's MCP server on 127.0.0.1.
-        HttpServer mcp = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        mcp.createContext("/", ex -> {
-            byte[] in = ex.getRequestBody().readAllBytes();
+        LocalServer mcp = new LocalServer((path, headers, in) -> {
             String body = new String(in, StandardCharsets.UTF_8);
-            byte[] out;
-            if (!ex.getRequestURI().getPath().equals("/" + TOKEN + "/mcp")) {
-                out = "{\"error\":\"not found\"}".getBytes(StandardCharsets.UTF_8);
-                ex.getResponseHeaders().set("Content-Type", "application/json");
-                ex.sendResponseHeaders(404, out.length);
-            } else {
-                String extra = body.contains("\"big\"") ? "x".repeat(3_000_000) : "";
-                out = ("{\"echo\":" + org.json.JSONObject.quote(body) + ",\"ua\":" + org.json.JSONObject.quote(ex.getRequestHeaders().getFirst("User-Agent"))
-                        + ",\"extra\":\"" + extra + "\"}").getBytes(StandardCharsets.UTF_8);
-                ex.getResponseHeaders().set("Content-Type", "application/json");
-                ex.getResponseHeaders().set("Mcp-Session-Id", "abc");
-                ex.sendResponseHeaders(200, out.length);
-            }
-            try (OutputStream o = ex.getResponseBody()) {
-                o.write(out);
-            }
+            if (!path.equals("/" + TOKEN + "/mcp"))
+                return new LocalServer.Answer(404, "{\"error\":\"not found\"}".getBytes(StandardCharsets.UTF_8)).with("Content-Type", "application/json");
+            String extra = body.contains("\"big\"") ? "x".repeat(3_000_000) : "";
+            return new LocalServer.Answer(200, ("{\"echo\":" + org.json.JSONObject.quote(body) + ",\"ua\":" + org.json.JSONObject.quote(headers.get("user-agent"))
+                    + ",\"extra\":\"" + extra + "\"}").getBytes(StandardCharsets.UTF_8)).with("Content-Type", "application/json").with("Mcp-Session-Id", "abc");
         });
-        mcp.setExecutor(Executors.newFixedThreadPool(8));
-        mcp.start();
 
         KeyPairGenerator g = KeyPairGenerator.getInstance("EC");
         g.initialize(new ECGenParameterSpec("secp256r1"));
@@ -74,7 +58,7 @@ public class RelayClientTest {
                 return s.sign();
             }
         };
-        RelayClient rc = new RelayClient(relay, signer, mcp.getAddress().getPort(), "1.1.0-test", (c, b, e) -> {
+        RelayClient rc = new RelayClient(relay, signer, mcp.port(), "1.1.0-test", (c, b, e) -> {
             connected = c;
             if (b != null) base = b;
             System.out.println("state: connected=" + c + " base=" + b + (e != null ? " error=" + e : ""));
@@ -123,7 +107,7 @@ public class RelayClientTest {
             check(r[0].equals("200") && r[1].contains("restart"), "after restart: " + r[0]);
         }
         rc.stop();
-        mcp.stop(0);
+        mcp.stop();
         System.out.println(failures == 0 ? "PASS" : "FAIL (" + failures + ")");
         System.exit(failures == 0 ? 0 : 1);
     }

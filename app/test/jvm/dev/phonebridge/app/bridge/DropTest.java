@@ -1,10 +1,7 @@
 package dev.phonebridge.app.bridge;
 
-import com.sun.net.httpserver.HttpServer;
-
 import org.json.JSONObject;
 
-import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -86,6 +83,7 @@ public final class DropTest {
         final FakePhone phone = new FakePhone();
         final FakePhone.Button send = new FakePhone.Button("Send", "android.widget.Button", 900, 2150, 1040, 2290);
         final RelayClient rc;
+        final McpServer server;
         final List<String> errors = new java.util.concurrent.CopyOnWriteArrayList<>();
         volatile long downAt, upAt;
 
@@ -94,7 +92,8 @@ public final class DropTest {
             w.focused = true;
             send.tapped = () -> w.buttons.add(new FakePhone.Button("Sent " + send.taps, "android.widget.TextView", 40, 300 + 60 * send.taps, 400, 350 + 60 * send.taps));
             int port = freePort();
-            new McpServer(port, TOKEN, phone.tools).start();
+            server = new McpServer(port, TOKEN, phone.tools);
+            server.start();
             rc = new RelayClient("ws://127.0.0.1:" + relay.ss.getLocalPort(), KEY, tlsKeys, port, "test", (up, base, error) -> {
                 if (up) upAt = System.nanoTime();
                 else { downAt = System.nanoTime(); errors.add(String.valueOf(error)); }
@@ -164,6 +163,29 @@ public final class DropTest {
         check("silent link: then done", t.startsWith("Tapped [") && r.send.taps == 2);
     }
 
+    /** No signal for 6 seconds, then the same connection goes on: Claude gets its answer and nothing is lost. */
+    static void noSignal() throws Exception {
+        Rig r = new Rig();
+        java.util.concurrent.atomic.AtomicInteger looks = new java.util.concurrent.atomic.AtomicInteger();
+        FakeRelay.Conn c = r.relay.now;
+        r.rc.reach = () -> { looks.incrementAndGet(); return false; };
+        r.phone.onGesture = () -> c.stuck = true;
+        CompletableFuture<JSONObject> tap = r.relay.tool("tap", TAP);
+        waitFor(() -> c.stuck, 10000);
+        r.phone.onGesture = () -> {};
+        Thread.sleep(6000);
+        c.stuck = false;
+        String t = FakeRelay.said(tap, 20000);
+        check("no signal for 6 s: the connection is kept and the answer arrives (" + looks + " looks)", t != null && t.startsWith("Tapped [") && r.errors.isEmpty()
+                && r.relay.count() == 1 && r.send.taps == 1 && looks.get() >= 2 && looks.get() <= 5);
+        r.rc.giveUpMs = 5000;
+        FakeRelay.Conn d = r.relay.now;
+        d.stuck = true;
+        r.relay.tool("press_key", "{\"key\":\"back\"}");
+        boolean back = r.backAfter(1);
+        check("silent for good without a sign that it's reachable: dropped all the same " + r.errors, back && r.errors.size() == 1);
+    }
+
     /** Two chats use the phone: the one that lost nothing gets the report first. */
     static void twoChats() throws Exception {
         Rig r = new Rig();
@@ -181,17 +203,10 @@ public final class DropTest {
     static void deadInScreenshot() throws Exception {
         byte[] shot = new byte[8000000]; // more than the network stacks hold between them
         Arrays.fill(shot, (byte) 'x');
-        HttpServer local = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        local.createContext("/", x -> {
-            byte[] b = x.getRequestURI().getPath().startsWith("/big") ? shot : new byte[]{'k'};
-            x.sendResponseHeaders(200, b.length);
-            x.getResponseBody().write(b);
-            x.close();
-        });
-        local.start();
+        LocalServer local = new LocalServer((path, headers, in) -> new LocalServer.Answer(200, path.startsWith("/big") ? shot : new byte[]{'k'}));
         FakeRelay relay = relay();
         long[] at = new long[3];
-        RelayClient rc = new RelayClient("ws://127.0.0.1:" + relay.ss.getLocalPort(), KEY, tlsKeys, local.getAddress().getPort(), "test", (up, b, e) -> {
+        RelayClient rc = new RelayClient("ws://127.0.0.1:" + relay.ss.getLocalPort(), KEY, tlsKeys, local.port(), "test", (up, b, e) -> {
             if (!up && at[1] == 0) at[1] = System.nanoTime();
             if (up && at[1] != 0 && at[2] == 0) at[2] = System.nanoTime();
         });
@@ -301,16 +316,10 @@ public final class DropTest {
     static void slowAndIdle() throws Exception {
         byte[] big = new byte[500000];
         Arrays.fill(big, (byte) 'x');
-        HttpServer local = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        local.createContext("/", x -> {
-            x.sendResponseHeaders(200, big.length);
-            x.getResponseBody().write(big);
-            x.close();
-        });
-        local.start();
+        LocalServer local = new LocalServer((path, headers, in) -> new LocalServer.Answer(200, big));
         FakeRelay relay = relay();
         List<String> errors = new java.util.concurrent.CopyOnWriteArrayList<>();
-        RelayClient rc = new RelayClient("ws://127.0.0.1:" + relay.ss.getLocalPort(), KEY, tlsKeys, local.getAddress().getPort(), "test", (up, b, e) -> { if (!up) errors.add(e); });
+        RelayClient rc = new RelayClient("ws://127.0.0.1:" + relay.ss.getLocalPort(), KEY, tlsKeys, local.port(), "test", (up, b, e) -> { if (!up) errors.add(e); });
         rc.start();
         waitFor(() -> relay.now != null && rc.connected, 5000);
         Thread.sleep(2500);
@@ -407,7 +416,7 @@ public final class DropTest {
         if (priv) tlsKeys = keys();
         waits();
         List<Thread> ts = new ArrayList<>();
-        for (Part p : new Part[]{DropTest::cutMidTap, DropTest::silentMidTap, DropTest::answerLost, DropTest::stillRunning, DropTest::twoChats, DropTest::notConfirmed, DropTest::deadInScreenshot,
+        for (Part p : new Part[]{DropTest::cutMidTap, DropTest::silentMidTap, DropTest::noSignal, DropTest::answerLost, DropTest::stillRunning, DropTest::twoChats, DropTest::notConfirmed, DropTest::deadInScreenshot,
                 () -> atRandom(1), () -> atRandom(2), () -> atRandom(3), DropTest::slowAndIdle, DropTest::privateOnly, DropTest::chatgptPrivately}) {
             Thread t = new Thread(() -> {
                 try { p.run(); } catch (Throwable e) { e.printStackTrace(System.out); check("no crash", false); }

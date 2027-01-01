@@ -33,6 +33,7 @@ import java.util.List;
 
 import dev.phonebridge.app.bridge.AddPage;
 import dev.phonebridge.app.bridge.AppPolicy;
+import dev.phonebridge.app.bridge.OwnHand;
 import dev.phonebridge.app.bridge.Assistant;
 import dev.phonebridge.app.bridge.SetupFlow;
 import dev.phonebridge.app.bridge.Tools;
@@ -1271,7 +1272,10 @@ public class MainActivity extends Activity {
             finish.setText("Finish what I ask: Thumbwire doesn't make " + ai + " ask again before it sends, books, orders or enters a code");
             finish.setTextColor(INK);
             finish.setChecked(b.tools.policy.option(Tools.FINISH, false));
-            finish.setOnCheckedChangeListener((v, on) -> b.tools.policy.setOption(Tools.FINISH, on));
+            finish.setOnCheckedChangeListener((v, on) -> {
+                if (on && !ownHand()) v.setChecked(false);
+                else b.tools.policy.setOption(Tools.FINISH, on);
+            });
             o.addView(finish);
         }
         CheckBox awake = new CheckBox(this);
@@ -1473,6 +1477,31 @@ public class MainActivity extends Activity {
         return c;
     }
 
+    private final OwnHand hand = new OwnHand();
+
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+        hand.touched(e.getActionMasked(), e.getToolType(0), OwnHand.clock());
+        return super.dispatchTouchEvent(e);
+    }
+
+    /** A question's touches don't pass through the activity. */
+    private void watch(android.app.AlertDialog d) {
+        d.getListView().setOnTouchListener((v, e) -> {
+            hand.touched(e.getActionMasked(), e.getToolType(0), OwnHand.clock());
+            return false;
+        });
+    }
+
+    /** The person's own finger is pressing this; otherwise says why nothing changed. */
+    private boolean ownHand() {
+        boolean helped = OwnHand.helped(this);
+        if (hand.now(OwnHand.clock(), helped)) return true;
+        Toast.makeText(this, helped ? "Only you can change this. If that was you, wait a few seconds and press it again."
+                : "Only you can change this, with your own finger.", Toast.LENGTH_LONG).show();
+        return false;
+    }
+
     /** The Privacy card: what the phone masks, per-app levels, and what Claude saw last. */
     LinearLayout privacyCard() {
         Tools t = b.tools;
@@ -1489,6 +1518,10 @@ public class MainActivity extends Activity {
             cb.setTextColor(INK);
             cb.setChecked(t.policy.option(o[0], o[2].equals("1")));
             cb.setOnCheckedChangeListener((v, on) -> {
+                if (!on && t.policy.option(o[0], o[2].equals("1")) && !ownHand()) {
+                    v.setChecked(true);
+                    return;
+                }
                 t.policy.setOption(o[0], on);
                 t.redactor.opts = t.policy.options();
             });
@@ -1522,13 +1555,13 @@ public class MainActivity extends Activity {
                 AppPolicy.Level[] levels = {AppPolicy.Level.NORMAL, AppPolicy.Level.LABELS, AppPolicy.Level.BLOCKED};
                 String[] names = {"Normal: masking only", "Labels only: buttons and field names, no text or screenshots",
                         "Blocked: " + ai + " sees nothing of it"};
-                new android.app.AlertDialog.Builder(this).setTitle(name + ": what " + ai + " may see")
+                watch(new android.app.AlertDialog.Builder(this).setTitle(name + ": what " + ai + " may see")
                         .setSingleChoiceItems(names, cur.ordinal(), (d, which) -> {
-                            t.policy.set(pkg, levels[which]);
+                            if (!OwnHand.showsMore(t.policy.level(pkg), levels[which]) || ownHand()) t.policy.set(pkg, levels[which]);
                             d.dismiss();
                             render();
                         })
-                        .setNegativeButton("Cancel", null).show();
+                        .setNegativeButton("Cancel", null).show());
             });
             bt.setSingleLine(true);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1544,10 +1577,11 @@ public class MainActivity extends Activity {
             list.sort((x, y) -> x[1].compareToIgnoreCase(y[1]));
             String[] labels = new String[list.size()];
             for (int i = 0; i < labels.length; i++) labels[i] = list.get(i)[1];
-            new android.app.AlertDialog.Builder(this).setTitle("Show " + ai + " labels only for…").setItems(labels, (d, which) -> {
-                t.policy.set(list.get(which)[0], AppPolicy.Level.LABELS);
+            watch(new android.app.AlertDialog.Builder(this).setTitle("Show " + ai + " labels only for…").setItems(labels, (d, which) -> {
+                String pkg = list.get(which)[0];
+                if (!OwnHand.showsMore(t.policy.level(pkg), AppPolicy.Level.LABELS) || ownHand()) t.policy.set(pkg, AppPolicy.Level.LABELS);
                 render();
-            }).setNegativeButton("Cancel", null).show();
+            }).setNegativeButton("Cancel", null).show());
         }));
         c.addView(button("Preview what " + ai + " saw last", false, v -> {
             UiTree.Screen last = b.dev.last;

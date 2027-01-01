@@ -61,12 +61,19 @@ public final class UiTree {
         public boolean pressOnly, holdOnly;
         /** The element is itself inside a floating window. */
         public boolean inFloating;
+        /** The window it is in. */
+        Win win;
+        /** What this was before {@link Shield} left out what is private; null when nothing was. Never shown. */
+        Element whole;
+
+        Element whole() { return whole != null ? whole : this; }
 
         public Element copy() {
             Element c = new Element();
             c.id = id; c.kind = kind; c.cls = cls; c.text = text; c.desc = desc; c.rid = rid; c.pkg = pkg; c.window = window;
             c.hint = hint; c.hiddenBy = hiddenBy; c.underFloating = underFloating; c.inFloating = inFloating; c.nodeId = nodeId;
             c.canPress = canPress; c.canHold = canHold; c.pressOnly = pressOnly; c.holdOnly = holdOnly; c.b = b; c.interactive = interactive;
+            c.win = win; c.whole = whole;
             c.flags = new ArrayList<>(flags);
             c.parts = new ArrayList<>(parts);
             return c;
@@ -112,6 +119,20 @@ public final class UiTree {
         public String hiddenWindow = "";
         public long takenAt = System.currentTimeMillis();
         public String source = "uiautomator";
+        /** The reading before {@link Shield} left out private apps, only to compare with; null when nothing was left out. */
+        Screen raw;
+        /** Private apps' notifications, icons and cards, and everything to black out on a picture for them. */
+        List<Shield.Area> areas = new ArrayList<>();
+        List<int[]> black = new ArrayList<>();
+
+        /** The same screen, with its elements still to be filled in. */
+        Screen like() {
+            Screen s = new Screen();
+            s.windows = windows; s.width = width; s.height = height; s.rotation = rotation; s.keyboard = keyboard;
+            s.focusPkg = focusPkg; s.hiddenWindow = hiddenWindow; s.takenAt = takenAt; s.source = source;
+            s.raw = raw; s.areas = areas; s.black = black;
+            return s;
+        }
 
         public Element byId(int id) {
             for (Element e : elements) if (e.id == id) return e;
@@ -216,12 +237,14 @@ public final class UiTree {
 
         /** Whether the screen can change without signature() showing it: a password field, or a very long page. */
         boolean mayHideChanges() {
+            if (raw != null) return raw.mayHideChanges();
             if (elements.size() > COMPARED) return true;
             for (Element e : elements) if (e.flags.contains("password")) return true;
             return false;
         }
 
         public String signature() {
+            if (raw != null) return raw.signature();
             StringBuilder s = new StringBuilder(focusPkg);
             int n = 0;
             for (Element e : elements) {
@@ -388,6 +411,7 @@ public final class UiTree {
             bld.walk(w.root, name, clip, null);
             for (Element e : bld.out.subList(before, bld.out.size())) {
                 windowOf.put(e, w);
+                e.win = w;
                 e.inFloating = w.pip;
             }
         }

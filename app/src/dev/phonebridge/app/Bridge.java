@@ -454,6 +454,7 @@ public final class Bridge {
 
     public synchronized void startAll() {
         if (server != null) return;
+        tools.stopWork(false);
         stop = new AtomicBoolean(false);
         try {
             McpServer.version = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0).versionName;
@@ -499,8 +500,14 @@ public final class Bridge {
         relay = null;
     }
 
-    public synchronized void stopAll() {
+    public void stopAll() {
+        tools.stopWork(true); // what Claude has going ends here too, not only its link; first, and never waiting for the lock
+        stopServing();
+    }
+
+    private synchronized void stopServing() {
         if (stop != null) stop.set(true);
+        tools.stopWork(true); // again, in case it was just being turned on
         stopLink();
         if (server != null) server.shutdown();
         server = null;
@@ -544,6 +551,7 @@ public final class Bridge {
                     e.apply();
                 }
                 linkLog.state(connected, error);
+                tools.linkState(connected);
                 Log.i(TAG, "relay: " + (connected ? "connected " : "down ") + (error != null ? error : ""));
                 changed();
             });
